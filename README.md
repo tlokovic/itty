@@ -1,11 +1,14 @@
 # itty
-A tiny dynamically typed, garbage collected language
+
+Itty is a small, dynamically typed, garbage-collected programming language. This document specifies the language syntax, semantics, and runtime behavior for independent implementations, including at least a bare-metal RISC-V assembly interpreter and a Python interpreter.
 
 ## Example
 
-This small example shows every syntactic feature of the language.
+The following example illustrates every syntactic construct in the language.
 
 ```code
+imp "sys";
+imp "val";
 imp "../foo.ity";
 
 // Returns a closure that accumulates a running total
@@ -13,8 +16,8 @@ var make_summer = fun(step) {
   var total = 0;
   ret fun(items) {
     var i = 0;
-    while (lt(i, len(items))) {
-      var val = elt(items, i);
+    while (lt(i, vlen(items))) {
+      var val = vget(items, i);
       if (gt(val, 0)) {
         total = add(total, mul(val, step));
       } else {
@@ -27,87 +30,100 @@ var make_summer = fun(step) {
 };
 
 var nums = vec();
-push(nums, 2);
-push(nums, -5);
-push(nums, 3);
+vpush(nums, 2);
+vpush(nums, -5);
+vpush(nums, 3);
 
 var sum_by_ten = make_summer(10);
 var res = sum_by_ten(nums);
 
 var label = "Result:\x20";
-str_append(label, i2s(res));
-print(cat(label, "\n")); // Prints "Result: 50"
-
+print(scat(label, fmt(res), "\n")); // Prints "Result: 50"
 ```
 
 ## Value Types
 
-Itty has only four value types, all of which live on the garbage collected heap:
+Itty has four value types, all of which reside on the garbage-collected heap:
 
-* 32-bit signed integers
-* Mutable heterogeneous vectors of values
-* Mutable byte arrays (for raw data buffers and CP437-encoded strings)
-* Function objects (including closures that partially or fully bind parameters)
+* **32-bit signed integers**, represented in two's complement (range `-2,147,483,648` to `2,147,483,647`). Signed arithmetic overflow and division or modulo by zero produce an error. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 32-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..31` (any value outside `0..31` produces an error).
+* **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces an error.
+* **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces an error. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
+* **Function objects**, including closures and partially applied functions.
 
-## Control flow
+Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors and functions by reference identity. Comparing values of different types returns `0`.
 
-`if`, `while`, and functions performing boolean logic (e.g. `and`, `or`) only accept
-integers. Any non-zero integer is considered true.
+Evaluating a string literal behaves as if it allocates a fresh mutable string on each evaluation, so mutating the resulting string does not affect subsequent evaluations of the same literal. Implementations are free to use optimizations such as copy-on-write or static analysis provided they preserve this observable behavior.
 
-Non-integer values in `if`, `while`, and functions expecting logical values produce
-a runtime error.
+## Execution and Error Model
 
-## Imports
+Expression evaluation proceeds strictly from left to right. In a function call `callee(arg1, arg2, ...)`, the callee expression is evaluated first, followed by each argument expression in order.
 
-Imports resolve relative paths relative to the path of the source file.
+All language-level errors are immediate and fatal. Lexical and syntax errors (grammar violations, invalid escape sequences, out-of-range integer literals, and illegal source bytes) must be rejected before execution begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
 
-Each imported module is loaded exactly once, and is guaranteed to execute fully before
-any importing module (topological sort order). Import cycles are rejected.
+## Control Flow
 
-## Variable bindings
+`if`, `while`, and standard library functions that perform boolean logic (such as `and` and `or`) accept only integers as logical inputs. Any non-zero integer is treated as true, and zero is treated as false. All predicate and logical functions return strictly `0` for false and `1` for true. Because logical operations are ordinary functions rather than syntax, all arguments are evaluated eagerly with no short-circuiting.
 
-It is an error to declare a variable with the same name as an earlier binding in the
-same lexical scope.
+Supplying a non-integer value to `if`, `while`, or a function expecting a logical value produces an error.
 
-Assignments must appear after the declaration, and in a scope that lexically resolves
-the identifier to that declaration.
+## Lexical Scoping and Environments
 
-Imported bindings are read-only, so it's an error to assign to an identifier that resolves
-to an imported module's declaration. (The data in the imported module is not read-only,
-but the bindings are.)
+Functions (`fun` bodies), `if` and `else` blocks, and `while` loop bodies each introduce a nested lexical scope. Conceptually, each active lexical scope is represented by an internal heap-allocated environment frame that links to its enclosing scope frame.
 
-At module level, it is an error to declare a variable with the same name as a top-level
-binding in a directly imported module. (This means changes to an imported module may
-cause your module to break, but ensures no unintended shadowing.)
+A scope frame grows dynamically as `var` statements execute within that scope. Identifier lookup searches from the innermost active scope frame outward to the module scope, binding to the first matching declaration that has already been executed at the time of lookup.
 
-Function parametrs count as variable declarations within the function body's lexical scope.
-It is an error to use the same paramater name twice in a `fun` parameter list.
+When a `fun` expression is evaluated, it produces a closure that links to the innermost enclosing scope frame active at the point of evaluation, not at the call site. Because scope frames grow as declarations execute, a closure may reference variables in an enclosing scope that are declared after the `fun` expression is evaluated, provided those declarations have executed before the closure is called:
 
-## Lexical resolution
+```code
+var f = fun() { print(j); ret 0; };
+f(); // Error: j has not been declared yet.
+var j = 7;
+f(); // Valid: j is now declared in the enclosing scope.
+```
 
-Functions, `if` statements, and `while` statements introduce nested lexical scopes
-containing the variable declarations within.
+Recursive functions follow the same rule: when `var f = fun(...) { ... f(...); ... };` executes, the `fun` expression evaluates first and `f` is then added to the enclosing scope frame, making `f` visible whenever the closure is subsequently called.
 
-Identifiers are resolved from innermost lexical scope to outermost, binding to the
-first match. From module scope, lookup attempts each import in order.
+Each iteration of a `while` loop creates a fresh scope frame for the loop body. Consequently, closures created during different iterations of a loop capture distinct body frames and distinct instances of any variables declared inside the loop body.
 
-Imports are not transitive: if A imports B and B imports C, lexical resolution in A can
-bind to module-level variables in B, but *not* in C.
+## Variable Bindings
 
-Function lexical scope falls through to the scope enclosing the function declaration
-(`fun` expression), not the call site.
+* Redeclaring a variable with the same name as an earlier binding in the same lexical scope is an error.
+* Nested scopes (including `fun` parameters, `fun` bodies, `if`/`else` blocks, and `while` bodies) may shadow bindings from outer lexical scopes, module scope, and imported modules.
+* Assignments (`id = expr;`) must resolve to an existing declaration in the current or an enclosing lexical scope; assigning to an undeclared identifier is an error.
+* Imported bindings are read-only. Assigning to an identifier that resolves to an imported module's declaration is an error. (Mutable values referenced by imported bindings, such as vectors or strings, may still be mutated through library functions.)
+* At module scope, declaring a variable with the same name as a top-level binding exposed by a directly imported module is an error.
+* Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list is an error.
 
-## Function returns
+## Functions, Calls, and Returns
 
-Functions may return early. It is an error for a function to end without a return statement.
-(If a return value is not needed, return zero by convention.)
+User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, or calling a user-defined function with fewer or more arguments than its remaining unbound parameters, is an error.
 
-`ret` is prohibited at module scope.  Use `exit()` to exit the program with a
-non-zero return code.
+Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module. Passing more arguments to `bind` than the target function has remaining unbound parameters is an error.
+
+Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function is an error. By convention, functions that do not need a meaningful return value return `0`.
+
+The `ret` statement is prohibited at module scope. When the entry module finishes executing all top-level statements without calling `exit()`, the program terminates normally with exit code `0`. To terminate early or with a non-zero status code, call `exit()` from the `sys` module.
+
+## Modules and Imports
+
+All `imp` statements must appear at the beginning of a source file before any other statements.
+
+User modules are imported with filenames and extensions, such as `imp "foo.ity";` or `imp "../foo.ity";`. Import paths always use `/` as the path separator. Both relative paths (resolved relative to the directory of the importing source file) and absolute paths are permitted. Language-provided modules are imported by bare name without path separators or extensions, such as `imp "sys";`.
+
+Each imported module is loaded and executed exactly once. Module identity for user modules is determined by lexically normalizing the resolved import path (resolving `.` and `..` segments and collapsing repeated `/` separators) rather than by OS-level symlink resolution. Modules execute in any valid topological order such that every module finishes executing before any module that imports it. Import cycles are an error.
+
+Module-level declarations whose identifiers begin with an underscore (`_`) are private and are not visible to importing modules.
+
+Imports are not transitive. If module A imports B and B imports C, lexical resolution in A can bind to public module-level declarations in B, but not to those in C.
+B may "re-export" a symbol from C by declaring a public variable assigned to it.
+
+An import may optionally specify an identifier prefix, which is prepended to all public declarations of the imported module solely for name resolution within the importing file. For example, if `a.ity` declares `var x = 5;`, a module with `imp "a.ity";` refers to it as `x`, whereas a module with `imp i_ "a.ity";` refers to it as `i_x`. Both user modules and language-provided modules support identifier prefixing.
+
+A file may import the same module more than once (for example, once with a prefix and once without). When identifier resolution reaches module scope without finding a local declaration, it searches direct imports in the order their `imp` statements appear in the file. If multiple imports expose the same identifier, the first matching import wins.
 
 ## Grammar
 
-``` ebnf
+```ebnf
 (* ========================================================================== *)
 (* Language Grammar Specification                                             *)
 (* Source Encoding: Code Page 437 (CP437)                                     *)
@@ -162,7 +178,7 @@ escape_seq     = backslash ( dquote | backslash | "n" | "r" | "t" | "b" | "x" he
 (* --- Syntactic Grammar (Parser) --- *)
 
 file           = { import } stmts ;
-import         = imp string_literal semi ;
+import         = imp string_literal semi | imp id string_literal semi;
 stmts          = { stmt } ;
 stmt           = varstmt | assignstmt | retstmt | ifstmt | whilestmt | exprstmt ;
 varstmt        = var id equal expr semi ;
@@ -174,7 +190,75 @@ exprstmt       = expr semi ;
 expr           = id | int_literal | string_literal | funcall | funexpr ;
 funcall        = expr lparen [ expr { comma expr } ] rparen ;
 funexpr        = fun lparen [ id { comma id } ] rparen lcurly stmts rcurly ;
-
 ```
 
+Additional lexical rules:
 
+* Outside string literals and `//` comments, any byte other than printable ASCII (`0x21..0x7E`) or allowed whitespace (`0x09`, `0x0A`, `0x0D`, `0x20`) is a lexical error.
+* Integer literals are always parsed in base 10; leading zeros (such as `007` or `-0`) do not indicate octal. Whitespace is not permitted between `-` and the following digits.
+* The complete set of string escape sequences is `\"` (`0x22`), `\\` (`0x5C`), `\n` (`0x0A`), `\r` (`0x0D`), `\t` (`0x09`), `\b` (`0x08`), and `\xHH` (the raw byte value `0xHH`). Any other escape sequence is a lexical error.
+
+## Standard Library
+
+Itty exposes no global builtin functions without an explicit import. Standard library modules prefer short function names (relying on import prefixing when disambiguation is needed), while avoiding blatant cross-module collisions where practical. Certain standard library functions support variadic arguments even though user-defined functions do not.
+
+By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`.
+
+### `sys` module
+
+* `argv()`: returns a vector of strings containing the program's command-line arguments.
+* `exit(code)`: takes an integer and terminates the process with that exit code.
+* `print(...)`: accepts one or more values of any type (minimum 1 argument) and prints them in order with no separator between arguments and no trailing newline, returning `0`. Integers are formatted in base 10 (with a leading `-` for negative values), strings are written as raw bytes (assuming a CP437 console), functions and closures print as `<fun>`, and vectors print as `<vec>`.
+
+### `val` module
+
+The `val` module provides the core primitive operations for all four value types.
+
+* **Identity and type predicates:**
+  * `eq(a, b)`: returns `1` if `a` and `b` are equal according to value equality rules (integers by value, strings byte-for-byte, vectors and functions by identity), and `0` otherwise (including when `a` and `b` have different types).
+  * `ne(a, b)`: returns `1` if `eq(a, b)` is `0`, and `0` otherwise.
+  * `isint(x)`, `isstr(x)`, `isvec(x)`, `isfun(x)`: return `1` if `x` has the corresponding value type, and `0` otherwise.
+* **Boolean logic** (all arguments must be integers; evaluated eagerly; return `1` or `0`):
+  * `and(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if all arguments are non-zero, and `0` otherwise.
+  * `or(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if any argument is non-zero, and `0` otherwise.
+  * `not(a)`: returns `1` if `a` is `0`, and `0` otherwise.
+* **Integer arithmetic** (all arguments must be integers; signed 32-bit overflow produces an error):
+  * `add(a, b, ...)`: variadic (minimum 2 arguments); returns the sum of all arguments.
+  * `sub(a, b, ...)`: variadic (minimum 2 arguments); left-associative subtraction (for example, `sub(a, b, c)` computes `(a - b) - c`).
+  * `mul(a, b, ...)`: variadic (minimum 2 arguments); returns the product of all arguments.
+  * `div(a, b)`: returns `a / b`, truncating toward zero. Division by zero or `div(-2147483648, -1)` produces an error.
+  * `mod(a, b)`: returns the signed remainder matching `div` (same sign as `a`). Modulo by zero produces an error; `mod(-2147483648, -1)` returns `0`.
+  * `neg(a)`: returns `-a`; `neg(-2147483648)` produces an error.
+  * `muldiv(a, b, c)`: computes `(a * b) / c` using a 64-bit signed intermediate with truncation toward zero, producing an error if `c` is zero or if the final result overflows 32-bit signed range. This supports fixed-point multiplication and division as well as general rational scaling without spurious intermediate overflow.
+* **Integer comparisons** (all arguments must be integers; return `1` or `0`):
+  * `lt(a, b)`, `le(a, b)`, `gt(a, b)`, `ge(a, b)`: signed integer less-than, less-than-or-equal, greater-than, and greater-than-or-equal.
+* **Bitwise operations** (all arguments must be integers; operate on the 32-bit two's-complement bit pattern without overflow; shift counts `n` outside `0..31` produce an error):
+  * `band(a, b, ...)`, `bor(a, b, ...)`, `bxor(a, b, ...)`: variadic (minimum 2 arguments); bitwise AND, OR, and XOR.
+  * `bnot(a)`: bitwise NOT.
+  * `shl(a, n)`: left shift by `n` bits (zero-filling low bits).
+  * `shr_s(a, n)`: arithmetic right shift by `n` bits (sign-extending the high bit).
+  * `shr_u(a, n)`: logical right shift by `n` bits (zero-filling high bits).
+* **Strings:**
+  * `str(len, byte)`: returns a new string of length `len` (`len < 0` produces an error), with every byte initialized to `byte & 0xFF`.
+  * `slen(s)`: returns the length of `s` in bytes.
+  * `sget(s, i)`: returns the byte at index `i` as an integer in `0..255`.
+  * `sset(s, i, byte)`: sets the byte at index `i` to `byte & 0xFF`, returning `0`.
+  * `spush(s, byte)`: appends `byte & 0xFF` to the end of `s`, returning `0`.
+  * `spop(s)`: removes and returns the last byte (`0..255`) of `s`; produces an error if `s` is empty.
+  * `scat(...)`: concatenates one or more string arguments (minimum 1 argument) and returns a new string.
+  * `fmt(...)`: formats one or more arguments (minimum 1 argument) using the same rules as `sys`'s `print(...)` and returns the resulting string.
+* **Vectors:**
+  * `vec(...)`: returns a new vector initialized with zero or more given elements.
+  * `vlen(v)`: returns the number of elements in `v`.
+  * `vget(v, i)`: returns the element at index `i`.
+  * `vset(v, i, val)`: sets the element at index `i` to `val`, returning `0`.
+  * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
+  * `vpop(v)`: removes and returns the last element of `v`; produces an error if `v` is empty.
+* **Functions:**
+  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object with the remaining parameters unbound. Passing more arguments than `f` has remaining parameters is an error.
+
+## Open Questions
+
+The following details need to be resolved before this specification is complete.
+
+1. **File and stream I/O:** Design the standard library module for file and stream I/O.
