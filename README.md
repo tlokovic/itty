@@ -58,7 +58,7 @@ Evaluating a string literal behaves as if it allocates a fresh mutable string on
 
 Expression evaluation proceeds strictly from left to right. In a function call `callee(arg1, arg2, ...)`, the callee expression is evaluated first, followed by each argument expression in order.
 
-All language-level errors are immediate and fatal. Lexical and syntax errors (grammar violations, invalid escape sequences, out-of-range integer literals, and illegal source bytes) must be rejected before execution begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
+All language-level errors are immediate and fatal, terminating the process with a non-zero exit status (implementations may print an unspecified diagnostic message to the console). Lexical and syntax errors (grammar violations, invalid escape sequences, out-of-range integer literals, and illegal source bytes) must be rejected before execution begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
 
 ## Control Flow
 
@@ -98,7 +98,7 @@ Each iteration of a `while` loop creates a fresh scope frame for the loop body. 
 
 User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, or calling a user-defined function with fewer or more arguments than its remaining unbound parameters, is an error.
 
-Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module. Passing more arguments to `bind` than the target function has remaining unbound parameters is an error.
+Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module, which works on both user-defined and standard library functions (including variadic ones). Bound arguments are prepended left-to-right. For fixed-arity functions, passing more arguments to `bind` than the target function has remaining unbound parameters is an error. For variadic functions, the remaining minimum argument count becomes `max(0, min_arity - bound_count)`.
 
 Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function is an error. By convention, functions that do not need a meaningful return value return `0`.
 
@@ -206,7 +206,7 @@ By convention, mutating and side-effecting standard library functions that do no
 
 ### `sys` module
 
-* `argv()`: returns a vector of strings containing the program's command-line arguments.
+* `argv()`: returns a shared vector of shared strings containing the program's command-line arguments, where element `0` is the entry program's absolute path.
 * `exit(code)`: takes an integer and terminates the process with that exit code.
 * `print(...)`: accepts one or more values of any type (minimum 1 argument) and prints them in order with no separator between arguments and no trailing newline, returning `0`. Integers are formatted in base 10 (with a leading `-` for negative values), strings are written as raw bytes (assuming a CP437 console), functions and closures print as `<fun>`, and vectors print as `<vec>`.
 
@@ -222,7 +222,7 @@ The `val` module provides the core primitive operations for all four value types
   * `and(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if all arguments are non-zero, and `0` otherwise.
   * `or(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if any argument is non-zero, and `0` otherwise.
   * `not(a)`: returns `1` if `a` is `0`, and `0` otherwise.
-* **Integer arithmetic** (all arguments must be integers; signed 32-bit overflow produces an error):
+* **Integer arithmetic** (all arguments must be integers; variadic operations fold strictly left-to-right in 32-bit signed arithmetic with overflow checked at each step):
   * `add(a, b, ...)`: variadic (minimum 2 arguments); returns the sum of all arguments.
   * `sub(a, b, ...)`: variadic (minimum 2 arguments); left-associative subtraction (for example, `sub(a, b, c)` computes `(a - b) - c`).
   * `mul(a, b, ...)`: variadic (minimum 2 arguments); returns the product of all arguments.
@@ -245,7 +245,7 @@ The `val` module provides the core primitive operations for all four value types
   * `sset(s, i, byte)`: sets the byte at index `i` to `byte & 0xFF`, returning `0`.
   * `spush(s, byte)`: appends `byte & 0xFF` to the end of `s`, returning `0`.
   * `spop(s)`: removes and returns the last byte (`0..255`) of `s`; produces an error if `s` is empty.
-  * `scat(...)`: concatenates one or more string arguments (minimum 1 argument) and returns a new string.
+  * `scat(...)`: concatenates one or more string arguments (minimum 1 argument) and always returns a newly allocated string (even when given a single argument).
   * `fmt(...)`: formats one or more arguments (minimum 1 argument) using the same rules as `sys`'s `print(...)` and returns the resulting string.
 * **Vectors:**
   * `vec(...)`: returns a new vector initialized with zero or more given elements.
@@ -255,7 +255,7 @@ The `val` module provides the core primitive operations for all four value types
   * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
   * `vpop(v)`: removes and returns the last element of `v`; produces an error if `v` is empty.
 * **Functions:**
-  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object with the remaining parameters unbound. Passing more arguments than `f` has remaining parameters is an error.
+  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object. For fixed-arity functions, passing more arguments than `f` has remaining unbound parameters is an error; for variadic functions, bound arguments are prepended and the remaining minimum argument count becomes `max(0, min_arity - bound_count)`.
 
 ## Open Questions
 
