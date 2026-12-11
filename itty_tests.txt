@@ -5,7 +5,7 @@
 #   [@ARGS <arg1> <arg2> ...]
 #   [@FILE <rel_path>]          (optional; first file is entry, defaults to main.ity)
 #   <source lines>
-#   @EXPECT_RC <rc>
+#   @EXPECT_RC <rc>             (integer exit code or symbolic ERR_* name)
 #   @EXPECT_OUTPUT
 #   <expected output lines>
 #   @END_TEST
@@ -140,7 +140,7 @@ print(0, ",", -0, ",", 007, ",", -007, ",", 2147483647, ",", -2147483648, "\n");
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 2147483648;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -148,7 +148,7 @@ var x = 2147483648;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = -2147483649;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -156,7 +156,7 @@ var x = -2147483649;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 99999999999999999999;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -164,7 +164,7 @@ var x = 99999999999999999999;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = - 1;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -172,7 +172,7 @@ var x = - 1;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = -x;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -180,7 +180,7 @@ var x = -x;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "\0";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -188,7 +188,7 @@ var s = "\0";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "\a";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -196,7 +196,7 @@ var s = "\a";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "\X41";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -204,7 +204,7 @@ var s = "\X41";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "\x4";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -212,7 +212,7 @@ var s = "\x4";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "\xGG";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -221,7 +221,7 @@ imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "line1
 line2";
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -229,7 +229,7 @@ line2";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var s = "unterminated
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -237,7 +237,7 @@ var s = "unterminated
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 / 2;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -245,7 +245,7 @@ var x = 1 / 2;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 + 2;
-@EXPECT_RC 2
+@EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -253,13 +253,13 @@ var x = 1 + 2;
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 imp "val";
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST syntax_err_imp_keyword_prefix
 imp if "sys";
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -267,7 +267,7 @@ imp if "sys";
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = (1);
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -275,7 +275,7 @@ var x = (1);
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 if (1) {} else if (1) {}
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -283,7 +283,7 @@ if (1) {} else if (1) {}
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 ;
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -291,7 +291,7 @@ print("SHOULD_NOT_PRINT\n");
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 { var x = 1; }
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -299,7 +299,7 @@ print("SHOULD_NOT_PRINT\n");
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var f = fun(a,) { ret a; };
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -307,7 +307,7 @@ var f = fun(a,) { ret a; };
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 print(1,);
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -315,7 +315,7 @@ print(1,);
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 1
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -323,7 +323,7 @@ var x = 1
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
 var x = 123abc;
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -335,7 +335,7 @@ imp "sys";
 print("A_RAN\n");
 @FILE b.ity
 var x = ;
-@EXPECT_RC 3
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -398,77 +398,77 @@ print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 @TEST arith_err_add_overflow
 imp "val";
 add(2147483647, 1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_add_intermediate_overflow
 imp "val";
 add(2147483647, 1, -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_overflow
 imp "val";
 sub(-2147483648, 1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_intermediate_overflow
 imp "val";
 sub(-2147483648, 1, -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mul_intermediate_overflow
 imp "val";
 mul(2147483647, 2, 0);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_neg_min
 imp "val";
 neg(-2147483648);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_min_neg1
 imp "val";
 div(-2147483648, -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_zero
 imp "val";
 div(1, 0);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mod_zero
 imp "val";
 mod(1, 0);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_zero
 imp "val";
 muldiv(1, 1, 0);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_overflow
 imp "val";
 muldiv(-2147483648, -1, 1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -494,28 +494,28 @@ print(shr_u(-2147483648, 31), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-
 @TEST bitwise_err_shl_neg
 imp "val";
 shl(1, -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shl_32
 imp "val";
 shl(1, 32);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_s_32
 imp "val";
 shr_s(1, 32);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_u_neg
 imp "val";
 shr_u(1, -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -548,35 +548,35 @@ ab0,cd1
 @TEST ctrl_err_if_non_int
 imp "val";
 if ("") {}
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_while_non_int
 imp "val";
 while (vec()) {}
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_and_non_int_second_arg
 imp "val";
 and(0, "x");
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_or_non_int_second_arg
 imp "val";
 or(1, vec());
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_not_non_int
 imp "val";
 not("");
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -642,49 +642,49 @@ hi,Hi;hi,Xi;-42|ok|<vec>|<fun>|<fun>
 @TEST string_err_neg_len
 imp "val";
 str(-1, 0);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_neg
 imp "val";
 sget("a", -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_oob
 imp "val";
 sget("a", 1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_spop_empty
 imp "val";
 spop("");
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_scat_no_args
 imp "val";
 scat();
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_scat_non_str
 imp "val";
 scat(1);
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_fmt_no_args
 imp "val";
 fmt();
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -710,28 +710,28 @@ print(eq(p, v), ",", vlen(v), "\n");
 @TEST vector_err_vget_neg
 imp "val";
 vget(vec(1), -1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vget_oob
 imp "val";
 vget(vec(1), 1);
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vpop_empty
 imp "val";
 vpop(vec());
-@EXPECT_RC 7
+@EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vlen_non_vec
 imp "val";
 vlen("abc");
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -792,13 +792,13 @@ imp "sys";
 var f = fun() { print(j, "\n"); ret 0; };
 f();
 var j = 7;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST scope_err_self_init
 var x = x;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -808,7 +808,7 @@ if (1) {
   var y = x;
   var x = 2;
 }
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -818,32 +818,32 @@ if (1) {
   x = 2;
   var x = 3;
 }
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST scope_err_undeclared_assign
 x = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST scope_err_redeclare_same_scope
 var x = 1;
 var x = 2;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST scope_err_duplicate_param
 var f = fun(a, a) { ret a; };
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST scope_err_param_body_collision
 var f = fun(a) { var a = 1; ret a; };
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -912,47 +912,47 @@ print(fact(6), ",", is_even(10), ",", is_odd(10), ",", is_odd(11), "\n");
 @TEST call_err_non_function
 var x = 1;
 x();
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_wrong_arity_too_few
 var f = fun(a, b) { ret a; };
 f(1);
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_wrong_arity_too_many
 var f = fun(a) { ret a; };
 f(1, 2);
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_builtin_arity
 imp "val";
 add(1);
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_fall_off_end
 var f = fun() { var x = 1; };
 f();
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_ret_top_level
 ret 0;
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_ret_in_top_level_if
 if (1) { ret 0; }
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -988,7 +988,7 @@ c,d,a,b,main
 
 @TEST modules_err_self_cycle
 imp "main.ity";
-@EXPECT_RC 1
+@EXPECT_RC ERR_LOAD
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -996,7 +996,7 @@ imp "main.ity";
 imp "a.ity";
 @FILE a.ity
 imp "main.ity";
-@EXPECT_RC 1
+@EXPECT_RC ERR_LOAD
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1006,7 +1006,7 @@ imp "a.ity";
 imp "b.ity";
 @FILE b.ity
 imp "a.ity";
-@EXPECT_RC 1
+@EXPECT_RC ERR_LOAD
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1034,7 +1034,7 @@ print(c_val, "\n");
 imp "c.ity";
 @FILE c.ity
 var c_val = 99;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1077,7 +1077,7 @@ imp "m.ity";
 print(_priv, "\n");
 @FILE m.ity
 var _priv = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1087,7 +1087,7 @@ imp p_ "m.ity";
 print(p__priv, "\n");
 @FILE m.ity
 var _priv = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1096,14 +1096,14 @@ imp "m.ity";
 x = 2;
 @FILE m.ity
 var x = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST modules_err_assign_imported_stdlib
 imp "sys";
 print = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1132,7 +1132,7 @@ imp "m.ity";
 var x = 2;
 @FILE m.ity
 var x = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1141,20 +1141,20 @@ imp p_ "m.ity";
 var p_x = 2;
 @FILE m.ity
 var x = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST modules_err_collision_stdlib
 imp "sys";
 var print = 1;
-@EXPECT_RC 4
+@EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST modules_err_missing_file
 imp "does_not_exist.ity";
-@EXPECT_RC 1
+@EXPECT_RC ERR_LOAD
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1174,7 +1174,7 @@ a1b|0
 @TEST sys_err_print_no_args
 imp "sys";
 print();
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1199,7 +1199,7 @@ print("nope\n");
 @TEST sys_err_exit_non_int
 imp "sys";
 exit("0");
-@EXPECT_RC 5
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1233,6 +1233,6 @@ print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
 @TEST sys_err_argv_extra_arg
 imp "sys";
 argv(0);
-@EXPECT_RC 6
+@EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST

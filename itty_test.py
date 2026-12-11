@@ -27,6 +27,17 @@ _HERE = Path(__file__).resolve().parent
 _DEFAULT_ITTY = [sys.executable, str(_HERE / "itty.py")]
 _DEFAULT_TESTS = _HERE / "itty_tests.txt"
 
+_ERROR_CODES = {
+    "ERR_LOAD": 1,
+    "ERR_LEX": 2,
+    "ERR_SYNTAX": 3,
+    "ERR_NAME": 4,
+    "ERR_TYPE": 5,
+    "ERR_CALL": 6,
+    "ERR_DOMAIN": 7,
+    "ERR_RESOURCE": 8,
+}
+
 
 @dataclass
 class TestCase:
@@ -124,12 +135,15 @@ def parse_test_file(path: Path) -> list[TestCase]:
                 f"{path}:{i + 1}: expected '@EXPECT_RC <rc>', got {got!r}"
             )
         rc_str = _strip_eol(raw_lines[i])[11:].strip().decode("ascii")
-        try:
-            expected_rc = int(rc_str, 10)
-        except ValueError as exc:
-            raise ValueError(
-                f"{path}:{i + 1}: invalid @EXPECT_RC value {rc_str!r}"
-            ) from exc
+        if rc_str in _ERROR_CODES:
+            expected_rc = _ERROR_CODES[rc_str]
+        else:
+            try:
+                expected_rc = int(rc_str, 10)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{path}:{i + 1}: invalid @EXPECT_RC value {rc_str!r}"
+                ) from exc
         i += 1
 
         if i >= n or _strip_eol(raw_lines[i]) != b"@EXPECT_OUTPUT":
