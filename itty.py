@@ -16,19 +16,20 @@ KEYWORDS = frozenset({"imp", "fun", "var", "ret", "if", "else", "while"})
 _UNINIT = object()
 
 
-ERR_MODULE = 1
+ERR_LOAD = 1
 ERR_LEX = 2
 ERR_SYNTAX = 3
 ERR_NAME = 4
-ERR_TYPE_CALL = 5
-ERR_DOMAIN = 6
-ERR_RESOURCE = 7
+ERR_TYPE = 5
+ERR_CALL = 6
+ERR_DOMAIN = 7
+ERR_RESOURCE = 8
 
 
 class IttyError(Exception):
     """Any language-level lexical, syntactic, static, or runtime error."""
 
-    def __init__(self, message: str, code: int = ERR_MODULE) -> None:
+    def __init__(self, message: str, code: int = ERR_LOAD) -> None:
         super().__init__(message)
         self.code = code
 
@@ -446,7 +447,7 @@ class Parser:
             if not in_fun:
                 raise IttyError(
                     f"{self.filename}:{tok.line}:{tok.col}: 'ret' statement is prohibited outside a function",
-                    ERR_TYPE_CALL,
+                    ERR_CALL,
                 )
             self.advance()
             expr = self.parse_expr()
@@ -628,7 +629,7 @@ class BuiltinFun:
 def _check_arity(name: str, args: list[Any], expected: int) -> None:
     if len(args) != expected:
         raise IttyError(
-            f"{name}() expects {expected} argument(s), got {len(args)}", ERR_TYPE_CALL
+            f"{name}() expects {expected} argument(s), got {len(args)}", ERR_CALL
         )
 
 
@@ -636,25 +637,25 @@ def _check_min_arity(name: str, args: list[Any], minimum: int) -> None:
     if len(args) < minimum:
         raise IttyError(
             f"{name}() expects at least {minimum} argument(s), got {len(args)}",
-            ERR_TYPE_CALL,
+            ERR_CALL,
         )
 
 
 def _expect_int(name: str, val: Any) -> int:
     if type(val) is not int:
-        raise IttyError(f"{name}() expects an integer argument", ERR_TYPE_CALL)
+        raise IttyError(f"{name}() expects an integer argument", ERR_TYPE)
     return val
 
 
 def _expect_str(name: str, val: Any) -> bytearray:
     if type(val) is not bytearray:
-        raise IttyError(f"{name}() expects a string argument", ERR_TYPE_CALL)
+        raise IttyError(f"{name}() expects a string argument", ERR_TYPE)
     return val
 
 
 def _expect_vec(name: str, val: Any) -> list[Any]:
     if type(val) is not list:
-        raise IttyError(f"{name}() expects a vector argument", ERR_TYPE_CALL)
+        raise IttyError(f"{name}() expects a vector argument", ERR_TYPE)
     return val
 
 
@@ -1164,7 +1165,7 @@ def eval_expr(node: Any, env: Env) -> Any:
             if len(args) != len(callee.params):
                 raise IttyError(
                     f"function expects {len(callee.params)} argument(s), got {len(args)}",
-                    ERR_TYPE_CALL,
+                    ERR_CALL,
                 )
             slots: dict[str, Any] = {name: _UNINIT for name in callee.body.var_names}
             for pname, arg_val in zip(callee.params, args):
@@ -1175,9 +1176,9 @@ def eval_expr(node: Any, env: Env) -> Any:
             except _ReturnSignal as ret:
                 return ret.value
             raise IttyError(
-                "function reached end of body without executing 'ret'", ERR_TYPE_CALL
+                "function reached end of body without executing 'ret'", ERR_CALL
             )
-        raise IttyError("attempted to call a non-function value", ERR_TYPE_CALL)
+        raise IttyError("attempted to call a non-function value", ERR_TYPE)
     raise IttyError(f"internal error: unknown expr node {t}")
 
 
@@ -1204,7 +1205,7 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
         elif t is IfStmt:
             cond = eval_expr(stmt.cond, env)
             if type(cond) is not int:
-                raise IttyError("if condition must be an integer", ERR_TYPE_CALL)
+                raise IttyError("if condition must be an integer", ERR_TYPE)
             if cond != 0:
                 exec_block(stmt.then_block, env)
             elif stmt.else_block is not None:
@@ -1213,7 +1214,7 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
             while True:
                 cond = eval_expr(stmt.cond, env)
                 if type(cond) is not int:
-                    raise IttyError("while condition must be an integer", ERR_TYPE_CALL)
+                    raise IttyError("while condition must be an integer", ERR_TYPE)
                 if cond == 0:
                     break
                 # Fresh scope frame per iteration
@@ -1284,7 +1285,7 @@ def main() -> None:
     sys.setrecursionlimit(20000)
     if len(sys.argv) < 2:
         sys.stderr.write("ERROR: usage: itty.py <entry.ity> [args...]\n")
-        sys.exit(ERR_MODULE)
+        sys.exit(ERR_LOAD)
     try:
         code = run_program(sys.argv[1], sys.argv[2:])
     except IttyError as exc:

@@ -45,9 +45,9 @@ print(scat(label, fmt(res), "\n")); // Prints "Result: 50"
 
 Itty has four value types, all of which reside on the garbage-collected heap:
 
-* **32-bit signed integers**, represented in two's complement (range `-2,147,483,648` to `2,147,483,647`). Signed arithmetic overflow and division or modulo by zero produce an error. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 32-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..31` (any value outside `0..31` produces an error).
-* **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces an error.
-* **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces an error. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
+* **32-bit signed integers**, represented in two's complement (range `-2,147,483,648` to `2,147,483,647`). Signed arithmetic overflow and division or modulo by zero produce `ERR_DOMAIN`. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 32-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..31` (any value outside `0..31` produces `ERR_DOMAIN`).
+* **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces `ERR_DOMAIN`.
+* **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces `ERR_DOMAIN`. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
 * **Function objects**, including user-defined closures and standard library functions.
 
 Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors by reference identity. Comparing values of different types, or comparing any function object (including two function objects), always returns `0`.
@@ -60,23 +60,24 @@ Expression evaluation proceeds strictly from left to right. In a function call `
 
 All language-level errors—as well as runtime resource exhaustion such as out-of-memory, call-stack overflow, or exceeding implementation length limits—are immediate and fatal, terminating the process with a non-zero exit status corresponding to the error category below. Implementations may print unspecified diagnostic text to the console on error; if they do, each diagnostic line must begin with `ERROR:` (so automated test runners can ignore diagnostics on single-stream consoles).
 
-| Exit Code | Category | Examples |
+| Code | Name | Description |
 | :--- | :--- | :--- |
-| `1` | Module / I/O error | Missing or unreadable source file, invalid import path, import cycle, invalid CLI invocation. |
-| `2` | Lexical error | Illegal source byte, invalid escape sequence, unterminated string or unescaped CR/LF in string, out-of-range integer literal, invalid token (such as stray `-` or `/`). |
-| `3` | Syntax error | Grammar violation (including `imp` after statements, unexpected tokens, missing `;`). |
-| `4` | Name / Scope error | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
-| `5` | Type / Call / Return error | Wrong argument type, non-integer condition in `if`/`while`, wrong argument count, calling a non-function, `ret` outside a function, falling off the end of a function without `ret`. |
-| `6` | Arithmetic / Domain / Bounds error | 32-bit signed integer overflow, division or modulo by zero, shift count outside `0..31`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
-| `7` | Resource error | Out of memory, call-stack overflow, or exceeding implementation limits. |
+| `1` | `ERR_LOAD` | Missing or unreadable source file, invalid import path, import cycle, invalid CLI invocation. |
+| `2` | `ERR_LEX` | Illegal source byte, invalid escape sequence, unterminated string or unescaped CR/LF in string, out-of-range integer literal, invalid token (such as stray `-` or `/`). |
+| `3` | `ERR_SYNTAX` | Grammar violation (including `imp` after statements, unexpected tokens, missing `;`). |
+| `4` | `ERR_NAME` | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
+| `5` | `ERR_TYPE` | Wrong argument type, non-integer condition in `if`/`while`, calling a non-function. |
+| `6` | `ERR_CALL` | Wrong argument count, `ret` outside a function, falling off the end of a function without `ret`. |
+| `7` | `ERR_DOMAIN` | 32-bit signed integer overflow, division or modulo by zero, shift count outside `0..31`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
+| `8` | `ERR_RESOURCE` | Out of memory, call-stack overflow, or exceeding implementation limits. |
 
-Lexical and syntax errors (codes `2` and `3`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
+Lexical and syntax errors (`ERR_LEX` and `ERR_SYNTAX`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
 
 ## Control Flow
 
 `if`, `while`, and standard library functions that perform boolean logic (such as `and` and `or`) accept only integers as logical inputs. Any non-zero integer is treated as true, and zero is treated as false. All predicate and logical functions return strictly `0` for false and `1` for true. Because logical operations are ordinary functions rather than syntax, all arguments are evaluated eagerly with no short-circuiting.
 
-Supplying a non-integer value to `if`, `while`, or a function expecting a logical value produces an error.
+Supplying a non-integer value to `if`, `while`, or a function expecting a logical value produces `ERR_TYPE`.
 
 ## Lexical Scoping and Environments
 
@@ -84,7 +85,7 @@ Functions (`fun` bodies), `if` and `else` blocks, and `while` loop bodies each i
 
 All `var` declarations directly within a lexical scope exist as slots in that scope's frame from the moment the scope is entered, initially in an **uninitialized** state (function parameters are initialized with their argument values upon entry). Identifier resolution binds statically from the innermost lexical scope outward to the module scope (and then direct imports) to the nearest scope that declares the identifier.
 
-When `var id = expr;` executes, `expr` is evaluated and the resulting value is stored into `id`'s slot in the current scope frame, marking it initialized. Reading or assigning to an uninitialized variable (including inside its own initializer, such as `var x = x;`) produces an error.
+When `var id = expr;` executes, `expr` is evaluated and the resulting value is stored into `id`'s slot in the current scope frame, marking it initialized. Reading or assigning to an uninitialized variable (including inside its own initializer, such as `var x = x;`) produces `ERR_NAME`.
 
 When a `fun` expression is evaluated, it produces a closure that links to the innermost enclosing scope frame active at the point of evaluation, not at the call site. Because all declarations in a scope already have slots in its frame, a closure may reference variables declared later in the same or an enclosing scope, provided those declarations have been initialized before the closure accesses them:
 
@@ -101,28 +102,28 @@ Each iteration of a `while` loop behaves as if it allocates a fresh scope frame 
 
 ## Variable Bindings
 
-* Redeclaring a variable with the same name as another declaration in the same lexical scope is an error.
+* Redeclaring a variable with the same name as another declaration in the same lexical scope produces `ERR_NAME`.
 * Nested scopes (including `fun` scopes—covering both parameters and body—`if`/`else` blocks, and `while` bodies) may shadow bindings from outer lexical scopes, module scope, and imported modules.
-* Assignments (`id = expr;`) must resolve to an existing, initialized declaration in the current or an enclosing lexical scope; assigning to an undeclared or uninitialized identifier is an error.
-* Imported bindings are live, read-only references to the exporting module's declarations. Assigning to an identifier that resolves to an imported module's declaration is an error, though the exporting module itself may still reassign its own variables (and importing modules observe the updated values). Mutable values referenced by imported bindings, such as vectors or strings, may also still be mutated through library functions.
-* At module scope, declaring a variable with the same name as a top-level binding exposed (under its effective, possibly prefixed name) by a directly imported module is an error.
-* Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list, or declaring a function-body-level `var` with the same name as a parameter, is an error.
+* Assignments (`id = expr;`) must resolve to an existing, initialized declaration in the current or an enclosing lexical scope; assigning to an undeclared or uninitialized identifier produces `ERR_NAME`.
+* Imported bindings are live, read-only references to the exporting module's declarations. Assigning to an identifier that resolves to an imported module's declaration produces `ERR_NAME`, though the exporting module itself may still reassign its own variables (and importing modules observe the updated values). Mutable values referenced by imported bindings, such as vectors or strings, may also still be mutated through library functions.
+* At module scope, declaring a variable with the same name as a top-level binding exposed (under its effective, possibly prefixed name) by a directly imported module produces `ERR_NAME`.
+* Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list, or declaring a function-body-level `var` with the same name as a parameter, produces `ERR_NAME`.
 
 ## Functions, Calls, and Returns
 
-User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, calling a fixed-arity function (user-defined or standard library) with fewer or more arguments than its arity, or calling a variadic standard library function with fewer than its minimum argument count is an error.
+User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value produces `ERR_TYPE`. Calling a fixed-arity function (user-defined or standard library) with fewer or more arguments than its arity, or calling a variadic standard library function with fewer than its minimum argument count, produces `ERR_CALL`.
 
-Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function is an error. By convention, functions that do not need a meaningful return value return `0`.
+Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function produces `ERR_CALL`. By convention, functions that do not need a meaningful return value return `0`.
 
-The `ret` statement is prohibited outside a `fun` body. When the entry module finishes executing all top-level statements without calling `exit()`, the program terminates normally with exit code `0`. To terminate early or with a non-zero status code, call `exit()` from the `sys` module.
+The `ret` statement is prohibited outside a `fun` body (`ERR_CALL`). When the entry module finishes executing all top-level statements without calling `exit()`, the program terminates normally with exit code `0`. To terminate early or with a non-zero status code, call `exit()` from the `sys` module.
 
 ## Modules and Imports
 
-All `imp` statements must appear at the beginning of a source file before any other statements.
+All `imp` statements must appear at the beginning of a source file before any other statements (`ERR_SYNTAX` otherwise).
 
-If an import string matches a language-provided module name (single-word names with no extension, such as `imp "sys";` or `imp "val";`), it resolves to that language-provided module. Otherwise, it is interpreted as a user module file path by the host environment—with relative paths resolved against the directory of the importing source file—and fails with an error if no matching file can be found. Path syntax, separators, drive letters, trailing slashes, and path character encoding are host-defined.
+If an import string matches a language-provided module name (single-word names with no extension, such as `imp "sys";` or `imp "val";`), it resolves to that language-provided module. Otherwise, it is interpreted as a user module file path by the host environment—with relative paths resolved against the directory of the importing source file—and fails with `ERR_LOAD` if no matching file can be found. Path syntax, separators, drive letters, trailing slashes, and path character encoding are host-defined.
 
-Each imported module is loaded and executed exactly once. Module identity for user modules is determined by the resolved absolute path (or another stable host-defined file identity). Modules execute in depth-first post-order following the order of `imp` statements in each file, starting from the entry module, so every imported module finishes executing before any module that imports it and independent sibling imports execute in `imp` order. Import cycles are an error.
+Each imported module is loaded and executed exactly once. Module identity for user modules is determined by the resolved absolute path (or another stable host-defined file identity). Modules execute in depth-first post-order following the order of `imp` statements in each file, starting from the entry module, so every imported module finishes executing before any module that imports it and independent sibling imports execute in `imp` order. Import cycles produce `ERR_LOAD`.
 
 Module-level declarations whose identifiers begin with an underscore (`_`) are private and are not visible to importing modules.
 
@@ -206,15 +207,15 @@ funexpr        = fun lparen [ id { comma id } ] rparen lcurly stmts rcurly ;
 
 Additional lexical rules:
 
-* Outside string literals and `//` comments, any byte other than printable ASCII (`0x21..0x7E`) or allowed whitespace (`0x09`, `0x0A`, `0x0D`, `0x20`) is a lexical error.
-* Integer literals are always parsed in base 10; leading zeros (such as `007` or `-0`) do not indicate octal. Whitespace is not permitted between `-` and the following digits.
-* The complete set of string escape sequences is `\"` (`0x22`), `\\` (`0x5C`), `\n` (`0x0A`), `\r` (`0x0D`), `\t` (`0x09`), `\b` (`0x08`), and `\xHH` (the raw byte value `0xHH`). Any other escape sequence is a lexical error.
+* Outside string literals and `//` comments, any byte other than printable ASCII (`0x21..0x7E`) or allowed whitespace (`0x09`, `0x0A`, `0x0D`, `0x20`) produces `ERR_LEX`.
+* Integer literals are always parsed in base 10; leading zeros (such as `007` or `-0`) do not indicate octal. Whitespace is not permitted between `-` and the following digits. Out-of-range integer literals produce `ERR_LEX`.
+* The complete set of string escape sequences is `\"` (`0x22`), `\\` (`0x5C`), `\n` (`0x0A`), `\r` (`0x0D`), `\t` (`0x09`), `\b` (`0x08`), and `\xHH` (the raw byte value `0xHH`). Any other escape sequence produces `ERR_LEX`.
 
 ## Standard Library
 
 Itty exposes no global builtin functions without an explicit import. Standard library modules prefer short function names (relying on import prefixing when disambiguation is needed), while avoiding blatant cross-module collisions where practical. Certain standard library functions support variadic arguments even though user-defined functions do not.
 
-By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`. Passing an argument of the wrong type or an invalid number of arguments to any standard library function produces an error.
+By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`. Passing an argument of the wrong type produces `ERR_TYPE`; passing an invalid number of arguments produces `ERR_CALL`.
 
 ### `sys` module
 
@@ -238,25 +239,25 @@ The `val` module provides the core primitive operations for all four value types
   * `add(a, b, ...)`: variadic (minimum 2 arguments); returns the sum of all arguments.
   * `sub(a, b, ...)`: variadic (minimum 2 arguments); left-associative subtraction (for example, `sub(a, b, c)` computes `(a - b) - c`).
   * `mul(a, b, ...)`: variadic (minimum 2 arguments); returns the product of all arguments.
-  * `div(a, b)`: returns `a / b`, truncating toward zero. Division by zero or `div(-2147483648, -1)` produces an error.
-  * `mod(a, b)`: returns the signed remainder matching `div` (same sign as `a`). Modulo by zero produces an error; `mod(-2147483648, -1)` returns `0`.
-  * `neg(a)`: returns `-a`; `neg(-2147483648)` produces an error.
-  * `muldiv(a, b, c)`: computes `(a * b) / c` using a 64-bit signed intermediate with truncation toward zero, producing an error if `c` is zero or if the final result overflows 32-bit signed range. This supports fixed-point multiplication and division as well as general rational scaling without spurious intermediate overflow.
+  * `div(a, b)`: returns `a / b`, truncating toward zero. Division by zero or `div(-2147483648, -1)` produces `ERR_DOMAIN`.
+  * `mod(a, b)`: returns the signed remainder matching `div` (same sign as `a`). Modulo by zero produces `ERR_DOMAIN`; `mod(-2147483648, -1)` returns `0`.
+  * `neg(a)`: returns `-a`; `neg(-2147483648)` produces `ERR_DOMAIN`.
+  * `muldiv(a, b, c)`: computes `(a * b) / c` using a 64-bit signed intermediate with truncation toward zero, producing `ERR_DOMAIN` if `c` is zero or if the final result overflows 32-bit signed range. This supports fixed-point multiplication and division as well as general rational scaling without spurious intermediate overflow.
 * **Integer comparisons** (all arguments must be integers; return `1` or `0`):
   * `lt(a, b)`, `le(a, b)`, `gt(a, b)`, `ge(a, b)`: signed integer less-than, less-than-or-equal, greater-than, and greater-than-or-equal.
-* **Bitwise operations** (all arguments must be integers; operate on the 32-bit two's-complement bit pattern without overflow; shift counts `n` outside `0..31` produce an error):
+* **Bitwise operations** (all arguments must be integers; operate on the 32-bit two's-complement bit pattern without overflow; shift counts `n` outside `0..31` produce `ERR_DOMAIN`):
   * `band(a, b, ...)`, `bor(a, b, ...)`, `bxor(a, b, ...)`: variadic (minimum 2 arguments); bitwise AND, OR, and XOR.
   * `bnot(a)`: bitwise NOT.
   * `shl(a, n)`: left shift by `n` bits (zero-filling low bits).
   * `shr_s(a, n)`: arithmetic right shift by `n` bits (sign-extending the high bit).
   * `shr_u(a, n)`: logical right shift by `n` bits (zero-filling high bits).
 * **Strings:**
-  * `str(len, byte)`: returns a new string of length `len` (`len < 0` produces an error), with every byte initialized to `byte & 0xFF`.
+  * `str(len, byte)`: returns a new string of length `len` (`len < 0` produces `ERR_DOMAIN`), with every byte initialized to `byte & 0xFF`.
   * `slen(s)`: returns the length of `s` in bytes.
   * `sget(s, i)`: returns the byte at index `i` as an integer in `0..255`.
   * `sset(s, i, byte)`: sets the byte at index `i` to `byte & 0xFF`, returning `0`.
   * `spush(s, byte)`: appends `byte & 0xFF` to the end of `s`, returning `0`.
-  * `spop(s)`: removes and returns the last byte (`0..255`) of `s`; produces an error if `s` is empty.
+  * `spop(s)`: removes and returns the last byte (`0..255`) of `s`; produces `ERR_DOMAIN` if `s` is empty.
   * `scat(...)`: concatenates one or more string arguments (minimum 1 argument) and always returns a newly allocated string (even when given a single argument).
   * `fmt(...)`: formats one or more arguments (minimum 1 argument) using the same rules as `sys`'s `print(...)` and always returns a newly allocated string (even when given a single string argument).
 * **Vectors:**
@@ -265,7 +266,7 @@ The `val` module provides the core primitive operations for all four value types
   * `vget(v, i)`: returns the element at index `i`.
   * `vset(v, i, val)`: sets the element at index `i` to `val`, returning `0`.
   * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
-  * `vpop(v)`: removes and returns the last element of `v`; produces an error if `v` is empty.
+  * `vpop(v)`: removes and returns the last element of `v`; produces `ERR_DOMAIN` if `v` is empty.
 
 ## Open Questions
 

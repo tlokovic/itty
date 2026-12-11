@@ -12,13 +12,14 @@
 #
 # Exit codes:
 #   0 = success
-#   1 = Module / I/O error
-#   2 = Lexical error
-#   3 = Syntax error
-#   4 = Name / Scope error
-#   5 = Type / Call / Return error
-#   6 = Arithmetic / Domain / Bounds error
-#   7 = Resource error
+#   1 = ERR_LOAD
+#   2 = ERR_LEX
+#   3 = ERR_SYNTAX
+#   4 = ERR_NAME
+#   5 = ERR_TYPE
+#   6 = ERR_CALL
+#   7 = ERR_DOMAIN
+#   8 = ERR_RESOURCE
 
 # ---------------------------------------------------------------------------
 # 1. Spec Example & Basics
@@ -397,77 +398,77 @@ print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 @TEST arith_err_add_overflow
 imp "val";
 add(2147483647, 1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_add_intermediate_overflow
 imp "val";
 add(2147483647, 1, -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_overflow
 imp "val";
 sub(-2147483648, 1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_intermediate_overflow
 imp "val";
 sub(-2147483648, 1, -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mul_intermediate_overflow
 imp "val";
 mul(2147483647, 2, 0);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_neg_min
 imp "val";
 neg(-2147483648);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_min_neg1
 imp "val";
 div(-2147483648, -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_zero
 imp "val";
 div(1, 0);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mod_zero
 imp "val";
 mod(1, 0);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_zero
 imp "val";
 muldiv(1, 1, 0);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_overflow
 imp "val";
 muldiv(-2147483648, -1, 1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -493,28 +494,28 @@ print(shr_u(-2147483648, 31), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-
 @TEST bitwise_err_shl_neg
 imp "val";
 shl(1, -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shl_32
 imp "val";
 shl(1, 32);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_s_32
 imp "val";
 shr_s(1, 32);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_u_neg
 imp "val";
 shr_u(1, -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -641,35 +642,35 @@ hi,Hi;hi,Xi;-42|ok|<vec>|<fun>|<fun>
 @TEST string_err_neg_len
 imp "val";
 str(-1, 0);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_neg
 imp "val";
 sget("a", -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_oob
 imp "val";
 sget("a", 1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_spop_empty
 imp "val";
 spop("");
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_scat_no_args
 imp "val";
 scat();
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -683,7 +684,7 @@ scat(1);
 @TEST string_err_fmt_no_args
 imp "val";
 fmt();
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -709,21 +710,21 @@ print(eq(p, v), ",", vlen(v), "\n");
 @TEST vector_err_vget_neg
 imp "val";
 vget(vec(1), -1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vget_oob
 imp "val";
 vget(vec(1), 1);
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vpop_empty
 imp "val";
 vpop(vec());
-@EXPECT_RC 6
+@EXPECT_RC 7
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -918,40 +919,40 @@ x();
 @TEST call_err_wrong_arity_too_few
 var f = fun(a, b) { ret a; };
 f(1);
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_wrong_arity_too_many
 var f = fun(a) { ret a; };
 f(1, 2);
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_builtin_arity
 imp "val";
 add(1);
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_fall_off_end
 var f = fun() { var x = 1; };
 f();
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_ret_top_level
 ret 0;
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST call_err_ret_in_top_level_if
 if (1) { ret 0; }
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1173,7 +1174,7 @@ a1b|0
 @TEST sys_err_print_no_args
 imp "sys";
 print();
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
 
@@ -1232,6 +1233,6 @@ print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
 @TEST sys_err_argv_extra_arg
 imp "sys";
 argv(0);
-@EXPECT_RC 5
+@EXPECT_RC 6
 @EXPECT_OUTPUT
 @END_TEST
