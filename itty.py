@@ -16,8 +16,21 @@ KEYWORDS = frozenset({"imp", "fun", "var", "ret", "if", "else", "while"})
 _UNINIT = object()
 
 
+ERR_MODULE = 1
+ERR_LEX = 2
+ERR_SYNTAX = 3
+ERR_NAME = 4
+ERR_TYPE_CALL = 5
+ERR_DOMAIN = 6
+ERR_RESOURCE = 7
+
+
 class IttyError(Exception):
     """Any language-level lexical, syntactic, static, or runtime error."""
+
+    def __init__(self, message: str, code: int = ERR_MODULE) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class _ReturnSignal(Exception):
@@ -110,12 +123,13 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                     i += 1
                     col += 1
                 continue
-            raise IttyError(f"{filename}:{line}:{col}: unexpected character '/'")
+            raise IttyError(f"{filename}:{line}:{col}: unexpected character '/'", ERR_LEX)
 
         # Outside strings and comments, only printable ASCII (0x21..0x7E) allowed
         if not (0x21 <= b <= 0x7E):
             raise IttyError(
-                f"{filename}:{line}:{col}: illegal source byte 0x{b:02x}"
+                f"{filename}:{line}:{col}: illegal source byte 0x{b:02x}",
+                ERR_LEX,
             )
 
         # Punctuation
@@ -142,14 +156,16 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                     break
                 if ch == 0x0A or ch == 0x0D:
                     raise IttyError(
-                        f"{filename}:{line}:{col}: unescaped newline/CR in string literal"
+                        f"{filename}:{line}:{col}: unescaped newline/CR in string literal",
+                        ERR_LEX,
                     )
                 if ch == 0x5C:  # '\'
                     i += 1
                     col += 1
                     if i >= n:
                         raise IttyError(
-                            f"{filename}:{line}:{col}: unterminated escape sequence"
+                            f"{filename}:{line}:{col}: unterminated escape sequence",
+                            ERR_LEX,
                         )
                     esc = src[i]
                     simple = _SIMPLE_ESCAPES.get(esc)
@@ -160,20 +176,23 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                     elif esc == ord("x"):
                         if i + 2 >= n:
                             raise IttyError(
-                                f"{filename}:{line}:{col}: incomplete \\x escape sequence"
+                                f"{filename}:{line}:{col}: incomplete \\x escape sequence",
+                                ERR_LEX,
                             )
                         h1 = _hex_val(src[i + 1])
                         h2 = _hex_val(src[i + 2])
                         if h1 < 0 or h2 < 0:
                             raise IttyError(
-                                f"{filename}:{line}:{col}: invalid hex escape sequence"
+                                f"{filename}:{line}:{col}: invalid hex escape sequence",
+                                ERR_LEX,
                             )
                         buf.append((h1 << 4) | h2)
                         i += 3
                         col += 3
                     else:
                         raise IttyError(
-                            f"{filename}:{line}:{col}: invalid escape sequence"
+                            f"{filename}:{line}:{col}: invalid escape sequence",
+                            ERR_LEX,
                         )
                 else:
                     buf.append(ch)
@@ -181,7 +200,8 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                     col += 1
             if not closed:
                 raise IttyError(
-                    f"{filename}:{start_line}:{start_col}: unterminated string literal"
+                    f"{filename}:{start_line}:{start_col}: unterminated string literal",
+                    ERR_LEX,
                 )
             tokens.append(Token("str", bytes(buf), start_line, start_col))
             continue
@@ -195,7 +215,8 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                 col += 1
                 if i >= n or not _is_digit(src[i]):
                     raise IttyError(
-                        f"{filename}:{line}:{start_col}: '-' must be immediately followed by digits"
+                        f"{filename}:{line}:{start_col}: '-' must be immediately followed by digits",
+                        ERR_LEX,
                     )
             while i < n and _is_digit(src[i]):
                 i += 1
@@ -203,7 +224,8 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
             num = int(src[start_i:i].decode("ascii"), 10)
             if num < INT32_MIN or num > INT32_MAX:
                 raise IttyError(
-                    f"{filename}:{line}:{start_col}: integer literal out of 32-bit signed range"
+                    f"{filename}:{line}:{start_col}: integer literal out of 32-bit signed range",
+                    ERR_LEX,
                 )
             tokens.append(Token("int", num, line, start_col))
             continue
@@ -225,7 +247,8 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
             continue
 
         raise IttyError(
-            f"{filename}:{line}:{col}: unexpected character {chr(b)!r}"
+            f"{filename}:{line}:{col}: unexpected character {chr(b)!r}",
+            ERR_LEX,
         )
 
     tokens.append(Token("EOF", None, line, col))
@@ -358,7 +381,8 @@ class Parser:
         tok = self.peek()
         if tok.kind != kind:
             raise IttyError(
-                f"{self.filename}:{tok.line}:{tok.col}: expected {kind!r}, got {tok.kind!r}"
+                f"{self.filename}:{tok.line}:{tok.col}: expected {kind!r}, got {tok.kind!r}",
+                ERR_SYNTAX,
             )
         return self.advance()
 
@@ -393,13 +417,15 @@ class Parser:
             if self.peek().kind == "EOF":
                 tok = self.peek()
                 raise IttyError(
-                    f"{self.filename}:{tok.line}:{tok.col}: unexpected EOF, expected {stop_kind!r}"
+                    f"{self.filename}:{tok.line}:{tok.col}: unexpected EOF, expected {stop_kind!r}",
+                    ERR_SYNTAX,
                 )
             stmt = self.parse_stmt(in_fun=in_fun)
             if isinstance(stmt, VarStmt):
                 if stmt.name in seen:
                     raise IttyError(
-                        f"{self.filename}:{stmt.line}:{stmt.col}: duplicate declaration of '{stmt.name}' in same scope"
+                        f"{self.filename}:{stmt.line}:{stmt.col}: duplicate declaration of '{stmt.name}' in same scope",
+                        ERR_NAME,
                     )
                 seen.add(stmt.name)
                 var_names.append(stmt.name)
@@ -419,7 +445,8 @@ class Parser:
         if kind == "ret":
             if not in_fun:
                 raise IttyError(
-                    f"{self.filename}:{tok.line}:{tok.col}: 'ret' statement is prohibited outside a function"
+                    f"{self.filename}:{tok.line}:{tok.col}: 'ret' statement is prohibited outside a function",
+                    ERR_TYPE_CALL,
                 )
             self.advance()
             expr = self.parse_expr()
@@ -500,7 +527,8 @@ class Parser:
                     p = self.expect("id")
                     if p.value in param_set:
                         raise IttyError(
-                            f"{self.filename}:{p.line}:{p.col}: duplicate parameter '{p.value}'"
+                            f"{self.filename}:{p.line}:{p.col}: duplicate parameter '{p.value}'",
+                            ERR_NAME,
                         )
                     params.append(p.value)
                     param_set.add(p.value)
@@ -512,7 +540,8 @@ class Parser:
             self.expect("}")
             return FunExpr(params, Block(body_stmts, body_vars), tok.line, tok.col)
         raise IttyError(
-            f"{self.filename}:{tok.line}:{tok.col}: unexpected token {tok.kind!r} in expression"
+            f"{self.filename}:{tok.line}:{tok.col}: unexpected token {tok.kind!r} in expression",
+            ERR_SYNTAX,
         )
 
 
@@ -540,29 +569,35 @@ class Env:
             if name in e.slots:
                 val = e.slots[name]
                 if val is _UNINIT:
-                    raise IttyError(f"use of uninitialized variable '{name}'")
+                    raise IttyError(f"use of uninitialized variable '{name}'", ERR_NAME)
                 return val
             if e.imports is not None and name in e.imports:
                 target_env, orig_name = e.imports[name]
                 val = target_env.slots[orig_name]
                 if val is _UNINIT:
-                    raise IttyError(f"use of uninitialized imported variable '{name}'")
+                    raise IttyError(
+                        f"use of uninitialized imported variable '{name}'", ERR_NAME
+                    )
                 return val
             e = e.parent
-        raise IttyError(f"undeclared identifier '{name}'")
+        raise IttyError(f"undeclared identifier '{name}'", ERR_NAME)
 
     def set(self, name: str, value: Any) -> None:
         e: Env | None = self
         while e is not None:
             if name in e.slots:
                 if e.slots[name] is _UNINIT:
-                    raise IttyError(f"assignment to uninitialized variable '{name}'")
+                    raise IttyError(
+                        f"assignment to uninitialized variable '{name}'", ERR_NAME
+                    )
                 e.slots[name] = value
                 return
             if e.imports is not None and name in e.imports:
-                raise IttyError(f"cannot assign to imported binding '{name}'")
+                raise IttyError(
+                    f"cannot assign to imported binding '{name}'", ERR_NAME
+                )
             e = e.parent
-        raise IttyError(f"undeclared identifier '{name}'")
+        raise IttyError(f"undeclared identifier '{name}'", ERR_NAME)
 
     def init(self, name: str, value: Any) -> None:
         self.slots[name] = value
@@ -592,37 +627,40 @@ class BuiltinFun:
 
 def _check_arity(name: str, args: list[Any], expected: int) -> None:
     if len(args) != expected:
-        raise IttyError(f"{name}() expects {expected} argument(s), got {len(args)}")
+        raise IttyError(
+            f"{name}() expects {expected} argument(s), got {len(args)}", ERR_TYPE_CALL
+        )
 
 
 def _check_min_arity(name: str, args: list[Any], minimum: int) -> None:
     if len(args) < minimum:
         raise IttyError(
-            f"{name}() expects at least {minimum} argument(s), got {len(args)}"
+            f"{name}() expects at least {minimum} argument(s), got {len(args)}",
+            ERR_TYPE_CALL,
         )
 
 
 def _expect_int(name: str, val: Any) -> int:
     if type(val) is not int:
-        raise IttyError(f"{name}() expects an integer argument")
+        raise IttyError(f"{name}() expects an integer argument", ERR_TYPE_CALL)
     return val
 
 
 def _expect_str(name: str, val: Any) -> bytearray:
     if type(val) is not bytearray:
-        raise IttyError(f"{name}() expects a string argument")
+        raise IttyError(f"{name}() expects a string argument", ERR_TYPE_CALL)
     return val
 
 
 def _expect_vec(name: str, val: Any) -> list[Any]:
     if type(val) is not list:
-        raise IttyError(f"{name}() expects a vector argument")
+        raise IttyError(f"{name}() expects a vector argument", ERR_TYPE_CALL)
     return val
 
 
 def _check_i32(val: int, op: str) -> int:
     if val < INT32_MIN or val > INT32_MAX:
-        raise IttyError(f"32-bit signed integer overflow in {op}()")
+        raise IttyError(f"32-bit signed integer overflow in {op}()", ERR_DOMAIN)
     return val
 
 
@@ -765,9 +803,9 @@ def build_val_module() -> Env:
         a = _expect_int("div", args[0])
         b = _expect_int("div", args[1])
         if b == 0:
-            raise IttyError("division by zero in div()")
+            raise IttyError("division by zero in div()", ERR_DOMAIN)
         if a == INT32_MIN and b == -1:
-            raise IttyError("32-bit signed integer overflow in div()")
+            raise IttyError("32-bit signed integer overflow in div()", ERR_DOMAIN)
         return _trunc_div(a, b)
 
     def fn_mod(args: list[Any]) -> Any:
@@ -775,7 +813,7 @@ def build_val_module() -> Env:
         a = _expect_int("mod", args[0])
         b = _expect_int("mod", args[1])
         if b == 0:
-            raise IttyError("modulo by zero in mod()")
+            raise IttyError("modulo by zero in mod()", ERR_DOMAIN)
         if a == INT32_MIN and b == -1:
             return 0
         q = _trunc_div(a, b)
@@ -792,7 +830,7 @@ def build_val_module() -> Env:
         b = _expect_int("muldiv", args[1])
         c = _expect_int("muldiv", args[2])
         if c == 0:
-            raise IttyError("division by zero in muldiv()")
+            raise IttyError("division by zero in muldiv()", ERR_DOMAIN)
         q = _trunc_div(a * b, c)
         return _check_i32(q, "muldiv")
 
@@ -844,7 +882,9 @@ def build_val_module() -> Env:
         a = _expect_int("shl", args[0])
         n = _expect_int("shl", args[1])
         if n < 0 or n > 31:
-            raise IttyError(f"shift count {n} out of range 0..31 in shl()")
+            raise IttyError(
+                f"shift count {n} out of range 0..31 in shl()", ERR_DOMAIN
+            )
         return _to_i32((a & 0xFFFFFFFF) << n)
 
     def fn_shr_s(args: list[Any]) -> Any:
@@ -852,7 +892,9 @@ def build_val_module() -> Env:
         a = _expect_int("shr_s", args[0])
         n = _expect_int("shr_s", args[1])
         if n < 0 or n > 31:
-            raise IttyError(f"shift count {n} out of range 0..31 in shr_s()")
+            raise IttyError(
+                f"shift count {n} out of range 0..31 in shr_s()", ERR_DOMAIN
+            )
         return a >> n
 
     def fn_shr_u(args: list[Any]) -> Any:
@@ -860,7 +902,9 @@ def build_val_module() -> Env:
         a = _expect_int("shr_u", args[0])
         n = _expect_int("shr_u", args[1])
         if n < 0 or n > 31:
-            raise IttyError(f"shift count {n} out of range 0..31 in shr_u()")
+            raise IttyError(
+                f"shift count {n} out of range 0..31 in shr_u()", ERR_DOMAIN
+            )
         return _to_i32((a & 0xFFFFFFFF) >> n)
 
     # Strings
@@ -869,20 +913,24 @@ def build_val_module() -> Env:
         length = _expect_int("str", args[0])
         byte_val = _expect_int("str", args[1])
         if length < 0:
-            raise IttyError("negative length in str()")
+            raise IttyError("negative length in str()", ERR_DOMAIN)
         return bytearray(bytes([byte_val & 0xFF]) * length)
 
     def fn_slen(args: list[Any]) -> Any:
         _check_arity("slen", args, 1)
         s = _expect_str("slen", args[0])
-        return _check_i32(len(s), "slen")
+        if len(s) > INT32_MAX:
+            raise IttyError("string length exceeds 32-bit signed integer limit", ERR_RESOURCE)
+        return len(s)
 
     def fn_sget(args: list[Any]) -> Any:
         _check_arity("sget", args, 2)
         s = _expect_str("sget", args[0])
         idx = _expect_int("sget", args[1])
         if idx < 0 or idx >= len(s):
-            raise IttyError(f"string index {idx} out of bounds (len {len(s)})")
+            raise IttyError(
+                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
+            )
         return s[idx]
 
     def fn_sset(args: list[Any]) -> Any:
@@ -891,7 +939,9 @@ def build_val_module() -> Env:
         idx = _expect_int("sset", args[1])
         byte_val = _expect_int("sset", args[2])
         if idx < 0 or idx >= len(s):
-            raise IttyError(f"string index {idx} out of bounds (len {len(s)})")
+            raise IttyError(
+                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
+            )
         s[idx] = byte_val & 0xFF
         return 0
 
@@ -906,7 +956,7 @@ def build_val_module() -> Env:
         _check_arity("spop", args, 1)
         s = _expect_str("spop", args[0])
         if len(s) == 0:
-            raise IttyError("spop() on empty string")
+            raise IttyError("spop() on empty string", ERR_DOMAIN)
         return s.pop()
 
     def fn_scat(args: list[Any]) -> Any:
@@ -930,14 +980,18 @@ def build_val_module() -> Env:
     def fn_vlen(args: list[Any]) -> Any:
         _check_arity("vlen", args, 1)
         v = _expect_vec("vlen", args[0])
-        return _check_i32(len(v), "vlen")
+        if len(v) > INT32_MAX:
+            raise IttyError("vector length exceeds 32-bit signed integer limit", ERR_RESOURCE)
+        return len(v)
 
     def fn_vget(args: list[Any]) -> Any:
         _check_arity("vget", args, 2)
         v = _expect_vec("vget", args[0])
         idx = _expect_int("vget", args[1])
         if idx < 0 or idx >= len(v):
-            raise IttyError(f"vector index {idx} out of bounds (len {len(v)})")
+            raise IttyError(
+                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
+            )
         return v[idx]
 
     def fn_vset(args: list[Any]) -> Any:
@@ -945,7 +999,9 @@ def build_val_module() -> Env:
         v = _expect_vec("vset", args[0])
         idx = _expect_int("vset", args[1])
         if idx < 0 or idx >= len(v):
-            raise IttyError(f"vector index {idx} out of bounds (len {len(v)})")
+            raise IttyError(
+                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
+            )
         v[idx] = args[2]
         return 0
 
@@ -959,7 +1015,7 @@ def build_val_module() -> Env:
         _check_arity("vpop", args, 1)
         v = _expect_vec("vpop", args[0])
         if len(v) == 0:
-            raise IttyError("vpop() on empty vector")
+            raise IttyError("vpop() on empty vector", ERR_DOMAIN)
         return v.pop()
 
     fns = {
@@ -1107,7 +1163,8 @@ def eval_expr(node: Any, env: Env) -> Any:
         if type(callee) is Closure:
             if len(args) != len(callee.params):
                 raise IttyError(
-                    f"function expects {len(callee.params)} argument(s), got {len(args)}"
+                    f"function expects {len(callee.params)} argument(s), got {len(args)}",
+                    ERR_TYPE_CALL,
                 )
             slots: dict[str, Any] = {name: _UNINIT for name in callee.body.var_names}
             for pname, arg_val in zip(callee.params, args):
@@ -1117,8 +1174,10 @@ def eval_expr(node: Any, env: Env) -> Any:
                 exec_stmts(callee.body.stmts, call_env)
             except _ReturnSignal as ret:
                 return ret.value
-            raise IttyError("function reached end of body without executing 'ret'")
-        raise IttyError("attempted to call a non-function value")
+            raise IttyError(
+                "function reached end of body without executing 'ret'", ERR_TYPE_CALL
+            )
+        raise IttyError("attempted to call a non-function value", ERR_TYPE_CALL)
     raise IttyError(f"internal error: unknown expr node {t}")
 
 
@@ -1145,7 +1204,7 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
         elif t is IfStmt:
             cond = eval_expr(stmt.cond, env)
             if type(cond) is not int:
-                raise IttyError("if condition must be an integer")
+                raise IttyError("if condition must be an integer", ERR_TYPE_CALL)
             if cond != 0:
                 exec_block(stmt.then_block, env)
             elif stmt.else_block is not None:
@@ -1154,7 +1213,7 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
             while True:
                 cond = eval_expr(stmt.cond, env)
                 if type(cond) is not int:
-                    raise IttyError("while condition must be an integer")
+                    raise IttyError("while condition must be an integer", ERR_TYPE_CALL)
                 if cond == 0:
                     break
                 # Fresh scope frame per iteration
@@ -1207,7 +1266,8 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
                 eff_name = f"{prefix}{orig_name}" if prefix is not None else orig_name
                 if eff_name in local_vars:
                     raise IttyError(
-                        f"{mod.host_path}: module-level variable '{eff_name}' conflicts with imported binding"
+                        f"{mod.host_path}: module-level variable '{eff_name}' conflicts with imported binding",
+                        ERR_NAME,
                     )
                 if eff_name not in mod_env.imports:
                     mod_env.imports[eff_name] = (target_env, orig_name)
@@ -1223,19 +1283,19 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
 def main() -> None:
     sys.setrecursionlimit(20000)
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: itty.py <entry.ity> [args...]\n")
-        sys.exit(1)
+        sys.stderr.write("ERROR: usage: itty.py <entry.ity> [args...]\n")
+        sys.exit(ERR_MODULE)
     try:
         code = run_program(sys.argv[1], sys.argv[2:])
     except IttyError as exc:
-        sys.stderr.write(f"itty error: {exc}\n")
-        sys.exit(1)
+        sys.stderr.write(f"ERROR: {exc}\n")
+        sys.exit(exc.code)
     except RecursionError:
-        sys.stderr.write("itty error: maximum recursion depth exceeded\n")
-        sys.exit(1)
+        sys.stderr.write("ERROR: maximum recursion depth exceeded\n")
+        sys.exit(ERR_RESOURCE)
     except MemoryError:
-        sys.stderr.write("itty error: out of memory\n")
-        sys.exit(1)
+        sys.stderr.write("ERROR: out of memory\n")
+        sys.exit(ERR_RESOURCE)
     sys.exit(code)
 
 

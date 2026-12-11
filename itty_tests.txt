@@ -1,0 +1,1237 @@
+# itty conformance test suite (CP437 encoded)
+#
+# Format:
+#   @TEST <name>
+#   [@ARGS <arg1> <arg2> ...]
+#   [@FILE <rel_path>]          (optional; first file is entry, defaults to main.ity)
+#   <source lines>
+#   @EXPECT_RC <rc>
+#   @EXPECT_OUTPUT
+#   <expected output lines>
+#   @END_TEST
+#
+# Exit codes:
+#   0 = success
+#   1 = Module / I/O error
+#   2 = Lexical error
+#   3 = Syntax error
+#   4 = Name / Scope error
+#   5 = Type / Call / Return error
+#   6 = Arithmetic / Domain / Bounds error
+#   7 = Resource error
+
+# ---------------------------------------------------------------------------
+# 1. Spec Example & Basics
+# ---------------------------------------------------------------------------
+
+@TEST readme_example
+@FILE sub/main.ity
+imp "sys";
+imp "val";
+imp f_ "../foo.ity";
+
+// Returns a closure that accumulates a running total
+var make_summer = fun(step) {
+  var total = 0;
+  ret fun(items) {
+    var i = 0;
+    while (lt(i, vlen(items))) {
+      var val = vget(items, i);
+      if (gt(val, 0)) {
+        total = add(total, mul(val, step));
+      } else {
+        print("Skipping non-positive value\n");
+      }
+      i = add(i, 1);
+    }
+    ret total;
+  };
+};
+
+var nums = vec();
+vpush(nums, 2);
+vpush(nums, -5);
+vpush(nums, 3);
+
+var sum_by_ten = make_summer(10);
+var res = sum_by_ten(nums);
+
+var label = "Result:\x20";
+print(scat(label, fmt(res), "\n")); // Prints "Result: 50"
+@FILE foo.ity
+var unused = 1;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+Skipping non-positive value
+Result: 50
+@END_TEST
+
+@TEST empty_file
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST comments_and_whitespace_only
+   	
+// comment line 1
+// comment line 2
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST left_to_right_evaluation_order
+imp "sys";
+imp "val";
+var log = fun(tag, v) { print(tag); ret v; };
+var f = fun(a, b, c) { print("call"); ret add(a, b, c); };
+var r = log("callee,", f)(log("a1,", 1), log("a2,", 2), log("a3,", 3));
+print(",", r, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+callee,a1,a2,a3,call,6
+@END_TEST
+
+@TEST chained_calls_and_iife
+imp "sys";
+imp "val";
+var r = fun(a) {
+  ret fun(b) {
+    ret fun(c) {
+      ret add(a, b, c);
+    };
+  };
+}(10)(20)(12);
+print(r, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+42
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 2. Lexical & Syntactic Rules
+# ---------------------------------------------------------------------------
+
+@TEST string_escapes_and_raw_bytes
+imp "sys";
+imp "val";
+var s = "\"\\\n\r\t\b\x00\x0a\x7f\x80\xaB\xFf";
+print(slen(s), ":");
+var i = 0;
+while (lt(i, slen(s))) {
+  print(sget(s, i), ",");
+  i = add(i, 1);
+}
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+12:34,92,10,13,9,8,0,10,127,128,171,255,
+@END_TEST
+
+@TEST integer_literals_edge_values
+imp "sys";
+print(0, ",", -0, ",", 007, ",", -007, ",", 2147483647, ",", -2147483648, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0,0,7,-7,2147483647,-2147483648
+@END_TEST
+
+@TEST lex_err_int_overflow_pos
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 2147483648;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_int_overflow_neg
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = -2147483649;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_int_huge
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 99999999999999999999;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_minus_space
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = - 1;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_minus_id
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = -x;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_escape_zero
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "\0";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_escape_a
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "\a";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_escape_upper_X
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "\X41";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_escape_short_hex
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "\x4";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_escape_bad_hex
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "\xGG";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_unescaped_newline_in_string
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "line1
+line2";
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_unterminated_string
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var s = "unterminated
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_stray_slash
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 1 / 2;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST lex_err_stray_plus
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 1 + 2;
+@EXPECT_RC 2
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_imp_after_stmt
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+imp "val";
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_imp_keyword_prefix
+imp if "sys";
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_paren_expr
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = (1);
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_else_if
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+if (1) {} else if (1) {}
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_empty_stmt
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+;
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_standalone_block
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+{ var x = 1; }
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_trailing_comma_params
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var f = fun(a,) { ret a; };
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_trailing_comma_args
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+print(1,);
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_missing_semi
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 1
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_adjacent_int_id
+imp "sys";
+print("SHOULD_NOT_PRINT\n");
+var x = 123abc;
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST syntax_err_in_later_module_prevents_earlier_execution
+imp "a.ity";
+imp "b.ity";
+@FILE a.ity
+imp "sys";
+print("A_RAN\n");
+@FILE b.ity
+var x = ;
+@EXPECT_RC 3
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 3. Integers & Arithmetic
+# ---------------------------------------------------------------------------
+
+@TEST arith_add_sub_mul_neg
+imp "sys";
+imp "val";
+print(add(1, 2), ",", add(1, 2, 3, -10), ";");
+print(sub(10, 3), ",", sub(10, 3, 2, 1), ";");
+print(mul(2, 3), ",", mul(2, -3, 4), ";");
+print(neg(0), ",", neg(42), ",", neg(-42), ",", neg(2147483647), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,-4;7,4;6,-24;0,-42,42,-2147483647
+@END_TEST
+
+@TEST arith_div_mod_truncation
+imp "sys";
+imp "val";
+print(div(7, 2), ",", mod(7, 2), ";");
+print(div(-7, 2), ",", mod(-7, 2), ";");
+print(div(7, -2), ",", mod(7, -2), ";");
+print(div(-7, -2), ",", mod(-7, -2), ";");
+print(mod(-2147483648, -1), ";");
+print(div(-2147483648, 2), ",", mod(-2147483648, 2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,1;-3,-1;-3,1;3,-1;0;-1073741824,0
+@END_TEST
+
+@TEST arith_muldiv_64bit
+imp "sys";
+imp "val";
+print(muldiv(2147483647, 2, 2), ",");
+print(muldiv(-2147483648, -2147483648, -2147483648), ",");
+print(muldiv(-7, 3, 2), ",");
+print(muldiv(7, -3, 2), ",");
+print(muldiv(-7, -3, 2), ",");
+print(muldiv(7, 3, -2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+2147483647,-2147483648,-10,-10,10,-10
+@END_TEST
+
+@TEST arith_comparisons
+imp "sys";
+imp "val";
+print(lt(-2147483648, 2147483647), lt(2, 2), lt(3, 2), ",");
+print(le(2, 2), le(1, 2), le(3, 2), ",");
+print(gt(2147483647, -2147483648), gt(2, 2), gt(1, 2), ",");
+print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+100,110,100,110
+@END_TEST
+
+@TEST arith_err_add_overflow
+imp "val";
+add(2147483647, 1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_add_intermediate_overflow
+imp "val";
+add(2147483647, 1, -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_sub_overflow
+imp "val";
+sub(-2147483648, 1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_sub_intermediate_overflow
+imp "val";
+sub(-2147483648, 1, -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_mul_intermediate_overflow
+imp "val";
+mul(2147483647, 2, 0);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_neg_min
+imp "val";
+neg(-2147483648);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_div_min_neg1
+imp "val";
+div(-2147483648, -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_div_zero
+imp "val";
+div(1, 0);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_mod_zero
+imp "val";
+mod(1, 0);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_muldiv_zero
+imp "val";
+muldiv(1, 1, 0);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_muldiv_overflow
+imp "val";
+muldiv(-2147483648, -1, 1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 4. Bitwise Operations
+# ---------------------------------------------------------------------------
+
+@TEST bitwise_ops
+imp "sys";
+imp "val";
+print(band(15, 7, 3), ",");
+print(bor(1, 2, 4), ",");
+print(bxor(15, 3, 5), ",");
+print(bnot(0), ",", bnot(-1), ",", bnot(2147483647), ",", bnot(-2147483648), ";");
+print(shl(1, 0), ",", shl(1, 31), ",", shl(-1, 31), ";");
+print(shr_s(-2147483648, 31), ",", shr_s(-2147483648, 1), ",", shr_s(-1, 5), ",", shr_s(7, 0), ";");
+print(shr_u(-2147483648, 31), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-1, 31), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,7,9,-1,0,-2147483648,2147483647;1,-2147483648,-2147483648;-1,-1073741824,-1,7;1,2147483647,-1,1
+@END_TEST
+
+@TEST bitwise_err_shl_neg
+imp "val";
+shl(1, -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shl_32
+imp "val";
+shl(1, 32);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shr_s_32
+imp "val";
+shr_s(1, 32);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shr_u_neg
+imp "val";
+shr_u(1, -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 5. Booleans & Control Flow
+# ---------------------------------------------------------------------------
+
+@TEST booleans_and_control_flow
+imp "sys";
+imp "val";
+if (-5) { print("T"); } else { print("F"); }
+if (0) { print("T"); } else { print("F"); }
+print(and(2, -3, 1), and(2, 0, 1), or(0, 0, -9), or(0, 0), not(0), not(-9), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+TF101010
+@END_TEST
+
+@TEST booleans_eager_evaluation
+imp "sys";
+imp "val";
+var side = fun(tag, v) { print(tag); ret v; };
+print(and(side("a", 0), side("b", 1)), ",");
+print(or(side("c", 1), side("d", 0)), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ab0,cd1
+@END_TEST
+
+@TEST ctrl_err_if_non_int
+imp "val";
+if ("") {}
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ctrl_err_while_non_int
+imp "val";
+while (vec()) {}
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ctrl_err_and_non_int_second_arg
+imp "val";
+and(0, "x");
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ctrl_err_or_non_int_second_arg
+imp "val";
+or(1, vec());
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ctrl_err_not_non_int
+imp "val";
+not("");
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 6. Strings
+# ---------------------------------------------------------------------------
+
+@TEST string_operations
+imp "sys";
+imp "val";
+var s = str(3, 65);
+print(s, ",", slen(s), ";");
+var r1 = sset(s, 1, 0);
+var r2 = spush(s, -1);
+print(r1, ",", r2, ",", slen(s), ";");
+print(sget(s, 0), ",", sget(s, 1), ",", sget(s, 2), ",", sget(s, 3), ";");
+var popped = spop(s);
+print(popped, ",", slen(s), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+AAA,3;0,0,4;65,0,65,255;255,3
+@END_TEST
+
+@TEST string_literal_freshness
+imp "sys";
+imp "val";
+var get_lit = fun() { ret "abc"; };
+var a = get_lit();
+sset(a, 0, 90);
+var b = get_lit();
+print(a, ",", b, ",");
+var i = 0;
+while (lt(i, 2)) {
+  var s = "xy";
+  print(s);
+  sset(s, 0, 33);
+  i = add(i, 1);
+}
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+Zbc,abc,xyxy
+@END_TEST
+
+@TEST string_scat_and_fmt
+imp "sys";
+imp "val";
+var a = "hi";
+var b = scat(a);
+sset(b, 0, 72);
+print(a, ",", b, ";");
+var c = fmt(a);
+sset(c, 0, 88);
+print(a, ",", c, ";");
+var f = fun() { ret 0; };
+var v = vec(1, 2);
+print(fmt(-42, "|", "ok", "|", v, "|", f, "|", print), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+hi,Hi;hi,Xi;-42|ok|<vec>|<fun>|<fun>
+@END_TEST
+
+@TEST string_err_neg_len
+imp "val";
+str(-1, 0);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_sget_neg
+imp "val";
+sget("a", -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_sget_oob
+imp "val";
+sget("a", 1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_spop_empty
+imp "val";
+spop("");
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_scat_no_args
+imp "val";
+scat();
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_scat_non_str
+imp "val";
+scat(1);
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_fmt_no_args
+imp "val";
+fmt();
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 7. Vectors
+# ---------------------------------------------------------------------------
+
+@TEST vector_operations
+imp "sys";
+imp "val";
+var v = vec(10, "hi");
+print(vlen(v), ",", vget(v, 0), ",", vget(v, 1), ";");
+var r1 = vset(v, 1, -7);
+var r2 = vpush(v, v);
+print(r1, ",", r2, ",", vlen(v), ",", vget(v, 1), ",", eq(vget(v, 2), v), ";");
+var p = vpop(v);
+print(eq(p, v), ",", vlen(v), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+2,10,hi;0,0,3,-7,1;1,2
+@END_TEST
+
+@TEST vector_err_vget_neg
+imp "val";
+vget(vec(1), -1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vget_oob
+imp "val";
+vget(vec(1), 1);
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vpop_empty
+imp "val";
+vpop(vec());
+@EXPECT_RC 6
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vlen_non_vec
+imp "val";
+vlen("abc");
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 8. Equality & Type Predicates
+# ---------------------------------------------------------------------------
+
+@TEST type_predicates
+imp "sys";
+imp "val";
+var f = fun() { ret 0; };
+var v = vec();
+var s = "a";
+print(isint(1), isint(s), isint(v), isint(f), isint(print), ",");
+print(isstr(1), isstr(s), isstr(v), isstr(f), isstr(print), ",");
+print(isvec(1), isvec(s), isvec(v), isvec(f), isvec(print), ",");
+print(isfun(1), isfun(s), isfun(v), isfun(f), isfun(print), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10000,01000,00100,00011
+@END_TEST
+
+@TEST equality_semantics
+imp "sys";
+imp "val";
+var f = fun() { ret 0; };
+var v1 = vec(1);
+var v2 = vec(1);
+var s1 = "a\x00b";
+var s2 = "a\x00b";
+var s3 = "a\x00c";
+print(eq(5, 5), eq(5, 6), ne(5, 6), ",");
+print(eq(s1, s2), eq(s1, s3), ne(s1, s2), ",");
+print(eq(v1, v1), eq(v1, v2), ne(v1, v2), ",");
+print(eq(f, f), ne(f, f), eq(print, print), ne(print, print), eq(f, print), ",");
+print(eq(0, ""), eq(0, vec()), eq("", vec()), eq(f, 0), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+101,100,101,01010,0000
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 9. Lexical Scoping, Closures, Loops & Recursion
+# ---------------------------------------------------------------------------
+
+@TEST hoisted_slot_valid_after_init
+imp "sys";
+var f = fun() { print(j, "\n"); ret 0; };
+var j = 7;
+f();
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+7
+@END_TEST
+
+@TEST scope_err_hoisted_uninit_call
+imp "sys";
+var f = fun() { print(j, "\n"); ret 0; };
+f();
+var j = 7;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_self_init
+var x = x;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_inner_shadow_uninit_read
+var x = 1;
+if (1) {
+  var y = x;
+  var x = 2;
+}
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_inner_shadow_uninit_assign
+var x = 1;
+if (1) {
+  x = 2;
+  var x = 3;
+}
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_undeclared_assign
+x = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_redeclare_same_scope
+var x = 1;
+var x = 2;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_duplicate_param
+var f = fun(a, a) { ret a; };
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_param_body_collision
+var f = fun(a) { var a = 1; ret a; };
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST nested_shadowing_preserves_outer
+imp "sys";
+var x = 1;
+if (1) {
+  var x = 2;
+  print(x, ",");
+}
+var f = fun(x) {
+  if (1) {
+    var x = 4;
+    print(x, ",");
+  }
+  ret x;
+};
+print(f(3), ",", x, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+2,4,3,1
+@END_TEST
+
+@TEST while_per_iteration_scope_capture
+imp "sys";
+imp "val";
+var fns = vec();
+var i = 0;
+while (lt(i, 4)) {
+  var captured = mul(i, 10);
+  vpush(fns, fun() { ret captured; });
+  i = add(i, 1);
+}
+var j = 0;
+while (lt(j, vlen(fns))) {
+  print(vget(fns, j)(), ",");
+  j = add(j, 1);
+}
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0,10,20,30,
+@END_TEST
+
+@TEST recursion_and_mutual_recursion
+imp "sys";
+imp "val";
+var fact = fun(n) {
+  if (le(n, 1)) { ret 1; }
+  ret mul(n, fact(sub(n, 1)));
+};
+var is_even = fun(n) {
+  if (eq(n, 0)) { ret 1; }
+  ret is_odd(sub(n, 1));
+};
+var is_odd = fun(n) {
+  if (eq(n, 0)) { ret 0; }
+  ret is_even(sub(n, 1));
+};
+print(fact(6), ",", is_even(10), ",", is_odd(10), ",", is_odd(11), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+720,1,0,1
+@END_TEST
+
+@TEST call_err_non_function
+var x = 1;
+x();
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_wrong_arity_too_few
+var f = fun(a, b) { ret a; };
+f(1);
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_wrong_arity_too_many
+var f = fun(a) { ret a; };
+f(1, 2);
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_builtin_arity
+imp "val";
+add(1);
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_fall_off_end
+var f = fun() { var x = 1; };
+f();
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_ret_top_level
+ret 0;
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_ret_in_top_level_if
+if (1) { ret 0; }
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 10. Modules & Imports
+# ---------------------------------------------------------------------------
+
+@TEST modules_dfs_post_order_and_single_exec
+imp "sys";
+imp a_ "a.ity";
+imp b_ "b.ity";
+imp a2_ "./sub/../a.ity";
+print("main\n");
+@FILE a.ity
+imp "sys";
+imp "c.ity";
+imp "d.ity";
+print("a,");
+@FILE b.ity
+imp "sys";
+imp "./c.ity";
+print("b,");
+@FILE c.ity
+imp "sys";
+print("c,");
+@FILE d.ity
+imp "sys";
+print("d,");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+c,d,a,b,main
+@END_TEST
+
+@TEST modules_err_self_cycle
+imp "main.ity";
+@EXPECT_RC 1
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_two_cycle
+imp "a.ity";
+@FILE a.ity
+imp "main.ity";
+@EXPECT_RC 1
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_three_cycle
+imp "a.ity";
+@FILE a.ity
+imp "b.ity";
+@FILE b.ity
+imp "a.ity";
+@EXPECT_RC 1
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_prefixing_and_first_wins
+imp s_ "sys";
+imp _v "val";
+imp "a.ity";
+imp "b.ity";
+imp b_ "b.ity";
+s_print(x, ",", b_x, ",", _vadd(x, b_x), "\n");
+@FILE a.ity
+var x = 10;
+@FILE b.ity
+var x = 25;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,25,35
+@END_TEST
+
+@TEST modules_non_transitivity_err
+imp "sys";
+imp "b.ity";
+print(c_val, "\n");
+@FILE b.ity
+imp "c.ity";
+@FILE c.ity
+var c_val = 99;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_reexport
+imp "sys";
+imp "b.ity";
+print(re_c, "\n");
+@FILE b.ity
+imp "c.ity";
+var re_c = c_val;
+@FILE c.ity
+var c_val = 99;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+99
+@END_TEST
+
+@TEST modules_privacy_and_live_bindings
+imp "sys";
+imp "counter.ity";
+var _secret = 999;
+print(pub, ",", bump(), ",", pub, ",", _secret, "\n");
+@FILE counter.ity
+imp "val";
+var _secret = 10;
+var pub = 1;
+var bump = fun() {
+  _secret = add(_secret, 1);
+  pub = add(pub, _secret);
+  ret _secret;
+};
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1,11,12,999
+@END_TEST
+
+@TEST modules_err_private_unprefixed
+imp "sys";
+imp "m.ity";
+print(_priv, "\n");
+@FILE m.ity
+var _priv = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_private_prefixed
+imp "sys";
+imp p_ "m.ity";
+print(p__priv, "\n");
+@FILE m.ity
+var _priv = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_assign_imported_user
+imp "m.ity";
+x = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_assign_imported_stdlib
+imp "sys";
+print = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_mutate_imported_vec_and_shadow
+imp "sys";
+imp "val";
+imp "m.ity";
+vpush(shared_vec, 42);
+if (1) {
+  var x = 10;
+  x = 20;
+  print(x, ",");
+}
+print(x, ",", vget(shared_vec, 0), "\n");
+@FILE m.ity
+imp "val";
+var x = 1;
+var shared_vec = vec();
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+20,1,42
+@END_TEST
+
+@TEST modules_err_collision_unprefixed
+imp "m.ity";
+var x = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_collision_prefixed
+imp p_ "m.ity";
+var p_x = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_collision_stdlib
+imp "sys";
+var print = 1;
+@EXPECT_RC 4
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_missing_file
+imp "does_not_exist.ity";
+@EXPECT_RC 1
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 11. sys Module
+# ---------------------------------------------------------------------------
+
+@TEST sys_print_return_value
+imp "sys";
+var r = print("a", 1, "b");
+print("|", r, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+a1b|0
+@END_TEST
+
+@TEST sys_err_print_no_args
+imp "sys";
+print();
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_exit_code_42
+imp "sys";
+print("before\n");
+exit(42);
+print("after\n");
+@EXPECT_RC 42
+@EXPECT_OUTPUT
+before
+@END_TEST
+
+@TEST sys_exit_code_0
+imp "sys";
+exit(0);
+print("nope\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_err_exit_non_int
+imp "sys";
+exit("0");
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_argv_shared_and_contents
+@ARGS hello world
+imp "sys";
+imp "val";
+var a1 = argv();
+var a2 = argv();
+var p0 = vget(a1, 0);
+var plen = slen(p0);
+// Verify argv()[0] ends with "main.ity" (8 bytes)
+var suffix = "main.ity";
+var ok = ge(plen, 8);
+var i = 0;
+while (and(ok, lt(i, 8))) {
+  if (ne(sget(p0, add(sub(plen, 8), i)), sget(suffix, i))) {
+    ok = 0;
+  }
+  i = add(i, 1);
+}
+print(eq(a1, a2), ",", vlen(a1), ",", vget(a1, 1), ",", vget(a1, 2), ",", ok, ";");
+sset(vget(a1, 1), 0, 88);
+vpush(a1, "extra");
+print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1,3,hello,world,1;Xello,4,extra
+@END_TEST
+
+@TEST sys_err_argv_extra_arg
+imp "sys";
+argv(0);
+@EXPECT_RC 5
+@EXPECT_OUTPUT
+@END_TEST

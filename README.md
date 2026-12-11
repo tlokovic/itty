@@ -58,7 +58,19 @@ Evaluating a string literal behaves as if it allocates a fresh mutable string on
 
 Expression evaluation proceeds strictly from left to right. In a function call `callee(arg1, arg2, ...)`, the callee expression is evaluated first, followed by each argument expression in order.
 
-All language-level errors—as well as runtime resource exhaustion such as out-of-memory, call-stack overflow, or exceeding implementation length limits—are immediate and fatal, terminating the process with a non-zero exit status (implementations may print an unspecified diagnostic message to the console). Lexical and syntax errors (grammar violations, invalid escape sequences, out-of-range integer literals, and illegal source bytes) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
+All language-level errors—as well as runtime resource exhaustion such as out-of-memory, call-stack overflow, or exceeding implementation length limits—are immediate and fatal, terminating the process with a non-zero exit status corresponding to the error category below. Implementations may print unspecified diagnostic text to the console on error; if they do, each diagnostic line must begin with `ERROR:` (so automated test runners can ignore diagnostics on single-stream consoles).
+
+| Exit Code | Category | Examples |
+| :--- | :--- | :--- |
+| `1` | Module / I/O error | Missing or unreadable source file, invalid import path, import cycle, invalid CLI invocation. |
+| `2` | Lexical error | Illegal source byte, invalid escape sequence, unterminated string or unescaped CR/LF in string, out-of-range integer literal, invalid token (such as stray `-` or `/`). |
+| `3` | Syntax error | Grammar violation (including `imp` after statements, unexpected tokens, missing `;`). |
+| `4` | Name / Scope error | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
+| `5` | Type / Call / Return error | Wrong argument type, non-integer condition in `if`/`while`, wrong argument count, calling a non-function, `ret` outside a function, falling off the end of a function without `ret`. |
+| `6` | Arithmetic / Domain / Bounds error | 32-bit signed integer overflow, division or modulo by zero, shift count outside `0..31`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
+| `7` | Resource error | Out of memory, call-stack overflow, or exceeding implementation limits. |
+
+Lexical and syntax errors (codes `2` and `3`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
 
 ## Control Flow
 
