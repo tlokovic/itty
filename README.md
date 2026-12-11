@@ -48,7 +48,7 @@ Itty has four value types, all of which reside on the garbage-collected heap:
 * **32-bit signed integers**, represented in two's complement (range `-2,147,483,648` to `2,147,483,647`). Signed arithmetic overflow and division or modulo by zero produce an error. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 32-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..31` (any value outside `0..31` produces an error).
 * **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces an error.
 * **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces an error. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
-* **Function objects**, including closures and partially applied functions.
+* **Function objects**, including user-defined closures and standard library functions.
 
 Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors by reference identity. Comparing values of different types, or comparing any function object (including two function objects), always returns `0`.
 
@@ -70,35 +70,35 @@ Supplying a non-integer value to `if`, `while`, or a function expecting a logica
 
 Functions (`fun` bodies), `if` and `else` blocks, and `while` loop bodies each introduce a nested lexical scope. Conceptually, each active lexical scope is represented by an internal heap-allocated environment frame that links to its enclosing scope frame.
 
-A scope frame grows dynamically as `var` statements execute within that scope. When `var id = expr;` executes, `expr` is evaluated first (before `id` is added to the current scope frame), and `id` is then bound in the current scope frame. Identifier lookup searches from the innermost active scope frame outward to the module scope, binding to the first matching declaration that has already been executed at the time of lookup.
+All `var` declarations directly within a lexical scope exist as slots in that scope's frame from the moment the scope is entered, initially in an **uninitialized** state (function parameters are initialized with their argument values upon entry). Identifier resolution binds statically from the innermost lexical scope outward to the module scope (and then direct imports) to the nearest scope that declares the identifier.
 
-When a `fun` expression is evaluated, it produces a closure that links to the innermost enclosing scope frame active at the point of evaluation, not at the call site. Because scope frames grow as declarations execute, a closure may reference variables in an enclosing scope that are declared after the `fun` expression is evaluated, provided those declarations have executed before the closure is called:
+When `var id = expr;` executes, `expr` is evaluated and the resulting value is stored into `id`'s slot in the current scope frame, marking it initialized. Reading or assigning to an uninitialized variable (including inside its own initializer, such as `var x = x;`) produces an error.
+
+When a `fun` expression is evaluated, it produces a closure that links to the innermost enclosing scope frame active at the point of evaluation, not at the call site. Because all declarations in a scope already have slots in its frame, a closure may reference variables declared later in the same or an enclosing scope, provided those declarations have been initialized before the closure accesses them:
 
 ```code
 var f = fun() { print(j); ret 0; };
-f(); // Error: j has not been declared yet.
+f(); // Error: j is not initialized yet.
 var j = 7;
-f(); // Valid: j is now declared in the enclosing scope.
+f(); // Valid: j is now initialized in the enclosing scope.
 ```
 
-Recursive functions follow the same rule: when `var f = fun(...) { ... f(...); ... };` executes, the `fun` expression evaluates first and `f` is then added to the enclosing scope frame, making `f` visible whenever the closure is subsequently called.
+Recursive and mutually recursive functions follow the same rule: when `var f = fun(...) { ... f(...); ... };` executes, the `fun` expression evaluates first (capturing the enclosing frame that already contains `f`'s slot) and `f` is then initialized with the resulting closure, making `f` available whenever the closure is subsequently called.
 
-Each iteration of a `while` loop creates a fresh scope frame for the loop body. Consequently, closures created during different iterations of a loop capture distinct body frames and distinct instances of any variables declared inside the loop body.
+Each iteration of a `while` loop behaves as if it allocates a fresh scope frame for the loop body. Consequently, closures created during different iterations of a loop capture distinct body frames and distinct instances of any variables declared inside the loop body. Implementations are free to reuse or elide scope frames (for example, when no closure can capture them) provided they preserve this observable behavior.
 
 ## Variable Bindings
 
-* Redeclaring a variable with the same name as an earlier binding in the same lexical scope is an error.
+* Redeclaring a variable with the same name as another declaration in the same lexical scope is an error.
 * Nested scopes (including `fun` scopes—covering both parameters and body—`if`/`else` blocks, and `while` bodies) may shadow bindings from outer lexical scopes, module scope, and imported modules.
-* Assignments (`id = expr;`) must resolve to an existing declaration in the current or an enclosing lexical scope; assigning to an undeclared identifier is an error.
+* Assignments (`id = expr;`) must resolve to an existing, initialized declaration in the current or an enclosing lexical scope; assigning to an undeclared or uninitialized identifier is an error.
 * Imported bindings are read-only. Assigning to an identifier that resolves to an imported module's declaration is an error. (Mutable values referenced by imported bindings, such as vectors or strings, may still be mutated through library functions.)
 * At module scope, declaring a variable with the same name as a top-level binding exposed (under its effective, possibly prefixed name) by a directly imported module is an error.
 * Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list, or declaring a function-body-level `var` with the same name as a parameter, is an error.
 
 ## Functions, Calls, and Returns
 
-User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, calling a fixed-arity function (user-defined or standard library) with fewer or more arguments than its remaining unbound parameters, or calling a variadic standard library function with fewer than its remaining minimum argument count is an error.
-
-Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module, which works on both user-defined and standard library functions (including variadic ones). Bound arguments are prepended left-to-right. For fixed-arity functions, passing more arguments to `bind` than the target function has remaining unbound parameters is an error. For variadic functions, the remaining minimum argument count becomes `max(0, min_arity - bound_count)`. Eagerly type-checking bound arguments against a standard library function's parameter types at `bind` time is permitted, but not required (type checks may be deferred until the resulting function is called).
+User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, calling a fixed-arity function (user-defined or standard library) with fewer or more arguments than its arity, or calling a variadic standard library function with fewer than its minimum argument count is an error.
 
 Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function is an error. By convention, functions that do not need a meaningful return value return `0`.
 
@@ -254,8 +254,6 @@ The `val` module provides the core primitive operations for all four value types
   * `vset(v, i, val)`: sets the element at index `i` to `val`, returning `0`.
   * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
   * `vpop(v)`: removes and returns the last element of `v`; produces an error if `v` is empty.
-* **Functions:**
-  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object. For fixed-arity functions, passing more arguments than `f` has remaining unbound parameters is an error; for variadic functions, bound arguments are prepended and the remaining minimum argument count becomes `max(0, min_arity - bound_count)`. Eager type-checking of bound arguments for standard library functions is permitted, but not required.
 
 ## Open Questions
 
