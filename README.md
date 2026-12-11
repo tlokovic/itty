@@ -9,7 +9,7 @@ The following example illustrates every syntactic construct in the language.
 ```code
 imp "sys";
 imp "val";
-imp "../foo.ity";
+imp f_ "../foo.ity";
 
 // Returns a closure that accumulates a running total
 var make_summer = fun(step) {
@@ -50,7 +50,7 @@ Itty has four value types, all of which reside on the garbage-collected heap:
 * **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces an error. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
 * **Function objects**, including closures and partially applied functions.
 
-Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors and functions by reference identity. Comparing values of different types returns `0`.
+Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors by reference identity. Comparing values of different types, or comparing any function object (including two function objects), always returns `0`.
 
 Evaluating a string literal behaves as if it allocates a fresh mutable string on each evaluation, so mutating the resulting string does not affect subsequent evaluations of the same literal. Implementations are free to use optimizations such as copy-on-write or static analysis provided they preserve this observable behavior.
 
@@ -70,7 +70,7 @@ Supplying a non-integer value to `if`, `while`, or a function expecting a logica
 
 Functions (`fun` bodies), `if` and `else` blocks, and `while` loop bodies each introduce a nested lexical scope. Conceptually, each active lexical scope is represented by an internal heap-allocated environment frame that links to its enclosing scope frame.
 
-A scope frame grows dynamically as `var` statements execute within that scope. Identifier lookup searches from the innermost active scope frame outward to the module scope, binding to the first matching declaration that has already been executed at the time of lookup.
+A scope frame grows dynamically as `var` statements execute within that scope. When `var id = expr;` executes, `expr` is evaluated first (before `id` is added to the current scope frame), and `id` is then bound in the current scope frame. Identifier lookup searches from the innermost active scope frame outward to the module scope, binding to the first matching declaration that has already been executed at the time of lookup.
 
 When a `fun` expression is evaluated, it produces a closure that links to the innermost enclosing scope frame active at the point of evaluation, not at the call site. Because scope frames grow as declarations execute, a closure may reference variables in an enclosing scope that are declared after the `fun` expression is evaluated, provided those declarations have executed before the closure is called:
 
@@ -88,29 +88,29 @@ Each iteration of a `while` loop creates a fresh scope frame for the loop body. 
 ## Variable Bindings
 
 * Redeclaring a variable with the same name as an earlier binding in the same lexical scope is an error.
-* Nested scopes (including `fun` parameters, `fun` bodies, `if`/`else` blocks, and `while` bodies) may shadow bindings from outer lexical scopes, module scope, and imported modules.
+* Nested scopes (including `fun` scopes—covering both parameters and body—`if`/`else` blocks, and `while` bodies) may shadow bindings from outer lexical scopes, module scope, and imported modules.
 * Assignments (`id = expr;`) must resolve to an existing declaration in the current or an enclosing lexical scope; assigning to an undeclared identifier is an error.
 * Imported bindings are read-only. Assigning to an identifier that resolves to an imported module's declaration is an error. (Mutable values referenced by imported bindings, such as vectors or strings, may still be mutated through library functions.)
-* At module scope, declaring a variable with the same name as a top-level binding exposed by a directly imported module is an error.
-* Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list is an error.
+* At module scope, declaring a variable with the same name as a top-level binding exposed (under its effective, possibly prefixed name) by a directly imported module is an error.
+* Function parameters count as variable declarations within the function body's lexical scope. Repeating a parameter name within the same `fun` parameter list, or declaring a function-body-level `var` with the same name as a parameter, is an error.
 
 ## Functions, Calls, and Returns
 
-User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, or calling a user-defined function with fewer or more arguments than its remaining unbound parameters, is an error.
+User-defined functions have fixed arity and do not support variadic arguments. Calling a non-function value, calling a fixed-arity function (user-defined or standard library) with fewer or more arguments than its remaining unbound parameters, or calling a variadic standard library function with fewer than its remaining minimum argument count is an error.
 
-Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module, which works on both user-defined and standard library functions (including variadic ones). Bound arguments are prepended left-to-right. For fixed-arity functions, passing more arguments to `bind` than the target function has remaining unbound parameters is an error. For variadic functions, the remaining minimum argument count becomes `max(0, min_arity - bound_count)`.
+Partial application is performed explicitly using the variadic `bind` function from the `val` standard library module, which works on both user-defined and standard library functions (including variadic ones). Bound arguments are prepended left-to-right. For fixed-arity functions, passing more arguments to `bind` than the target function has remaining unbound parameters is an error. For variadic functions, the remaining minimum argument count becomes `max(0, min_arity - bound_count)`. Eagerly type-checking bound arguments against a standard library function's parameter types at `bind` time is permitted, but not required (type checks may be deferred until the resulting function is called).
 
 Functions may return early using `ret expr;`. Execution must not reach the end of a function body without executing a `ret` statement; falling off the end of a function is an error. By convention, functions that do not need a meaningful return value return `0`.
 
-The `ret` statement is prohibited at module scope. When the entry module finishes executing all top-level statements without calling `exit()`, the program terminates normally with exit code `0`. To terminate early or with a non-zero status code, call `exit()` from the `sys` module.
+The `ret` statement is prohibited outside a `fun` body. When the entry module finishes executing all top-level statements without calling `exit()`, the program terminates normally with exit code `0`. To terminate early or with a non-zero status code, call `exit()` from the `sys` module.
 
 ## Modules and Imports
 
 All `imp` statements must appear at the beginning of a source file before any other statements.
 
-User modules are imported with filenames and extensions, such as `imp "foo.ity";` or `imp "../foo.ity";`. Import paths always use `/` as the path separator. Both relative paths (resolved relative to the directory of the importing source file) and absolute paths are permitted. Language-provided modules are imported by bare name without path separators or extensions, such as `imp "sys";`.
+Import paths always use `/` as the path separator. If an import string matches a language-provided module name (such as `imp "sys";`), it resolves to that language-provided module. Otherwise, it is resolved as a user module file path (such as `imp "foo.ity";` or `imp "../foo.ity";`)—relative to the directory of the importing source file if it does not start with `/`, or as an absolute path if it does—and fails with an error if no matching file can be found. Non-`/` characters (such as `\` or `0x00`) are not treated as path separators by Itty and are simply passed to the host filesystem as part of the path.
 
-Each imported module is loaded and executed exactly once. Module identity for user modules is determined by lexically normalizing the resolved import path (resolving `.` and `..` segments and collapsing repeated `/` separators) rather than by OS-level symlink resolution. Modules execute in any valid topological order such that every module finishes executing before any module that imports it. Import cycles are an error.
+Each imported module is loaded and executed exactly once. Module identity for user modules is determined by lexically normalizing the resolved import path (resolving `.` and `..` segments, clamping `..` at the root, and collapsing repeated `/` separators) rather than by OS-level symlink resolution. Modules execute in depth-first post-order following the order of `imp` statements in each file, starting from the entry module, so every imported module finishes executing before any module that imports it and independent sibling imports execute in `imp` order. Import cycles are an error.
 
 Module-level declarations whose identifiers begin with an underscore (`_`) are private and are not visible to importing modules.
 
@@ -202,12 +202,12 @@ Additional lexical rules:
 
 Itty exposes no global builtin functions without an explicit import. Standard library modules prefer short function names (relying on import prefixing when disambiguation is needed), while avoiding blatant cross-module collisions where practical. Certain standard library functions support variadic arguments even though user-defined functions do not.
 
-By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`.
+By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`. Passing an argument of the wrong type or an invalid number of arguments to any standard library function produces an error.
 
 ### `sys` module
 
-* `argv()`: returns a shared vector of shared strings containing the program's command-line arguments, where element `0` is the entry program's absolute path.
-* `exit(code)`: takes an integer and terminates the process with that exit code.
+* `argv()`: returns a shared vector of shared strings containing the program's command-line arguments, where element `0` is the entry program's path resolved to an absolute path in a form appropriate for the host filesystem.
+* `exit(code)`: takes an integer and terminates the process with that exit code. Behavior for exit codes outside `0..255` is host-defined.
 * `print(...)`: accepts one or more values of any type (minimum 1 argument) and prints them in order with no separator between arguments and no trailing newline, returning `0`. Integers are formatted in base 10 (with a leading `-` for negative values), strings are written as raw bytes (assuming a CP437 console), functions and closures print as `<fun>`, and vectors print as `<vec>`.
 
 ### `val` module
@@ -215,7 +215,7 @@ By convention, mutating and side-effecting standard library functions that do no
 The `val` module provides the core primitive operations for all four value types.
 
 * **Identity and type predicates:**
-  * `eq(a, b)`: returns `1` if `a` and `b` are equal according to value equality rules (integers by value, strings byte-for-byte, vectors and functions by identity), and `0` otherwise (including when `a` and `b` have different types).
+  * `eq(a, b)`: returns `1` if `a` and `b` are equal according to value equality rules (integers by value, strings byte-for-byte, vectors by identity), and `0` otherwise (including when `a` and `b` have different types, or when either or both arguments are function objects).
   * `ne(a, b)`: returns `1` if `eq(a, b)` is `0`, and `0` otherwise.
   * `isint(x)`, `isstr(x)`, `isvec(x)`, `isfun(x)`: return `1` if `x` has the corresponding value type, and `0` otherwise.
 * **Boolean logic** (all arguments must be integers; evaluated eagerly; return `1` or `0`):
@@ -246,7 +246,7 @@ The `val` module provides the core primitive operations for all four value types
   * `spush(s, byte)`: appends `byte & 0xFF` to the end of `s`, returning `0`.
   * `spop(s)`: removes and returns the last byte (`0..255`) of `s`; produces an error if `s` is empty.
   * `scat(...)`: concatenates one or more string arguments (minimum 1 argument) and always returns a newly allocated string (even when given a single argument).
-  * `fmt(...)`: formats one or more arguments (minimum 1 argument) using the same rules as `sys`'s `print(...)` and returns the resulting string.
+  * `fmt(...)`: formats one or more arguments (minimum 1 argument) using the same rules as `sys`'s `print(...)` and always returns a newly allocated string (even when given a single string argument).
 * **Vectors:**
   * `vec(...)`: returns a new vector initialized with zero or more given elements.
   * `vlen(v)`: returns the number of elements in `v`.
@@ -255,7 +255,7 @@ The `val` module provides the core primitive operations for all four value types
   * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
   * `vpop(v)`: removes and returns the last element of `v`; produces an error if `v` is empty.
 * **Functions:**
-  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object. For fixed-arity functions, passing more arguments than `f` has remaining unbound parameters is an error; for variadic functions, bound arguments are prepended and the remaining minimum argument count becomes `max(0, min_arity - bound_count)`.
+  * `bind(f, ...)`: takes a function object followed by one or more arguments (minimum 2 arguments total) to bind left-to-right, returning a new function object. For fixed-arity functions, passing more arguments than `f` has remaining unbound parameters is an error; for variadic functions, bound arguments are prepended and the remaining minimum argument count becomes `max(0, min_arity - bound_count)`. Eager type-checking of bound arguments for standard library functions is permitted, but not required.
 
 ## Open Questions
 
