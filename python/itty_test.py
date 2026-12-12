@@ -25,7 +25,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _DEFAULT_ITTY = [sys.executable, str(_HERE / "itty.py")]
-_DEFAULT_TESTS = _HERE / "itty_tests.txt"
+_DEFAULT_TESTS = _HERE.parent / "itty_tests.txt"
 
 _ERROR_CODES = {
     "ERR_LOAD": 1,
@@ -235,7 +235,7 @@ def main() -> None:
         "test_file",
         nargs="?",
         default=str(_DEFAULT_TESTS),
-        help="Path to test file (default: itty_tests.txt next to itty_test.py)",
+        help="Path to test file (default: ../itty_tests.txt relative to itty_test.py)",
     )
     parser.add_argument(
         "--cmd",
