@@ -160,18 +160,18 @@ var x = 99999999999999999999;
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST lex_err_minus_space
+@TEST lex_err_stray_amp
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = - 1;
+var x = 1 & 2;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST lex_err_minus_id
+@TEST lex_err_stray_pipe
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = -x;
+var x = 1 | 2;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
@@ -233,18 +233,18 @@ var s = "unterminated
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST lex_err_stray_slash
+@TEST lex_err_stray_at
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = 1 / 2;
+var x = 1 @ 2;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST lex_err_stray_plus
+@TEST lex_err_stray_caret
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = 1 + 2;
+var x = 1 ^ 2;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
@@ -263,10 +263,10 @@ imp if "sys";
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST syntax_err_paren_expr
+@TEST syntax_err_unclosed_paren
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = (1);
+var x = (1;
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
@@ -1234,5 +1234,111 @@ print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
 imp "sys";
 argv(0);
 @EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 12. Infix & Unary Operators
+# ---------------------------------------------------------------------------
+
+@TEST ops_precedence_and_grouping
+imp "sys";
+print(1 + 2 * 3, ",", (1 + 2) * 3, ",", 10 - 3 - 2, ",", 20 / 3 / 2, ",");
+print(-7 / 2, ",", -7 % 2, ",", 7 % -2, ",", -1073741824 % -1, ",");
+print(-2 * -3, ",", --5, ",", !0, ",", !5, ",", !!5, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+7,9,5,3,-3,-1,1,0,6,5,1,0,1
+@END_TEST
+
+@TEST ops_comparisons_and_equality
+imp "sys";
+imp "val";
+var v1 = vec(1);
+var v2 = vec(1);
+var f = fun() { ret 0; };
+print(1 < 2, 2 < 2, 2 <= 2, 3 <= 2, 3 > 2, 2 > 2, 2 >= 2, 1 >= 2, ",");
+print(5 == 5, 5 != 5, "ab" == "ab", "ab" != "ac", v1 == v1, v1 == v2, f == f, 0 == "", "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10101010,10111000
+@END_TEST
+
+@TEST ops_short_circuit_logic
+imp "sys";
+var log = fun(tag, v) { print(tag); ret v; };
+print(log("a", 0) && log("b", 1), ",");
+print(log("c", 2) && log("d", -3), ",");
+print(log("e", 5) || log("f", 0), ",");
+print(log("g", 0) || log("h", 0), ",");
+print(0 && "skipped_non_int", ",", 1 || "skipped_non_int", "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+a0,cd1,e1,gh0,0,1
+@END_TEST
+
+@TEST ops_readme_style_with_operators
+imp "sys";
+imp "val";
+var make_summer = fun(step) {
+  var total = 0;
+  ret fun(items) {
+    var i = 0;
+    while (i < vlen(items)) {
+      var v = vget(items, i);
+      if (v > 0 && step != 0) {
+        total = total + v * step;
+      }
+      i = i + 1;
+    }
+    ret total;
+  };
+};
+print(make_summer(10)(vec(2, -5, 3)), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+50
+@END_TEST
+
+@TEST ops_err_add_overflow
+var x = 1073741823 + 1;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_neg_min_overflow
+var m = -1073741824;
+var x = -m;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_div_zero
+var x = 1 / 0;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_div_min_neg1
+var x = -1073741824 / -1;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_type_plus_str
+var x = 1 + "a";
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_type_and_rhs
+var x = 1 && "a";
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST ops_err_type_bang_str
+var x = !"a";
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST

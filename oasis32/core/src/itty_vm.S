@@ -663,6 +663,33 @@ itty_vm_run:
     sw      a0, -4(s2)              /* overwrites callee slot! */
     j       .Lvm_next
 
+.Lop_unop:
+    lbu     a1, 0(s1)               /* bi_id */
+    addi    s1, s1, 1
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    addi    a2, s2, -4              /* args_ptr = &top */
+    li      a3, 1                   /* argc = 1 */
+    call    itty_call_builtin
+    bnez    a1, .Lvm_fatal_a1
+    sw      a0, -4(s2)
+    j       .Lvm_next
+
+.Lop_binop:
+    lbu     a1, 0(s1)               /* bi_id */
+    addi    s1, s1, 1
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    addi    a2, s2, -8              /* args_ptr = &top-1 */
+    li      a3, 2                   /* argc = 2 */
+    call    itty_call_builtin
+    bnez    a1, .Lvm_fatal_a1
+    addi    s2, s2, -4
+    sw      a0, -4(s2)
+    j       .Lvm_next
+
 /* --- Normal & Error Exits --- */
 .Lvm_done_ok:
     mv      a0, s0
@@ -737,3 +764,5 @@ _vm_op_jtab:
     .word .Lop_jmp                  /* 0x12 OP_JMP */
     .word .Lop_jmp_if_false         /* 0x13 OP_JMP_IF_FALSE */
     .word .Lop_call                 /* 0x14 OP_CALL */
+    .word .Lop_unop                 /* 0x15 OP_UNOP */
+    .word .Lop_binop                /* 0x16 OP_BINOP */

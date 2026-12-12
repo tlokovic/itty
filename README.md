@@ -16,14 +16,14 @@ var make_summer = fun(step) {
   var total = 0;
   ret fun(items) {
     var i = 0;
-    while (lt(i, vlen(items))) {
+    while (i < vlen(items)) {
       var val = vget(items, i);
-      if (gt(val, 0)) {
-        total = add(total, mul(val, step));
+      if (val > 0) {
+        total = total + val * step;
       } else {
         print("Skipping non-positive value\n");
       }
-      i = add(i, 1);
+      i = i + 1;
     }
     ret total;
   };
@@ -63,7 +63,7 @@ All language-level errors—as well as runtime resource exhaustion such as out-o
 | Code | Name | Description |
 | :--- | :--- | :--- |
 | `1` | `ERR_LOAD` | Missing or unreadable source file, invalid import path, import cycle, invalid CLI invocation. |
-| `2` | `ERR_LEX` | Illegal source byte, invalid escape sequence, unterminated string or unescaped CR/LF in string, out-of-range integer literal, invalid token (such as stray `-` or `/`). |
+| `2` | `ERR_LEX` | Illegal source byte, invalid escape sequence, unterminated string or unescaped CR/LF in string, out-of-range integer literal, invalid token (such as stray `&` or `|`). |
 | `3` | `ERR_SYNTAX` | Grammar violation (including `imp` after statements, unexpected tokens, missing `;`). |
 | `4` | `ERR_NAME` | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
 | `5` | `ERR_TYPE` | Wrong argument type, non-integer condition in `if`/`while`, calling a non-function. |
@@ -73,11 +73,28 @@ All language-level errors—as well as runtime resource exhaustion such as out-o
 
 Lexical and syntax errors (`ERR_LEX` and `ERR_SYNTAX`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
 
-## Control Flow
+## Control Flow & Operators
 
-`if`, `while`, and standard library functions that perform boolean logic (such as `and` and `or`) accept only integers as logical inputs. Any non-zero integer is treated as true, and zero is treated as false. All predicate and logical functions return strictly `0` for false and `1` for true. Because logical operations are ordinary functions rather than syntax, all arguments are evaluated eagerly with no short-circuiting.
+`if`, `while`, logical operators (`&&`, `||`, `!`), and standard library functions that perform boolean logic (`and`, `or`, `not`) accept only integers as logical inputs. Any non-zero integer is treated as true, and zero is treated as false. All predicate, comparison, equality, and logical operators/functions return strictly `0` for false and `1` for true.
 
-Supplying a non-integer value to `if`, `while`, or a function expecting a logical value produces `ERR_TYPE`.
+Supplying a non-integer value to `if`, `while`, `&&`, `||`, `!`, arithmetic/comparison operators, or a function expecting a logical value produces `ERR_TYPE`.
+
+Unlike the eager `and`/`or` functions in `val`, the `&&` and `||` operators **short-circuit**:
+* `a && b` evaluates `a` (producing `ERR_TYPE` if not an integer). If `a` is `0`, it returns `0` without evaluating `b`; otherwise it evaluates `b` (producing `ERR_TYPE` if not an integer) and returns `1` if `b` is non-zero or `0` otherwise.
+* `a || b` evaluates `a` (producing `ERR_TYPE` if not an integer). If `a` is non-zero, it returns `1` without evaluating `b`; otherwise it evaluates `b` (producing `ERR_TYPE` if not an integer) and returns `1` if `b` is non-zero or `0` otherwise.
+
+Operator precedence from lowest to highest (all binary operators are left-associative and evaluate operands left-to-right):
+
+| Precedence | Operators | Semantics |
+| :--- | :--- | :--- |
+| 1 (lowest) | `\|\|` | Short-circuit logical OR (integers only → `0` or `1`) |
+| 2 | `&&` | Short-circuit logical AND (integers only → `0` or `1`) |
+| 3 | `==`, `!=` | Value equality / inequality (same rules as `eq`/`ne` → `0` or `1`) |
+| 4 | `<`, `<=`, `>`, `>=` | Signed 31-bit integer comparisons (integers only → `0` or `1`) |
+| 5 | `+`, `-` | Signed 31-bit integer add / subtract (overflow → `ERR_DOMAIN`) |
+| 6 | `*`, `/`, `%` | Signed 31-bit integer mul / truncating div / rem (overflow or div0 → `ERR_DOMAIN`) |
+| 7 | unary `-`, `!` | Signed 31-bit negation (`-(-1073741824)` → `ERR_DOMAIN`), logical NOT |
+| 8 (highest) | `expr(...)`, `(expr)` | Function call, parenthesized grouping |
 
 ## Lexical Scoping and Environments
 
@@ -174,9 +191,23 @@ rcurly         = "}" ;
 comma          = "," ;
 semi           = ";" ;
 equal          = "=" ;
+plus           = "+" ;
+minus          = "-" ;
+star           = "*" ;
+slash          = "/" ;
+percent        = "%" ;
+bang           = "!" ;
+eqeq           = "==" ;
+neq            = "!=" ;
+lt             = "<" ;
+le             = "<=" ;
+gt             = ">" ;
+ge             = ">=" ;
+andand         = "&&" ;
+oror           = "||" ;
 
 id             = letter { letter | digit } ;
-int_literal    = [ "-" ] digit { digit } ;
+int_literal    = digit { digit } ;
 string_literal = dquote { unescaped_char | escape_seq } dquote ;
 
 (* Lexical Helpers (not emitted as standalone tokens) *)
@@ -200,15 +231,23 @@ retstmt        = ret expr semi ;
 ifstmt         = if lparen expr rparen lcurly stmts rcurly [ else lcurly stmts rcurly ] ;
 whilestmt      = while lparen expr rparen lcurly stmts rcurly ;
 exprstmt       = expr semi ;
-expr           = id | int_literal | string_literal | funcall | funexpr ;
-funcall        = expr lparen [ expr { comma expr } ] rparen ;
+expr           = or_expr ;
+or_expr        = and_expr { oror and_expr } ;
+and_expr       = eq_expr { andand eq_expr } ;
+eq_expr        = cmp_expr { ( eqeq | neq ) cmp_expr } ;
+cmp_expr       = add_expr { ( lt | le | gt | ge ) add_expr } ;
+add_expr       = mul_expr { ( plus | minus ) mul_expr } ;
+mul_expr       = unary_expr { ( star | slash | percent ) unary_expr } ;
+unary_expr     = ( minus | bang ) unary_expr | postfix_expr ;
+postfix_expr   = primary { lparen [ expr { comma expr } ] rparen } ;
+primary        = id | int_literal | string_literal | funexpr | lparen expr rparen ;
 funexpr        = fun lparen [ id { comma id } ] rparen lcurly stmts rcurly ;
 ```
 
 Additional lexical rules:
 
 * Outside string literals and `//` comments, any byte other than printable ASCII (`0x21..0x7E`) or allowed whitespace (`0x09`, `0x0A`, `0x0D`, `0x20`) produces `ERR_LEX`.
-* Integer literals are always parsed in base 10; leading zeros (such as `007` or `-0`) do not indicate octal. Whitespace is not permitted between `-` and the following digits. Out-of-range integer literals produce `ERR_LEX`.
+* Integer literals are always parsed in base 10; leading zeros (such as `007`) do not indicate octal. The literal `1073741824` is permitted only as the immediate operand of unary `-` (forming `-1073741824`); any other out-of-range integer literal produces `ERR_LEX`.
 * The complete set of string escape sequences is `\"` (`0x22`), `\\` (`0x5C`), `\n` (`0x0A`), `\r` (`0x0D`), `\t` (`0x09`), `\b` (`0x08`), and `\xHH` (the raw byte value `0xHH`). Any other escape sequence produces `ERR_LEX`.
 
 ## Standard Library

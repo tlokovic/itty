@@ -760,9 +760,375 @@ _parse_stmt:
 .size _parse_stmt, . - _parse_stmt
 
 
+/* _emit_int_val(a0 = comp, a1 = tagged_fixnum) -> a0 = err */
+.type   _emit_int_val, @function
+_emit_int_val:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    sw      s1,  4(sp)
+    mv      s0, a0
+    mv      s1, a1
+
+    srai    t0, s1, 1               /* raw 31-bit value */
+    li      t1, -128
+    blt     t0, t1, .Leiv_pool
+    li      t1, 127
+    bgt     t0, t1, .Leiv_pool
+
+    mv      a0, s0
+    li      a1, OP_CONST_I8
+    call    _emit_u8
+    bnez    a0, .Leiv_ret
+    mv      a0, s0
+    srai    a1, s1, 1
+    call    _emit_u8
+    j       .Leiv_ret
+
+.Leiv_pool:
+    lw      t0, COMP_OFF_NUM_CINTS(s0)
+    li      t1, COMP_MAX_CINTS
+    bgeu    t0, t1, .Leiv_oom
+    lw      t2, COMP_OFF_CINTS(s0)
+    slli    t3, t0, 2
+    add     t2, t2, t3
+    sw      s1, 0(t2)
+    addi    t3, t0, 1
+    sw      t3, COMP_OFF_NUM_CINTS(s0)
+    mv      s1, t0                  /* cint idx */
+    mv      a0, s0
+    li      a1, OP_CONST_INT
+    call    _emit_u8
+    bnez    a0, .Leiv_ret
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u16
+    j       .Leiv_ret
+
+.Leiv_oom:
+    li      a0, ITTY_ERR_RESOURCE
+.Leiv_ret:
+    lw      s1,  4(sp)
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _emit_int_val, . - _emit_int_val
+
+
+/* ----------------------------------------------------------------------------
+ * Operator Precedence Hierarchy:
+ *   _parse_expr -> _parse_or -> _parse_and -> _parse_eq -> _parse_cmp
+ *               -> _parse_add -> _parse_mul -> _parse_unary -> _parse_postfix
+ * ---------------------------------------------------------------------------- */
+
 /* _parse_expr(a0 = comp) -> a0 = err */
 .type   _parse_expr, @function
 _parse_expr:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    mv      s0, a0
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, 1
+    li      t1, COMP_MAX_PARSE_DEPTH
+    bgtu    t0, t1, .Lpe_oom
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+
+    mv      a0, s0
+    call    _parse_or
+
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, -1
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    j       .Lpe_ret
+.Lpe_oom:
+    li      a0, ITTY_ERR_RESOURCE
+.Lpe_ret:
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_expr, . - _parse_expr
+
+/* _parse_or: and_expr { '||' and_expr } (short-circuit) */
+.type   _parse_or, @function
+_parse_or:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+    mv      s0, a0
+
+    call    _parse_and
+    bnez    a0, .Lpor_ret
+.Lpor_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_OROR
+    bne     t0, t1, .Lpor_ok
+    mv      a0, s0; call _p_advance; bnez a0, .Lpor_ret
+
+    /* if lhs == 0 -> try_b; else push 1; jmp end */
+    mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpor_ea1
+    mv      s1, a0                  /* j_try_b */
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpor_ea1
+    mv      s2, a0                  /* j_end1 */
+
+    mv      a0, s0; mv a1, s1; call _patch_jmp; bnez a0, .Lpor_ret
+    mv      a0, s0; call _parse_and; bnez a0, .Lpor_ret
+
+    mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpor_ea1
+    mv      s1, a0                  /* j_false */
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpor_ea1
+    mv      s3, a0                  /* j_end2 */
+
+    mv      a0, s0; mv a1, s1; call _patch_jmp; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpor_ret
+
+    mv      a0, s0; mv a1, s2; call _patch_jmp; bnez a0, .Lpor_ret
+    mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpor_ret
+    j       .Lpor_loop
+.Lpor_ok:
+    li      a0, ITTY_ERR_OK
+    j       .Lpor_ret
+.Lpor_ea1:
+    mv      a0, a1
+.Lpor_ret:
+    lw      s3, 12(sp); lw s2, 16(sp); lw s1, 20(sp); lw s0, 24(sp); lw ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _parse_or, . - _parse_or
+
+/* _parse_and: eq_expr { '&&' eq_expr } (short-circuit) */
+.type   _parse_and, @function
+_parse_and:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+    mv      s0, a0
+
+    call    _parse_eq
+    bnez    a0, .Lpand_ret
+.Lpand_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ANDAND
+    bne     t0, t1, .Lpand_ok
+    mv      a0, s0; call _p_advance; bnez a0, .Lpand_ret
+
+    /* if lhs == 0 -> false; eval rhs; if rhs == 0 -> false; push 1; jmp end; false: push 0 */
+    mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpand_ea1
+    mv      s1, a0                  /* j_false1 */
+    mv      a0, s0; call _parse_eq; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpand_ea1
+    mv      s2, a0                  /* j_false2 */
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpand_ea1
+    mv      s3, a0                  /* j_end */
+
+    mv      a0, s0; mv a1, s1; call _patch_jmp; bnez a0, .Lpand_ret
+    mv      a0, s0; mv a1, s2; call _patch_jmp; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpand_ret
+    j       .Lpand_loop
+.Lpand_ok:
+    li      a0, ITTY_ERR_OK
+    j       .Lpand_ret
+.Lpand_ea1:
+    mv      a0, a1
+.Lpand_ret:
+    lw      s3, 12(sp); lw s2, 16(sp); lw s1, 20(sp); lw s0, 24(sp); lw ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _parse_and, . - _parse_and
+
+/* _parse_eq: cmp_expr { ('==' | '!=') cmp_expr } */
+.type   _parse_eq, @function
+_parse_eq:
+    addi    sp, sp, -16
+    sw      ra, 12(sp); sw s0, 8(sp); sw s1, 4(sp)
+    mv      s0, a0
+    call    _parse_cmp
+    bnez    a0, .Lpeq_ret
+.Lpeq_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_EQEQ; li s1, ITTY_BI_EQ; beq t0, t1, .Lpeq_go
+    li      t1, TOK_NEQ;  li s1, ITTY_BI_NE; beq t0, t1, .Lpeq_go
+    li      a0, ITTY_ERR_OK
+    j       .Lpeq_ret
+.Lpeq_go:
+    mv      a0, s0; call _p_advance; bnez a0, .Lpeq_ret
+    mv      a0, s0; call _parse_cmp; bnez a0, .Lpeq_ret
+    mv      a0, s0; li a1, OP_BINOP; call _emit_u8; bnez a0, .Lpeq_ret
+    mv      a0, s0; mv a1, s1;       call _emit_u8; bnez a0, .Lpeq_ret
+    j       .Lpeq_loop
+.Lpeq_ret:
+    lw      s1, 4(sp); lw s0, 8(sp); lw ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_eq, . - _parse_eq
+
+/* _parse_cmp: add_expr { ('<' | '<=' | '>' | '>=') add_expr } */
+.type   _parse_cmp, @function
+_parse_cmp:
+    addi    sp, sp, -16
+    sw      ra, 12(sp); sw s0, 8(sp); sw s1, 4(sp)
+    mv      s0, a0
+    call    _parse_add
+    bnez    a0, .Lpcmp_ret
+.Lpcmp_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_LT; li s1, ITTY_BI_LT; beq t0, t1, .Lpcmp_go
+    li      t1, TOK_LE; li s1, ITTY_BI_LE; beq t0, t1, .Lpcmp_go
+    li      t1, TOK_GT; li s1, ITTY_BI_GT; beq t0, t1, .Lpcmp_go
+    li      t1, TOK_GE; li s1, ITTY_BI_GE; beq t0, t1, .Lpcmp_go
+    li      a0, ITTY_ERR_OK
+    j       .Lpcmp_ret
+.Lpcmp_go:
+    mv      a0, s0; call _p_advance; bnez a0, .Lpcmp_ret
+    mv      a0, s0; call _parse_add; bnez a0, .Lpcmp_ret
+    mv      a0, s0; li a1, OP_BINOP; call _emit_u8; bnez a0, .Lpcmp_ret
+    mv      a0, s0; mv a1, s1;       call _emit_u8; bnez a0, .Lpcmp_ret
+    j       .Lpcmp_loop
+.Lpcmp_ret:
+    lw      s1, 4(sp); lw s0, 8(sp); lw ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_cmp, . - _parse_cmp
+
+/* _parse_add: mul_expr { ('+' | '-') mul_expr } */
+.type   _parse_add, @function
+_parse_add:
+    addi    sp, sp, -16
+    sw      ra, 12(sp); sw s0, 8(sp); sw s1, 4(sp)
+    mv      s0, a0
+    call    _parse_mul
+    bnez    a0, .Lpadd_ret
+.Lpadd_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_PLUS;  li s1, ITTY_BI_ADD; beq t0, t1, .Lpadd_go
+    li      t1, TOK_MINUS; li s1, ITTY_BI_SUB; beq t0, t1, .Lpadd_go
+    li      a0, ITTY_ERR_OK
+    j       .Lpadd_ret
+.Lpadd_go:
+    mv      a0, s0; call _p_advance; bnez a0, .Lpadd_ret
+    mv      a0, s0; call _parse_mul; bnez a0, .Lpadd_ret
+    mv      a0, s0; li a1, OP_BINOP; call _emit_u8; bnez a0, .Lpadd_ret
+    mv      a0, s0; mv a1, s1;       call _emit_u8; bnez a0, .Lpadd_ret
+    j       .Lpadd_loop
+.Lpadd_ret:
+    lw      s1, 4(sp); lw s0, 8(sp); lw ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_add, . - _parse_add
+
+/* _parse_mul: unary_expr { ('*' | '/' | '%') unary_expr } */
+.type   _parse_mul, @function
+_parse_mul:
+    addi    sp, sp, -16
+    sw      ra, 12(sp); sw s0, 8(sp); sw s1, 4(sp)
+    mv      s0, a0
+    call    _parse_unary
+    bnez    a0, .Lpmul_ret
+.Lpmul_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_STAR;    li s1, ITTY_BI_MUL; beq t0, t1, .Lpmul_go
+    li      t1, TOK_SLASH;   li s1, ITTY_BI_DIV; beq t0, t1, .Lpmul_go
+    li      t1, TOK_PERCENT; li s1, ITTY_BI_MOD; beq t0, t1, .Lpmul_go
+    li      a0, ITTY_ERR_OK
+    j       .Lpmul_ret
+.Lpmul_go:
+    mv      a0, s0; call _p_advance;   bnez a0, .Lpmul_ret
+    mv      a0, s0; call _parse_unary; bnez a0, .Lpmul_ret
+    mv      a0, s0; li a1, OP_BINOP; call _emit_u8; bnez a0, .Lpmul_ret
+    mv      a0, s0; mv a1, s1;       call _emit_u8; bnez a0, .Lpmul_ret
+    j       .Lpmul_loop
+.Lpmul_ret:
+    lw      s1, 4(sp); lw s0, 8(sp); lw ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_mul, . - _parse_mul
+
+/* _parse_unary: ('-' | '!') unary_expr | postfix_expr */
+.type   _parse_unary, @function
+_parse_unary:
+    addi    sp, sp, -16
+    sw      ra, 12(sp); sw s0, 8(sp); sw s1, 4(sp)
+    mv      s0, a0
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_MINUS
+    beq     t0, t1, .Lpun_neg
+    li      t1, TOK_BANG
+    beq     t0, t1, .Lpun_not
+    call    _parse_postfix
+    j       .Lpun_ret
+
+.Lpun_neg:
+    /* Guard deep unary chains like -----... */
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, 1
+    li      t1, COMP_MAX_PARSE_DEPTH
+    bgtu    t0, t1, .Lpun_oom
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+
+    mv      a0, s0; call _p_advance; bnez a0, .Lpun_dec_ret
+    /* Special case: unary '-' immediately before 1073741824 (len == 1) -> ITTY_FIX_MIN */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_INT
+    bne     t0, t1, .Lpun_neg_gen
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    beqz    t0, .Lpun_neg_gen
+    mv      a0, s0; call _p_advance; bnez a0, .Lpun_dec_ret
+    mv      a0, s0; li a1, ITTY_FIX_MIN; call _emit_int_val
+    j       .Lpun_dec_ret
+
+.Lpun_neg_gen:
+    mv      a0, s0; call _parse_unary; bnez a0, .Lpun_dec_ret
+    mv      a0, s0; li a1, OP_UNOP;     call _emit_u8; bnez a0, .Lpun_dec_ret
+    mv      a0, s0; li a1, ITTY_BI_NEG; call _emit_u8
+    j       .Lpun_dec_ret
+
+.Lpun_not:
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, 1
+    li      t1, COMP_MAX_PARSE_DEPTH
+    bgtu    t0, t1, .Lpun_oom
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+
+    mv      a0, s0; call _p_advance;   bnez a0, .Lpun_dec_ret
+    mv      a0, s0; call _parse_unary; bnez a0, .Lpun_dec_ret
+    mv      a0, s0; li a1, OP_UNOP;     call _emit_u8; bnez a0, .Lpun_dec_ret
+    mv      a0, s0; li a1, ITTY_BI_NOT; call _emit_u8
+    j       .Lpun_dec_ret
+
+.Lpun_dec_ret:
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, -1
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    j       .Lpun_ret
+.Lpun_oom:
+    li      a0, ITTY_ERR_RESOURCE
+.Lpun_ret:
+    lw      s1, 4(sp); lw s0, 8(sp); lw ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_unary, . - _parse_unary
+
+
+/* _parse_postfix(a0 = comp) -> a0 = err */
+.type   _parse_postfix, @function
+_parse_postfix:
     addi    sp, sp, -32
     sw      ra, 28(sp)
     sw      s0, 24(sp)
@@ -771,14 +1137,11 @@ _parse_expr:
     sw      s3, 12(sp)
 
     mv      s0, a0
-    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
-    addi    t0, t0, 1
-    li      t1, COMP_MAX_PARSE_DEPTH
-    bgtu    t0, t1, .Lpex_oom_no_dec
-    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
 
     /* Primary expression */
     lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_LPAREN
+    beq     t0, t1, .Lpex_paren
     li      t1, TOK_ID
     beq     t0, t1, .Lpex_id
     li      t1, TOK_INT
@@ -788,7 +1151,13 @@ _parse_expr:
     li      t1, TOK_KW_FUN
     beq     t0, t1, .Lpex_fun
     li      a0, ITTY_ERR_SYNTAX
-    j       .Lpex_done
+    j       .Lpex_ret
+
+.Lpex_paren:
+    mv      a0, s0; call _p_advance; bnez a0, .Lpex_ret
+    mv      a0, s0; call _parse_expr; bnez a0, .Lpex_ret
+    mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpex_ret
+    j       .Lpex_calls
 
 .Lpex_id:
     mv      a0, s0
@@ -800,52 +1169,24 @@ _parse_expr:
     mv      a0, s0
     li      a2, 0                   /* is_assign = 0 */
     call    _emit_unres
-    bnez    a0, .Lpex_done
+    bnez    a0, .Lpex_ret
     mv      a0, s0
     call    _p_advance
-    bnez    a0, .Lpex_done
+    bnez    a0, .Lpex_ret
     j       .Lpex_calls
 
 .Lpex_int:
+    /* Reject bare 1073741824 (len == 1) without preceding unary '-' -> ERR_LEX */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    bnez    t0, .Lpex_err_lex
     lw      s1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
     mv      a0, s0
     call    _p_advance
-    bnez    a0, .Lpex_done
-    srai    t0, s1, 1               /* raw 31-bit value */
-    li      t1, -128
-    blt     t0, t1, .Lpex_int_pool
-    li      t1, 127
-    bgt     t0, t1, .Lpex_int_pool
-    /* Small int: OP_CONST_I8 s8 */
-    mv      a0, s0
-    li      a1, OP_CONST_I8
-    call    _emit_u8
-    bnez    a0, .Lpex_done
-    srai    a1, s1, 1
-    mv      a0, s0
-    call    _emit_u8
-    bnez    a0, .Lpex_done
-    j       .Lpex_calls
-
-.Lpex_int_pool:
-    lw      t0, COMP_OFF_NUM_CINTS(s0)
-    li      t1, COMP_MAX_CINTS
-    bgeu    t0, t1, .Lpex_oom
-    lw      t2, COMP_OFF_CINTS(s0)
-    slli    t3, t0, 2
-    add     t2, t2, t3
-    sw      s1, 0(t2)
-    addi    t3, t0, 1
-    sw      t3, COMP_OFF_NUM_CINTS(s0)
-    mv      s1, t0                  /* cint idx */
-    mv      a0, s0
-    li      a1, OP_CONST_INT
-    call    _emit_u8
-    bnez    a0, .Lpex_done
+    bnez    a0, .Lpex_ret
     mv      a0, s0
     mv      a1, s1
-    call    _emit_u16
-    bnez    a0, .Lpex_done
+    call    _emit_int_val
+    bnez    a0, .Lpex_ret
     j       .Lpex_calls
 
 .Lpex_str:
@@ -1072,22 +1413,19 @@ _parse_expr:
 
 .Lpex_ok:
     li      a0, ITTY_ERR_OK
-    j       .Lpex_done
+    j       .Lpex_ret
 .Lpex_syn:
     li      a0, ITTY_ERR_SYNTAX
-    j       .Lpex_done
+    j       .Lpex_ret
+.Lpex_err_lex:
+    li      a0, ITTY_ERR_LEX
+    j       .Lpex_ret
 .Lpex_oom:
     li      a0, ITTY_ERR_RESOURCE
-    j       .Lpex_done
+    j       .Lpex_ret
 .Lpex_err_a1:
     mv      a0, a1
 .Lpex_done:
-    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
-    addi    t0, t0, -1
-    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
-    j       .Lpex_ret
-.Lpex_oom_no_dec:
-    li      a0, ITTY_ERR_RESOURCE
 .Lpex_ret:
     lw      s3, 12(sp)
     lw      s2, 16(sp)
@@ -1096,7 +1434,7 @@ _parse_expr:
     lw      ra, 28(sp)
     addi    sp, sp, 32
     ret
-.size _parse_expr, . - _parse_expr
+.size _parse_postfix, . - _parse_postfix
 
 
 /* ----------------------------------------------------------------------------

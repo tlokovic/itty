@@ -74,7 +74,10 @@ _PUNCT = {
     ord("}"): "}",
     ord(","): ",",
     ord(";"): ";",
-    ord("="): "=",
+    ord("+"): "+",
+    ord("-"): "-",
+    ord("*"): "*",
+    ord("%"): "%",
 }
 
 
@@ -117,7 +120,7 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
             col = 1
             continue
 
-        # Line comment: "//" to 0x0A or EOF (any bytes allowed inside comment)
+        # Line comment "//" or division operator "/"
         if b == 0x2F:  # '/'
             if i + 1 < n and src[i + 1] == 0x2F:
                 i += 2
@@ -126,7 +129,10 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                     i += 1
                     col += 1
                 continue
-            raise IttyError(f"{filename}:{line}:{col}: unexpected character '/'", ERR_LEX)
+            tokens.append(Token("/", "/", line, col))
+            i += 1
+            col += 1
+            continue
 
         # Outside strings and comments, only printable ASCII (0x21..0x7E) allowed
         if not (0x21 <= b <= 0x7E):
@@ -134,6 +140,62 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                 f"{filename}:{line}:{col}: illegal source byte 0x{b:02x}",
                 ERR_LEX,
             )
+
+        # Two-char / ambiguous operators: ==, =, !=, !, <=, <, >=, >, &&, ||
+        if b == 0x3D:  # '='
+            if i + 1 < n and src[i + 1] == 0x3D:
+                tokens.append(Token("==", "==", line, col))
+                i += 2
+                col += 2
+            else:
+                tokens.append(Token("=", "=", line, col))
+                i += 1
+                col += 1
+            continue
+        if b == 0x21:  # '!'
+            if i + 1 < n and src[i + 1] == 0x3D:
+                tokens.append(Token("!=", "!=", line, col))
+                i += 2
+                col += 2
+            else:
+                tokens.append(Token("!", "!", line, col))
+                i += 1
+                col += 1
+            continue
+        if b == 0x3C:  # '<'
+            if i + 1 < n and src[i + 1] == 0x3D:
+                tokens.append(Token("<=", "<=", line, col))
+                i += 2
+                col += 2
+            else:
+                tokens.append(Token("<", "<", line, col))
+                i += 1
+                col += 1
+            continue
+        if b == 0x3E:  # '>'
+            if i + 1 < n and src[i + 1] == 0x3D:
+                tokens.append(Token(">=", ">=", line, col))
+                i += 2
+                col += 2
+            else:
+                tokens.append(Token(">", ">", line, col))
+                i += 1
+                col += 1
+            continue
+        if b == 0x26:  # '&'
+            if i + 1 < n and src[i + 1] == 0x26:
+                tokens.append(Token("&&", "&&", line, col))
+                i += 2
+                col += 2
+                continue
+            raise IttyError(f"{filename}:{line}:{col}: unexpected character '&'", ERR_LEX)
+        if b == 0x7C:  # '|'
+            if i + 1 < n and src[i + 1] == 0x7C:
+                tokens.append(Token("||", "||", line, col))
+                i += 2
+                col += 2
+                continue
+            raise IttyError(f"{filename}:{line}:{col}: unexpected character '|'", ERR_LEX)
 
         # Punctuation
         punct = _PUNCT.get(b)
@@ -209,23 +271,15 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
             tokens.append(Token("str", bytes(buf), start_line, start_col))
             continue
 
-        # Integer literal: [ "-" ] digit { digit }
-        if b == 0x2D or _is_digit(b):  # '-' or '0'..'9'
+        # Integer literal: digit { digit } (1073741824 allowed here for unary -INT31_MIN)
+        if _is_digit(b):
             start_i = i
             start_col = col
-            if b == 0x2D:
-                i += 1
-                col += 1
-                if i >= n or not _is_digit(src[i]):
-                    raise IttyError(
-                        f"{filename}:{line}:{start_col}: '-' must be immediately followed by digits",
-                        ERR_LEX,
-                    )
             while i < n and _is_digit(src[i]):
                 i += 1
                 col += 1
             num = int(src[start_i:i].decode("ascii"), 10)
-            if num < INT31_MIN or num > INT31_MAX:
+            if num > -INT31_MIN:
                 raise IttyError(
                     f"{filename}:{line}:{start_col}: integer literal out of 31-bit signed range",
                     ERR_LEX,
@@ -350,6 +404,23 @@ class StrExpr:
 class CallExpr:
     callee: Any
     args: list[Any]
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
+class UnaryExpr:
+    op: str
+    operand: Any
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
+class BinExpr:
+    op: str
+    left: Any
+    right: Any
     line: int
     col: int
 
@@ -492,6 +563,71 @@ class Parser:
         return ExprStmt(expr)
 
     def parse_expr(self) -> Any:
+        return self.parse_or()
+
+    def parse_or(self) -> Any:
+        expr = self.parse_and()
+        while self.peek().kind == "||":
+            op = self.advance()
+            right = self.parse_and()
+            expr = BinExpr("||", expr, right, op.line, op.col)
+        return expr
+
+    def parse_and(self) -> Any:
+        expr = self.parse_eq()
+        while self.peek().kind == "&&":
+            op = self.advance()
+            right = self.parse_eq()
+            expr = BinExpr("&&", expr, right, op.line, op.col)
+        return expr
+
+    def parse_eq(self) -> Any:
+        expr = self.parse_cmp()
+        while self.peek().kind in ("==", "!="):
+            op = self.advance()
+            right = self.parse_cmp()
+            expr = BinExpr(op.kind, expr, right, op.line, op.col)
+        return expr
+
+    def parse_cmp(self) -> Any:
+        expr = self.parse_add()
+        while self.peek().kind in ("<", "<=", ">", ">="):
+            op = self.advance()
+            right = self.parse_add()
+            expr = BinExpr(op.kind, expr, right, op.line, op.col)
+        return expr
+
+    def parse_add(self) -> Any:
+        expr = self.parse_mul()
+        while self.peek().kind in ("+", "-"):
+            op = self.advance()
+            right = self.parse_mul()
+            expr = BinExpr(op.kind, expr, right, op.line, op.col)
+        return expr
+
+    def parse_mul(self) -> Any:
+        expr = self.parse_unary()
+        while self.peek().kind in ("*", "/", "%"):
+            op = self.advance()
+            right = self.parse_unary()
+            expr = BinExpr(op.kind, expr, right, op.line, op.col)
+        return expr
+
+    def parse_unary(self) -> Any:
+        tok = self.peek()
+        if tok.kind == "-":
+            self.advance()
+            nxt = self.peek()
+            if nxt.kind == "int" and nxt.value == -INT31_MIN:
+                self.advance()
+                return IntExpr(INT31_MIN)
+            return UnaryExpr("-", self.parse_unary(), tok.line, tok.col)
+        if tok.kind == "!":
+            self.advance()
+            return UnaryExpr("!", self.parse_unary(), tok.line, tok.col)
+        return self.parse_postfix()
+
+    def parse_postfix(self) -> Any:
         expr = self.parse_primary()
         while self.peek().kind == "(":
             lparen = self.advance()
@@ -507,10 +643,20 @@ class Parser:
 
     def parse_primary(self) -> Any:
         tok = self.peek()
+        if tok.kind == "(":
+            self.advance()
+            expr = self.parse_expr()
+            self.expect(")")
+            return expr
         if tok.kind == "id":
             self.advance()
             return IdExpr(tok.value, tok.line, tok.col)
         if tok.kind == "int":
+            if tok.value > INT31_MAX:
+                raise IttyError(
+                    f"{self.filename}:{tok.line}:{tok.col}: integer literal out of 31-bit signed range",
+                    ERR_LEX,
+                )
             self.advance()
             return IntExpr(tok.value)
         if tok.kind == "str":
@@ -1156,6 +1302,60 @@ def eval_expr(node: Any, env: Env) -> Any:
         return bytearray(node.data)
     if t is IdExpr:
         return env.get(node.name)
+    if t is UnaryExpr:
+        v = _expect_int(node.op, eval_expr(node.operand, env))
+        if node.op == "-":
+            return _check_i31(-v, "-")
+        return 1 if v == 0 else 0
+    if t is BinExpr:
+        op = node.op
+        if op == "&&":
+            lv = _expect_int("&&", eval_expr(node.left, env))
+            if lv == 0:
+                return 0
+            rv = _expect_int("&&", eval_expr(node.right, env))
+            return 1 if rv != 0 else 0
+        if op == "||":
+            lv = _expect_int("||", eval_expr(node.left, env))
+            if lv != 0:
+                return 1
+            rv = _expect_int("||", eval_expr(node.right, env))
+            return 1 if rv != 0 else 0
+        lv = eval_expr(node.left, env)
+        rv = eval_expr(node.right, env)
+        if op == "==":
+            return _eq_values(lv, rv)
+        if op == "!=":
+            return 0 if _eq_values(lv, rv) else 1
+        a = _expect_int(op, lv)
+        b = _expect_int(op, rv)
+        if op == "+":
+            return _check_i31(a + b, "+")
+        if op == "-":
+            return _check_i31(a - b, "-")
+        if op == "*":
+            return _check_i31(a * b, "*")
+        if op == "/":
+            if b == 0:
+                raise IttyError("division by zero in /", ERR_DOMAIN)
+            if a == INT31_MIN and b == -1:
+                raise IttyError("31-bit signed integer overflow in /", ERR_DOMAIN)
+            return _trunc_div(a, b)
+        if op == "%":
+            if b == 0:
+                raise IttyError("modulo by zero in %", ERR_DOMAIN)
+            if a == INT31_MIN and b == -1:
+                return 0
+            return a - _trunc_div(a, b) * b
+        if op == "<":
+            return 1 if a < b else 0
+        if op == "<=":
+            return 1 if a <= b else 0
+        if op == ">":
+            return 1 if a > b else 0
+        if op == ">=":
+            return 1 if a >= b else 0
+        raise IttyError(f"internal error: unknown binop {op!r}")
     if t is FunExpr:
         return Closure(node.params, node.body, env)
     if t is CallExpr:

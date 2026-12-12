@@ -130,10 +130,10 @@ itty_lex_next:
 
 .Llex_slash:
     addi    t1, s2, 1
-    bgeu    t1, s3, .Llex_err
+    bgeu    t1, s3, .Llex_div_tok
     lbu     t2, 0(t1)
     li      t3, 0x2F
-    bne     t2, t3, .Llex_err               /* stray '/' */
+    bne     t2, t3, .Llex_div_tok           /* '/' division operator */
     addi    s2, s2, 2
     addi    s5, s5, 2
 .Llex_cmt_loop:
@@ -144,6 +144,14 @@ itty_lex_next:
     addi    s2, s2, 1
     addi    s5, s5, 1
     j       .Llex_cmt_loop
+
+.Llex_div_tok:
+    sw      s4, ITTY_TOK_OFF_LINE(s1)
+    sw      s5, ITTY_TOK_OFF_COL(s1)
+    sw      zero, ITTY_TOK_OFF_VAL(s1)
+    sw      zero, ITTY_TOK_OFF_LEN(s1)
+    li      t2, TOK_SLASH
+    j       .Llex_punct
 
 .Llex_eof:
     li      t0, TOK_EOF
@@ -167,36 +175,31 @@ itty_lex_next:
     sw      zero, ITTY_TOK_OFF_VAL(s1)
     sw      zero, ITTY_TOK_OFF_LEN(s1)
 
-    /* --- 3. Single-character punctuation --- */
-    li      t1, '('
-    li      t2, TOK_LPAREN
-    beq     t0, t1, .Llex_punct
-    li      t1, ')'
-    li      t2, TOK_RPAREN
-    beq     t0, t1, .Llex_punct
-    li      t1, '{'
-    li      t2, TOK_LCURLY
-    beq     t0, t1, .Llex_punct
-    li      t1, '}'
-    li      t2, TOK_RCURLY
-    beq     t0, t1, .Llex_punct
-    li      t1, ','
-    li      t2, TOK_COMMA
-    beq     t0, t1, .Llex_punct
-    li      t1, ';'
-    li      t2, TOK_SEMI
-    beq     t0, t1, .Llex_punct
-    li      t1, '='
-    li      t2, TOK_EQUAL
-    beq     t0, t1, .Llex_punct
+    /* --- 3. Single-character punctuation & operators --- */
+    li      t1, '('; li t2, TOK_LPAREN;  beq t0, t1, .Llex_punct
+    li      t1, ')'; li t2, TOK_RPAREN;  beq t0, t1, .Llex_punct
+    li      t1, '{'; li t2, TOK_LCURLY;  beq t0, t1, .Llex_punct
+    li      t1, '}'; li t2, TOK_RCURLY;  beq t0, t1, .Llex_punct
+    li      t1, ','; li t2, TOK_COMMA;   beq t0, t1, .Llex_punct
+    li      t1, ';'; li t2, TOK_SEMI;    beq t0, t1, .Llex_punct
+    li      t1, '+'; li t2, TOK_PLUS;    beq t0, t1, .Llex_punct
+    li      t1, '-'; li t2, TOK_MINUS;   beq t0, t1, .Llex_punct
+    li      t1, '*'; li t2, TOK_STAR;    beq t0, t1, .Llex_punct
+    li      t1, '%'; li t2, TOK_PERCENT; beq t0, t1, .Llex_punct
+
+    /* --- 3b. Two-char / ambiguous operators: ==/=, !=/!, <=/<, >=/>, &&, || --- */
+    li      t1, '='; beq t0, t1, .Llex_op_eq
+    li      t1, '!'; beq t0, t1, .Llex_op_bang
+    li      t1, '<'; beq t0, t1, .Llex_op_lt
+    li      t1, '>'; beq t0, t1, .Llex_op_gt
+    li      t1, '&'; beq t0, t1, .Llex_op_amp
+    li      t1, '|'; beq t0, t1, .Llex_op_pipe
 
     /* --- 4. String literal --- */
     li      t1, 0x22                        /* '"' */
     beq     t0, t1, .Llex_str
 
-    /* --- 5. Integer literal ('-' or '0'..'9') --- */
-    li      t1, '-'
-    beq     t0, t1, .Llex_int_neg
+    /* --- 5. Unsigned integer literal ('0'..'9') --- */
     addi    t1, t0, -'0'
     li      t2, 10
     bltu    t1, t2, .Llex_int_pos
@@ -206,6 +209,52 @@ itty_lex_next:
     call    _lex_is_letter
     bnez    a0, .Llex_id
     j       .Llex_err
+
+.Llex_op_eq:
+    li      t2, TOK_EQUAL
+    li      t3, TOK_EQEQ
+    li      t4, '='
+    j       .Llex_opt_2ch
+.Llex_op_bang:
+    li      t2, TOK_BANG
+    li      t3, TOK_NEQ
+    li      t4, '='
+    j       .Llex_opt_2ch
+.Llex_op_lt:
+    li      t2, TOK_LT
+    li      t3, TOK_LE
+    li      t4, '='
+    j       .Llex_opt_2ch
+.Llex_op_gt:
+    li      t2, TOK_GT
+    li      t3, TOK_GE
+    li      t4, '='
+.Llex_opt_2ch:
+    addi    t1, s2, 1
+    bgeu    t1, s3, .Llex_punct
+    lbu     t5, 0(t1)
+    bne     t5, t4, .Llex_punct
+    sw      t3, ITTY_TOK_OFF_KIND(s1)
+    addi    s2, s2, 2
+    addi    s5, s5, 2
+    j       .Llex_ok
+
+.Llex_op_amp:
+    li      t3, TOK_ANDAND
+    li      t4, '&'
+    j       .Llex_req_2ch
+.Llex_op_pipe:
+    li      t3, TOK_OROR
+    li      t4, '|'
+.Llex_req_2ch:
+    addi    t1, s2, 1
+    bgeu    t1, s3, .Llex_err
+    lbu     t5, 0(t1)
+    bne     t5, t4, .Llex_err
+    sw      t3, ITTY_TOK_OFF_KIND(s1)
+    addi    s2, s2, 2
+    addi    s5, s5, 2
+    j       .Llex_ok
 
 .Llex_punct:
     sw      t2, ITTY_TOK_OFF_KIND(s1)
@@ -297,25 +346,11 @@ itty_lex_next:
     sw      t3, ITTY_TOK_OFF_LEN(s1)
     j       .Llex_ok
 
-    /* --- Integer literal body (31-bit signed: -1073741824 .. 1073741823) --- */
-.Llex_int_neg:
-    li      t1, 1                           /* is_neg = 1 */
-    addi    s2, s2, 1
-    addi    s5, s5, 1
-    bgeu    s2, s3, .Llex_err               /* '-' at EOF */
-    lbu     t0, 0(s2)
-    addi    t2, t0, -'0'
-    li      t3, 10
-    bgeu    t2, t3, .Llex_err               /* '-' not followed by digit */
-    j       .Llex_int_init
-
+    /* --- Unsigned integer literal (0 .. 1073741824; len=1 flags 1073741824) --- */
 .Llex_int_pos:
-    li      t1, 0                           /* is_neg = 0 */
-
-.Llex_int_init:
     li      t2, 0                           /* acc */
-    li      t4, 107374182                   /* INT31_MAX / 10 == |INT31_MIN| / 10 */
-    addi    t5, t1, 3                       /* last digit limit: 3 (pos) or 4 (neg) */
+    li      t4, 107374182                   /* 1073741824 / 10 */
+    li      t5, 4                           /* allow up to 1073741824 */
     li      t6, 10
 
 .Llex_int_loop:
@@ -334,13 +369,16 @@ itty_lex_next:
     j       .Llex_int_loop
 
 .Llex_int_done:
-    beqz    t1, .Llex_int_tag
-    neg     t2, t2
+    li      t0, 0x40000000                  /* exact |INT31_MIN| = 1073741824 */
+    li      t1, 0
+    bne     t2, t0, .Llex_int_tag
+    li      t1, 1                           /* len = 1 flags unary-minus-only */
 .Llex_int_tag:
-    slli    t2, t2, 1                       /* tagged 31-bit fixnum */
+    slli    t2, t2, 1                       /* tagged 31-bit fixnum (or ITTY_FIX_MIN) */
     li      t0, TOK_INT
     sw      t0, ITTY_TOK_OFF_KIND(s1)
     sw      t2, ITTY_TOK_OFF_VAL(s1)
+    sw      t1, ITTY_TOK_OFF_LEN(s1)
     j       .Llex_ok
 
     /* --- Identifier or keyword body --- */

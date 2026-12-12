@@ -74,6 +74,8 @@
 #define OP_JMP                      0x12        /* 3B: s16 -> ip += s16 */
 #define OP_JMP_IF_FALSE             0x13        /* 3B: s16 -> pop cond; if 0 jmp */
 #define OP_CALL                     0x14        /* 2B: u8 -> call with argc=u8 */
+#define OP_UNOP                     0x15        /* 2B: u8 bi_id -> 1-arg op */
+#define OP_BINOP                    0x16        /* 2B: u8 bi_id -> 2-arg op */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -151,6 +153,20 @@
 #define TOK_KW_IF                   15          /* if */
 #define TOK_KW_ELSE                 16          /* else */
 #define TOK_KW_WHILE                17          /* while */
+#define TOK_PLUS                    18          /* + */
+#define TOK_MINUS                   19          /* - */
+#define TOK_STAR                    20          /* * */
+#define TOK_SLASH                   21          /* / */
+#define TOK_PERCENT                 22          /* % */
+#define TOK_BANG                    23          /* ! */
+#define TOK_EQEQ                    24          /* == */
+#define TOK_NEQ                     25          /* != */
+#define TOK_LT                      26          /* < */
+#define TOK_LE                      27          /* <= */
+#define TOK_GT                      28          /* > */
+#define TOK_GE                      29          /* >= */
+#define TOK_ANDAND                  30          /* && */
+#define TOK_OROR                    31          /* || */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)

@@ -133,7 +133,7 @@ test_itty_lex_unit:
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_EOF, lbl_eof1
 
-    /* 2. Integer edge values: 0, -0, 007, -007, 1073741823, -1073741824 */
+    /* 2. Unsigned integer edge values: 0, 007, 1073741823, 1073741824 (len=1) */
     mv      a0, s0
     la      a1, src_ints
     la      a2, src_ints_end
@@ -145,15 +145,13 @@ test_itty_lex_unit:
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, 0, lbl_i_0
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
-    lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, 0, lbl_i_n0
-    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, (7 << 1), lbl_i_007
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
-    lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, ((-7) << 1), lbl_i_n007
-    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, ITTY_FIX_MAX, lbl_i_max
+    lw      t0, ITTY_TOK_OFF_LEN(s1); TEST_ASSERT_EQ_IMM t0, 0, lbl_i_n0
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_VAL(s1); TEST_ASSERT_EQ_IMM t0, ITTY_FIX_MIN, lbl_i_min
+    lw      t0, ITTY_TOK_OFF_LEN(s1); TEST_ASSERT_EQ_IMM t0, 1, lbl_i_n007
 
     /* 3. String escapes + embedded \x00 + high CP437 bytes */
     mv      a0, s0
@@ -221,22 +219,22 @@ src_tokens:
 src_tokens_end:
 
 src_ints:
-    .ascii "0 -0 007 -007 1073741823 -1073741824"
+    .ascii "0 007 1073741823 1073741824"
 src_ints_end:
 
 src_str_esc:
     .ascii "\"\\\"\\\\\\n\\r\\t\\b\\x00\\x0a\\x7f\\x80\\xaB\\xFf\""
 src_str_esc_end:
 
-err_int_pos:    .ascii "1073741824"
+err_int_pos:    .ascii "1073741825"
 err_int_pos_end:
-err_int_neg:    .ascii "-1073741825"
+err_int_neg:    .ascii "2147483648"
 err_int_neg_end:
 err_int_huge:   .ascii "99999999999999999999"
 err_int_huge_end:
-err_minus_sp:   .ascii "- 1"
+err_minus_sp:   .ascii "& 1"
 err_minus_sp_end:
-err_minus_id:   .ascii "-x"
+err_minus_id:   .ascii "| x"
 err_minus_id_end:
 err_esc_0:      .ascii "\"\\0\""
 err_esc_0_end:
@@ -250,9 +248,9 @@ err_str_lf:     .ascii "\"a\nb\""
 err_str_lf_end:
 err_str_unterm: .ascii "\"abc"
 err_str_unterm_end:
-err_slash:      .ascii "/ 2"
+err_slash:      .ascii "@"
 err_slash_end:
-err_plus:       .ascii "+"
+err_plus:       .ascii "^"
 err_plus_end:
 err_high_byte:  .byte 0x80
 err_high_byte_end:
