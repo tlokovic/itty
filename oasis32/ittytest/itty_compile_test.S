@@ -9,6 +9,8 @@
 
 .section .bss.itty_compile_test, "aw", @nobits
 .balign 16
+.global comp_test_out
+.global comp_test_scratch
 TEST_GUARDED_BUF comp_test_out, 8192
 TEST_GUARDED_BUF comp_test_scratch, 98304   /* 96 KB */
 

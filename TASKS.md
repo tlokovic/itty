@@ -45,8 +45,8 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **Add Stage 2b compiler unit tests in `ittytest` (`itty_compile_test.S`):** Syntax errors, cycle detection, `lib/path` normalization, hoisted shadowing, collision/read-only `ERR_NAME`, top-level `ret` `ERR_CALL`, and `"ITBC"` output verification.
 
 ### Stage 3 — Bytecode VM & `val`/`sys` Standard Library (`oasis32/core/`)
-- [ ] **Iterative bytecode VM (`itty_vm.S`):** Byte-stream fetch/decode loop, `vstack`/`cstack` bounds checks (`ERR_RESOURCE`), GC-safe `OP_CALL`/`OP_RET`, `itty_fatal` `abort_jmpbuf` unwinding, periodic `host_ops->yield` hook.
-- [ ] **`val` & `sys` stdlib modules (`itty_val_mod.S`, `itty_sys_mod.S`):** All `val` operations (`eq`/`ne`/`is*`, eager `and`/`or`/`not`, arithmetic/bitwise, `str*`, `vec*`, `scat`, `fmt`) and `sys` operations (`argv`, `exit`, `print`).
+- [x] **Iterative bytecode VM (`itty_vm.S`):** Byte-stream fetch/decode loop, `vstack`/`cstack` bounds checks (`ERR_RESOURCE`), GC-safe `OP_CALL`/`OP_RET`, `itty_vm_unwind` unwinding, periodic `host_ops->yield` hook.
+- [x] **`val` & `sys` stdlib modules (`itty_stdlib.S`):** All 44 `val` and `sys` operations (`eq`/`ne`/`is*`, eager `and`/`or`/`not`, arithmetic/bitwise, `str*`, `vec*`, `scat`, `fmt`, `argv`, `exit`, `print`) + end-to-end VM unit tests (`itty_vm_test.S`).
 
 ### Stage 4 — Conformance Suite Runner (`oasis32/ittytest/`)
 - [ ] **Implement `itty_tests.txt` runner in `ittytest`:** Read test file from OasisFS via `lib/oafs`, parse `@TEST`/`@ARGS`/`@FILE`/`@EXPECT_RC`/`@EXPECT_OUTPUT`/`@END_TEST` blocks, execute `itty_compile_to_buf` → `itty_vm_run_buf` over an in-RAM mock VFS + stdout capture buffer, and verify all 119 conformance tests pass on Oasis32.

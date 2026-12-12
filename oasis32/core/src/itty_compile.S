@@ -556,8 +556,13 @@ _resolve_all:
     lhu     t3, CSCOPE_OFF_PARENT(t0)
     li      t4, COMP_NONE
     beq     t3, t4, .Lra_try_imp
-    mv      s4, t3
+    /* Only count a runtime Env hop if the scope we are leaving has_env (bit 1) */
+    lhu     t5, CSCOPE_OFF_IS_FUN(t0)
+    andi    t5, t5, 2
+    beqz    t5, .Lra_sc_no_hop
     addi    t2, t2, 1
+.Lra_sc_no_hop:
+    mv      s4, t3
     j       .Lra_sc_walk
 
 .Lra_found_lex:

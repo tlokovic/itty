@@ -32,6 +32,8 @@ add_library(itty_core STATIC
     core/src/itty_comp_tbl.S
     core/src/itty_parse.S
     core/src/itty_compile.S
+    core/src/itty_vm.S
+    core/src/itty_stdlib.S
 )
 target_include_directories(itty_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
@@ -57,6 +59,7 @@ oasis32_add_dos_executable(ittytest
     ittytest/itty_gc_test.S
     ittytest/itty_lex_test.S
     ittytest/itty_compile_test.S
+    ittytest/itty_vm_test.S
 )
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core

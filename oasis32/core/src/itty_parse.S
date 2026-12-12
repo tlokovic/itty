@@ -390,6 +390,10 @@ _parse_block:
     j       .Lpb_ret
 
 .Lpb_has_vars:
+    /* Mark this block scope as having a runtime Env frame (bit 1 = 0x02) */
+    lhu     t5, CSCOPE_OFF_IS_FUN(t0)
+    ori     t5, t5, 2
+    sh      t5, CSCOPE_OFF_IS_FUN(t0)
     sb      t2, 1(t4)               /* patch slot count */
     mv      a0, s0
     li      a1, OP_POP_ENV
@@ -559,13 +563,14 @@ _parse_stmt:
 
 /* --- retstmt: 'ret' expr ';' --- */
 .Lpst_ret_stmt:
-    /* Check in_fun on cur_scope; record deferred ERR_CALL if not */
+    /* Check in_fun (bit 0) on cur_scope; record deferred ERR_CALL if not */
     lw      t0, COMP_OFF_CUR_SCOPE(s0)
     lw      t1, COMP_OFF_SCOPES(s0)
     li      t2, CSCOPE_SIZE
     mul     t2, t0, t2
     add     t1, t1, t2
     lhu     t2, CSCOPE_OFF_IS_FUN(t1)
+    andi    t2, t2, 1
     bnez    t2, .Lpst_ret_parse
     lw      t3, COMP_OFF_DEFERRED_ERR(s0)
     bnez    t3, .Lpst_ret_parse
@@ -611,13 +616,14 @@ _parse_stmt:
     bnez    a1, .Lpst_err_a1
     mv      s1, a0                  /* j_false */
 
-    /* Inherit cur_scope.is_fun into then/else blocks */
+    /* Inherit cur_scope.in_fun (bit 0 only; has_env set at block close) */
     lw      t0, COMP_OFF_CUR_SCOPE(s0)
     lw      t1, COMP_OFF_SCOPES(s0)
     li      t2, CSCOPE_SIZE
     mul     t2, t0, t2
     add     t1, t1, t2
     lhu     s2, CSCOPE_OFF_IS_FUN(t1)
+    andi    s2, s2, 1
 
     mv      a0, s0
     mv      a1, s2
@@ -689,6 +695,7 @@ _parse_stmt:
     mul     t2, t0, t2
     add     t1, t1, t2
     lhu     a1, CSCOPE_OFF_IS_FUN(t1)
+    andi    a1, a1, 1
     mv      a0, s0
     call    _parse_block
     bnez    a0, .Lpst_done
@@ -907,9 +914,9 @@ _parse_expr:
     bnez    a1, .Lpex_err_a1
     mv      s1, a0                  /* j_over */
 
-    /* Push function scope (is_fun = 1) */
+    /* Push function scope (in_fun = 1, has_env = 1 -> flags = 3) */
     mv      a0, s0
-    li      a1, 1
+    li      a1, 3
     call    _scope_push
     bnez    a1, .Lpex_err_a1
     mv      s2, a0                  /* fn scope_id */
@@ -1120,11 +1127,11 @@ comp_parse_module:
     li      a4, COMP_STR_DECODE_CAP
     call    itty_lex_init
 
-    /* Create module root scope (parent = COMP_NONE, is_fun = 0) */
+    /* Create module root scope (parent = COMP_NONE, in_fun = 0, has_env = 1 -> 2) */
     li      t0, COMP_NONE
     sw      t0, COMP_OFF_CUR_SCOPE(s0)
     mv      a0, s0
-    li      a1, 0
+    li      a1, 2
     call    _scope_push
     bnez    a1, .Lpm_err_a1
     mv      s2, a0                  /* root_scope_id */

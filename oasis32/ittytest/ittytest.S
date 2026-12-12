@@ -53,6 +53,7 @@ _run_all_tests:
     call    test_itty_gc_unit
     call    test_itty_lex_unit
     call    test_itty_compile_unit
+    call    test_itty_vm_unit
 
     lw      ra, 12(sp)
     addi    sp, sp, 16
