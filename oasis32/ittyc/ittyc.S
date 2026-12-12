@@ -1,27 +1,593 @@
 /*
  * ============================================================================
- * ittyc — Itty Compiler for Oasis32 DOS (Stand-in)
+ * ittyc — Standalone Itty Compiler for Oasis32 DOS
+ * ============================================================================
+ * Usage:
+ *   ittyc <src.ity> <out_exe>    Compile <src.ity> to DOS executable <out_exe>
+ *   ittyc <src.ity>              Compile <src.ity> to <src> (strips ".ity")
+ *
+ * Embeds `itty_vm_stub.oasis32-exe` via `.incbin`, compiles `<src.ity>` (and
+ * all reachable imports) into an `"ITBC"` bytecode blob, appends it to the
+ * runtime stub, stamps `payload_sz` and IEEE 802.3 `crc32` into the 32-byte
+ * `OAEX` header, and writes the standalone DOS executable to OasisFS.
  * ============================================================================
  */
 
 #include "dos_abi.h"
+#include "oafs.h"
+#include "path.h"
+#include "itty_comp.h"
 
+#define ITTYC_OUT_CAP           65536       /* 64 KB ITBC output buf */
+#define ITTYC_SCRATCH_CAP       262144      /* 256 KB compiler scratch */
+
+.section .bss.ittyc, "aw", @nobits
+.balign 16
+ittyc_disk:         .space  OAFS_DISK_SIZE
+ittyc_file:         .space  OAFS_FILE_SIZE
+ittyc_dir:          .space  OAFS_FILE_SIZE
+ittyc_cwd:          .space  PATH_BUF_SIZE
+ittyc_src_abs:      .space  PATH_BUF_SIZE
+ittyc_out_abs:      .space  PATH_BUF_SIZE
+ittyc_out_dir:      .space  PATH_BUF_SIZE
+ittyc_comp_buf:     .space  PATH_COMPONENT_BUF_SIZE
+ittyc_hdr_buf:      .space  DOS_EXE_HEADER_SIZE
+ittyc_dec_buf:      .space  16
+.balign 16
+ittyc_out_buf:      .space  ITTYC_OUT_CAP
+ittyc_scratch_buf:  .space  ITTYC_SCRATCH_CAP
+
+.section .rodata.ittyc_stub, "a", @progbits
+.balign 4
+_vm_stub_start:
+    .incbin "itty_vm_stub.oasis32-exe"
+_vm_stub_end:
+
+.section .rodata.ittyc_ops, "a", @progbits
+.balign 4
+_ittyc_host_ops:
+    .word   _ittyc_read_file
+    .word   0
+    .word   0
+    .word   0
+
+/* ----------------------------------------------------------------------------
+ * Entry Point: _start(a0 = argc, a1 = argv) -> a0 = exit_code
+ * ---------------------------------------------------------------------------- */
 .section .text.entry, "ax"
 .global _start
 .type   _start, @function
 _start:
-    addi    sp, sp, -16
-    sw      ra, 12(sp)
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
 
-    la      a0, str_msg
+    mv      s0, a0                  /* argc */
+    mv      s1, a1                  /* argv */
+
+    /* Zero .bss [__bss_start, __bss_end) */
+    la      t0, __bss_start
+    la      t1, __bss_end
+.Lcbss:
+    bgeu    t0, t1, .Lcbss_done
+    sw      zero, 0(t0)
+    addi    t0, t0, 4
+    j       .Lcbss
+.Lcbss_done:
+
+    /* Validate argc == 2 or argc == 3 */
+    li      t0, 2
+    blt     s0, t0, .Lc_usage
+    li      t0, 3
+    bgt     s0, t0, .Lc_usage
+
+    /* Fetch DOS CWD */
+    la      a0, ittyc_cwd
+    li      a1, PATH_BUF_SIZE
+    li      a7, DOS_GET_CWD
+    ecall
+    bltz    a0, .Lc_load_err
+
+    /* Resolve src path (argv[1]) */
+    la      a0, ittyc_cwd
+    lw      a1, 4(s1)
+    la      a2, ittyc_src_abs
+    li      a3, PATH_BUF_SIZE
+    call    path_resolve
+    bltz    a0, .Lc_load_err
+
+    /* Resolve or derive output path */
+    li      t0, 3
+    beq     s0, t0, .Lc_explicit_out
+
+    /* argc == 2: strip trailing ".ity" from ittyc_src_abs */
+    la      a0, ittyc_src_abs
+    call    str_len
+    li      t0, 5
+    bleu    a0, t0, .Lc_usage       /* need at least "/a.ity" */
+    la      t1, ittyc_src_abs
+    add     t2, t1, a0
+    addi    t2, t2, -4
+    la      a1, str_dot_ity
+    mv      a0, t2
+    call    str_eq
+    beqz    a0, .Lc_usage
+
+    la      t1, ittyc_src_abs
+    la      t3, ittyc_out_abs
+.Lc_strip_cpy:
+    bgeu    t1, t2, .Lc_strip_nul
+    lbu     t4, 0(t1)
+    sb      t4, 0(t3)
+    addi    t1, t1, 1
+    addi    t3, t3, 1
+    j       .Lc_strip_cpy
+.Lc_strip_nul:
+    sb      zero, 0(t3)
+    j       .Lc_open_disk
+
+.Lc_explicit_out:
+    la      a0, ittyc_cwd
+    lw      a1, 8(s1)
+    la      a2, ittyc_out_abs
+    li      a3, PATH_BUF_SIZE
+    call    path_resolve
+    bltz    a0, .Lc_load_err
+
+.Lc_open_disk:
+    la      a0, ittyc_disk
+    li      a1, DOS_USER_FS_SUPER_LBA
+    call    oafs_disk_open
+    bltz    a0, .Lc_load_err
+
+    /* Compile source graph -> ITBC blob in ittyc_out_buf */
+    la      a0, _ittyc_host_ops
+    la      a1, ittyc_disk
+    la      a2, ittyc_src_abs
+    la      a3, ittyc_out_buf
+    li      a4, ITTYC_OUT_CAP
+    la      a5, ittyc_scratch_buf
+    li      a6, ITTYC_SCRATCH_CAP
+    call    itty_compile
+    bnez    a1, .Lc_comp_err
+    mv      s2, a0                  /* s2 = itbc_size */
+
+    /* Build 32-byte OAEX header in ittyc_hdr_buf */
+    la      t0, _vm_stub_start
+    la      t1, ittyc_hdr_buf
+    li      t2, 0
+.Lc_hdr_cpy:
+    lw      t3, 0(t0)
+    sw      t3, 0(t1)
+    addi    t0, t0, 4
+    addi    t1, t1, 4
+    addi    t2, t2, 4
+    li      t4, DOS_EXE_HEADER_SIZE
+    bltu    t2, t4, .Lc_hdr_cpy
+
+    /* stub_payload_sz = (_vm_stub_end - _vm_stub_start) - 32 */
+    la      t0, _vm_stub_start
+    la      t1, _vm_stub_end
+    sub     s3, t1, t0
+    addi    s3, s3, -DOS_EXE_HEADER_SIZE    /* s3 = stub_payload_sz */
+
+    /* Compute chained IEEE 802.3 CRC-32 over stub_payload + itbc_blob */
+    li      a0, -1                          /* init crc = 0xFFFFFFFF */
+    la      a1, _vm_stub_start
+    addi    a1, a1, DOS_EXE_HEADER_SIZE
+    mv      a2, s3
+    call    _crc32_update
+
+    la      a1, ittyc_out_buf
+    mv      a2, s2
+    call    _crc32_update
+    xori    t4, a0, -1                      /* final crc32 */
+
+    /* Patch payload_sz and crc32 in ittyc_hdr_buf */
+    la      t0, ittyc_hdr_buf
+    add     t1, s3, s2                      /* new_payload_sz */
+    sw      t1, DOS_EXE_HEADER_OFF_PAYLOAD_SZ(t0)
+    sw      t4, DOS_EXE_HEADER_OFF_CRC32(t0)
+
+    /* Open/create output file on OasisFS & write header + stub + ITBC */
+    la      a0, ittyc_out_abs
+    call    _ittyc_open_output
+    bltz    a0, .Lc_write_err
+
+    la      a0, ittyc_file
+    la      a1, ittyc_hdr_buf
+    li      a2, DOS_EXE_HEADER_SIZE
+    call    oafs_file_write
+    bltz    a0, .Lc_write_err
+
+    la      a0, ittyc_file
+    la      a1, _vm_stub_start
+    addi    a1, a1, DOS_EXE_HEADER_SIZE
+    mv      a2, s3
+    call    oafs_file_write
+    bltz    a0, .Lc_write_err
+
+    la      a0, ittyc_file
+    la      a1, ittyc_out_buf
+    mv      a2, s2
+    call    oafs_file_write
+    bltz    a0, .Lc_write_err
+
+    /* Print success summary */
+    la      a0, str_ok_pfx
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    la      a0, ittyc_out_abs
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    la      a0, str_ok_mid
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    add     a0, s3, s2
+    addi    a0, a0, DOS_EXE_HEADER_SIZE
+    la      a1, ittyc_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, ittyc_dec_buf
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    la      a0, str_ok_end
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, 0
+    j       .Lc_ret
+
+.Lc_usage:
+    la      a0, str_usage
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, ITTY_ERR_LOAD
+    j       .Lc_ret
+
+.Lc_load_err:
+    la      a0, str_load_err
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, ITTY_ERR_LOAD
+    j       .Lc_ret
+
+.Lc_write_err:
+    la      a0, str_write_err
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, ITTY_ERR_LOAD
+    j       .Lc_ret
+
+.Lc_comp_err:
+    mv      s2, a1                  /* save error code 1..8 */
+    la      a0, str_err_pfx
     li      a7, DOS_CONSOLE_PUTS
     ecall
 
-    li      a0, 0
-    lw      ra, 12(sp)
-    addi    sp, sp, 16
+    /* Look up human-readable ERR_* name for code 1..8 */
+    li      t0, 1
+    blt     s2, t0, .Lc_err_num
+    li      t0, 8
+    bgt     s2, t0, .Lc_err_num
+    la      t1, _err_name_tbl
+    addi    t2, s2, -1
+    slli    t2, t2, 2
+    add     t1, t1, t2
+    lw      a0, 0(t1)
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    j       .Lc_err_loc_chk
+
+.Lc_err_num:
+    mv      a0, s2
+    la      a1, ittyc_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, ittyc_dec_buf
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+
+.Lc_err_loc_chk:
+    /* Print " at line:col" for ERR_LEX (2) or ERR_SYNTAX (3) */
+    li      t0, ITTY_ERR_LEX
+    beq     s2, t0, .Lc_err_lex_loc
+    li      t0, ITTY_ERR_SYNTAX
+    bne     s2, t0, .Lc_err_end
+    la      t1, ittyc_scratch_buf
+    lw      s3, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(t1)
+    lw      s0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_COL)(t1)
+    j       .Lc_err_print_loc
+.Lc_err_lex_loc:
+    la      t1, ittyc_scratch_buf
+    lw      s3, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_LINE)(t1)
+    lw      s0, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_COL)(t1)
+.Lc_err_print_loc:
+    la      a0, str_at_loc
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    mv      a0, s3
+    la      a1, ittyc_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, ittyc_dec_buf
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    la      a0, str_colon
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    mv      a0, s0
+    la      a1, ittyc_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, ittyc_dec_buf
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+
+.Lc_err_end:
+    la      a0, str_nl
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    mv      a0, s2
+
+.Lc_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
     ret
 .size _start, . - _start
 
-.section .rodata
-str_msg:    .asciz "Coming soon...\n"
+
+/* ----------------------------------------------------------------------------
+ * _crc32_update(a0 = crc, a1 = data_ptr, a2 = len) -> a0 = updated crc
+ * ---------------------------------------------------------------------------- */
+.section .text._crc32_update, "ax", @progbits
+.type   _crc32_update, @function
+_crc32_update:
+    li      t0, 0xEDB88320
+    add     t1, a1, a2
+.Lcrc_byte:
+    bgeu    a1, t1, .Lcrc_done
+    lbu     t2, 0(a1)
+    xor     a0, a0, t2
+    li      t3, 8
+.Lcrc_bit:
+    andi    t4, a0, 1
+    srli    a0, a0, 1
+    beqz    t4, .Lcrc_next_bit
+    xor     a0, a0, t0
+.Lcrc_next_bit:
+    addi    t3, t3, -1
+    bnez    t3, .Lcrc_bit
+    addi    a1, a1, 1
+    j       .Lcrc_byte
+.Lcrc_done:
+    ret
+.size _crc32_update, . - _crc32_update
+
+
+/* ----------------------------------------------------------------------------
+ * _ittyc_read_file(a0 = oafs_disk, a1 = abs_path, a2 = dst_buf, a3 = max_bytes)
+ *   -> a0 = bytes_read (>= 0), -1 (ERR_LOAD), or -2 (ERR_RESOURCE)
+ * ---------------------------------------------------------------------------- */
+.section .text._ittyc_read_file, "ax", @progbits
+.type   _ittyc_read_file, @function
+_ittyc_read_file:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* disk */
+    mv      s1, a1                  /* path cursor */
+    mv      s2, a2                  /* dst_buf */
+    mv      s3, a3                  /* max_bytes */
+
+    la      a1, ittyc_dir
+    call    oafs_file_open_root
+    bltz    a0, .Lirf_err
+
+.Lirf_walk:
+    beqz    s1, .Lirf_read
+    mv      a0, s1
+    la      a1, ittyc_comp_buf
+    li      a2, PATH_COMPONENT_BUF_SIZE
+    call    path_next_component
+    bltz    a0, .Lirf_err
+    beqz    a1, .Lirf_read
+    mv      s1, a0
+
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, ittyc_comp_buf
+    call    oafs_dir_open
+    bltz    a0, .Lirf_err
+
+    la      t0, ittyc_file
+    la      t1, ittyc_dir
+    lw      t2,  0(t0); sw t2,  0(t1)
+    lw      t2,  4(t0); sw t2,  4(t1)
+    lw      t2,  8(t0); sw t2,  8(t1)
+    lw      t2, 12(t0); sw t2, 12(t1)
+    j       .Lirf_walk
+
+.Lirf_read:
+    la      a0, ittyc_dir
+    call    oafs_file_stat
+    bltz    a0, .Lirf_err
+    bgtu    a1, s3, .Lirf_big
+    mv      a2, a1
+    la      a0, ittyc_dir
+    mv      a1, s2
+    call    oafs_file_read
+    bltz    a0, .Lirf_err
+    j       .Lirf_ret
+
+.Lirf_big:
+    li      a0, -2
+    j       .Lirf_ret
+.Lirf_err:
+    li      a0, -1
+.Lirf_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _ittyc_read_file, . - _ittyc_read_file
+
+
+/* ----------------------------------------------------------------------------
+ * _ittyc_open_output(a0 = out_abs_path) -> a0 = 0 on ok, < 0 on error
+ *   Opens parent directory, then opens+truncates existing file or creates new
+ *   file in `ittyc_file`.
+ * ---------------------------------------------------------------------------- */
+.section .text._ittyc_open_output, "ax", @progbits
+.type   _ittyc_open_output, @function
+_ittyc_open_output:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+
+    /* Split out_abs_path into parent dir (ittyc_out_dir) and basename (s1) */
+    mv      t0, a0
+    mv      t1, a0                  /* last_slash */
+    li      t2, PATH_SEP
+.Loo_scan:
+    lbu     t3, 0(t0)
+    beqz    t3, .Loo_split
+    bne     t3, t2, .Loo_snext
+    mv      t1, t0
+.Loo_snext:
+    addi    t0, t0, 1
+    j       .Loo_scan
+
+.Loo_split:
+    addi    s1, t1, 1               /* basename */
+    lbu     t3, 0(s1)
+    beqz    t3, .Loo_err            /* cannot overwrite "/" */
+
+    la      t4, ittyc_out_dir
+    bne     t1, a0, .Loo_dcpy
+    sb      t2, 0(t4)
+    sb      zero, 1(t4)
+    j       .Loo_walk_init
+.Loo_dcpy:
+    bgeu    a0, t1, .Loo_dnul
+    lbu     t3, 0(a0)
+    sb      t3, 0(t4)
+    addi    a0, a0, 1
+    addi    t4, t4, 1
+    j       .Loo_dcpy
+.Loo_dnul:
+    sb      zero, 0(t4)
+
+.Loo_walk_init:
+    la      a0, ittyc_disk
+    la      a1, ittyc_dir
+    call    oafs_file_open_root
+    bltz    a0, .Loo_err
+
+    la      s0, ittyc_out_dir
+.Loo_walk:
+    beqz    s0, .Loo_open_file
+    mv      a0, s0
+    la      a1, ittyc_comp_buf
+    li      a2, PATH_COMPONENT_BUF_SIZE
+    call    path_next_component
+    bltz    a0, .Loo_err
+    beqz    a1, .Loo_open_file
+    mv      s0, a0
+
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, ittyc_comp_buf
+    call    oafs_dir_open
+    bltz    a0, .Loo_err
+    andi    t0, a1, OAFS_FLAG_DIR
+    beqz    t0, .Loo_err
+
+    la      t0, ittyc_file
+    la      t1, ittyc_dir
+    lw      t2,  0(t0); sw t2,  0(t1)
+    lw      t2,  4(t0); sw t2,  4(t1)
+    lw      t2,  8(t0); sw t2,  8(t1)
+    lw      t2, 12(t0); sw t2, 12(t1)
+    j       .Loo_walk
+
+.Loo_open_file:
+    /* Try opening existing file first */
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    mv      a2, s1
+    call    oafs_dir_open
+    bltz    a0, .Loo_create
+
+    /* Exists: ensure not a directory, then truncate to 0 */
+    andi    t0, a1, OAFS_FLAG_DIR
+    bnez    t0, .Loo_err
+    la      a0, ittyc_file
+    call    oafs_file_truncate
+    j       .Loo_ret
+
+.Loo_create:
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Loo_err
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    mv      a2, s1
+    li      a3, 0                   /* regular file */
+    li      a4, OAFS_TYPE_BIN
+    call    oafs_dir_create
+    j       .Loo_ret
+
+.Loo_err:
+    li      a0, -1
+.Loo_ret:
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _ittyc_open_output, . - _ittyc_open_output
+
+.section .rodata.ittyc_str, "a", @progbits
+str_dot_ity:    .asciz ".ity"
+str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
+str_load_err:   .asciz "ERROR: cannot open source file or disk\n"
+str_write_err:  .asciz "ERROR: cannot write output executable\n"
+str_err_pfx:    .asciz "ERROR: "
+str_at_loc:     .asciz " at "
+str_colon:      .asciz ":"
+str_nl:         .asciz "\n"
+str_err_load:   .asciz "ERR_LOAD"
+str_err_lex:    .asciz "ERR_LEX"
+str_err_syn:    .asciz "ERR_SYNTAX"
+str_err_name:   .asciz "ERR_NAME"
+str_err_type:   .asciz "ERR_TYPE"
+str_err_call:   .asciz "ERR_CALL"
+str_err_dom:    .asciz "ERR_DOMAIN"
+str_err_res:    .asciz "ERR_RESOURCE"
+.balign 4
+_err_name_tbl:
+    .word str_err_load
+    .word str_err_lex
+    .word str_err_syn
+    .word str_err_name
+    .word str_err_type
+    .word str_err_call
+    .word str_err_dom
+    .word str_err_res
+str_ok_pfx:     .asciz "Compiled "
+str_ok_mid:     .asciz " ("
+str_ok_end:     .asciz " bytes)\n"

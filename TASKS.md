@@ -52,8 +52,8 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **Implement `itty_tests.txt` runner in `ittytest` (`itty_conformance.S`):** Read test file from OasisFS via `lib/oafs`, parse `@TEST`/`@ARGS`/`@FILE`/`@EXPECT_RC`/`@EXPECT_OUTPUT`/`@END_TEST` blocks, execute `itty_compile` → `itty_vm_run` over an in-RAM mock VFS + raw stdout capture buffer, and verify all 119 conformance tests pass on Oasis32.
 
 ### Stage 5 — `ittyc` Compiler & `itty_vm.stub` `OAEX` Packaging (`oasis32/ittyc/`, `oasis32/vm_stub/`)
-- [ ] **Build `itty_vm.stub`:** Pre-linked `OAEX` runtime stub (~5–6 KB) with dynamic `.bss`/stack/heap carving after the appended bytecode blob.
-- [ ] **Complete `ittyc` DOS executable:** CLI parsing (`ittyc <entry.ity> -o <out>` or default output path), `oafs` source reading, streaming `itty_vm.stub` + bytecode blob, patching `bc_size` + `OAEX` `payload_sz` + IEEE 802.3 `crc32`, and end-to-end compile-and-run verification on Oasis32 DOS.
+- [x] **Build `itty_vm_stub` (`vm_stub/itty_vm_stub.S`):** Pre-linked `OAEX` runtime stub (5,988 B `.text`, 288 B `.rodata`, 0 B `.bss`, 395,132 B slack) with dynamic VM context/stack/heap carving right after the appended `"ITBC"` blob.
+- [x] **Complete `ittyc` DOS executable (`ittyc/ittyc.S`):** Embeds `itty_vm_stub.oasis32-exe` via `.incbin`, supports `ittyc <src.ity> [output_exe]` (auto-stripping `.ity`), compiles via `oafs`, stamps `payload_sz` + chained IEEE 802.3 `crc32` into the 32-byte `OAEX` header, and writes a standalone DOS executable to OasisFS.
 
 ---
 

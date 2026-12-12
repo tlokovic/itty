@@ -48,8 +48,25 @@ target_compile_options(itty_core PRIVATE
     -g
 )
 
+# Pre-linked OAEX runtime stub embedded into `ittyc` via .incbin
+oasis32_add_dos_executable(itty_vm_stub
+    vm_stub/itty_vm_stub.S
+)
+target_link_libraries(itty_vm_stub-oasis32-exe PRIVATE
+    itty_core
+)
+
+# Standalone DOS compiler executable (`ittyc.oasis32-exe`)
+set_source_files_properties(ittyc/ittyc.S PROPERTIES
+    COMPILE_OPTIONS "-Wa,-I${CMAKE_CURRENT_BINARY_DIR}"
+)
 oasis32_add_dos_executable(ittyc
     ittyc/ittyc.S
+)
+add_dependencies(ittyc-oasis32-exe itty_vm_stub-oasis32-exe)
+target_link_libraries(ittyc-oasis32-exe PRIVATE
+    itty_core
+    oasis32_oafs
 )
 
 oasis32_add_dos_executable(ittytest
