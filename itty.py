@@ -8,8 +8,10 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
-INT32_MIN = -(1 << 31)
-INT32_MAX = (1 << 31) - 1
+INT31_MIN = -(1 << 30)
+INT31_MAX = (1 << 30) - 1
+INT31_MASK = (1 << 31) - 1
+INT31_SIGN = 1 << 30
 
 KEYWORDS = frozenset({"imp", "fun", "var", "ret", "if", "else", "while"})
 
@@ -223,9 +225,9 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                 i += 1
                 col += 1
             num = int(src[start_i:i].decode("ascii"), 10)
-            if num < INT32_MIN or num > INT32_MAX:
+            if num < INT31_MIN or num > INT31_MAX:
                 raise IttyError(
-                    f"{filename}:{line}:{start_col}: integer literal out of 32-bit signed range",
+                    f"{filename}:{line}:{start_col}: integer literal out of 31-bit signed range",
                     ERR_LEX,
                 )
             tokens.append(Token("int", num, line, start_col))
@@ -659,15 +661,15 @@ def _expect_vec(name: str, val: Any) -> list[Any]:
     return val
 
 
-def _check_i32(val: int, op: str) -> int:
-    if val < INT32_MIN or val > INT32_MAX:
-        raise IttyError(f"32-bit signed integer overflow in {op}()", ERR_DOMAIN)
+def _check_i31(val: int, op: str) -> int:
+    if val < INT31_MIN or val > INT31_MAX:
+        raise IttyError(f"31-bit signed integer overflow in {op}()", ERR_DOMAIN)
     return val
 
 
-def _to_i32(val: int) -> int:
-    val &= 0xFFFFFFFF
-    return val - 0x100000000 if (val & 0x80000000) else val
+def _to_i31(val: int) -> int:
+    val &= INT31_MASK
+    return val - (1 << 31) if (val & INT31_SIGN) else val
 
 
 def _trunc_div(a: int, b: int) -> int:
@@ -782,21 +784,21 @@ def build_val_module() -> Env:
         _check_min_arity("add", args, 2)
         acc = _expect_int("add", args[0])
         for a in args[1:]:
-            acc = _check_i32(acc + _expect_int("add", a), "add")
+            acc = _check_i31(acc + _expect_int("add", a), "add")
         return acc
 
     def fn_sub(args: list[Any]) -> Any:
         _check_min_arity("sub", args, 2)
         acc = _expect_int("sub", args[0])
         for a in args[1:]:
-            acc = _check_i32(acc - _expect_int("sub", a), "sub")
+            acc = _check_i31(acc - _expect_int("sub", a), "sub")
         return acc
 
     def fn_mul(args: list[Any]) -> Any:
         _check_min_arity("mul", args, 2)
         acc = _expect_int("mul", args[0])
         for a in args[1:]:
-            acc = _check_i32(acc * _expect_int("mul", a), "mul")
+            acc = _check_i31(acc * _expect_int("mul", a), "mul")
         return acc
 
     def fn_div(args: list[Any]) -> Any:
@@ -805,8 +807,8 @@ def build_val_module() -> Env:
         b = _expect_int("div", args[1])
         if b == 0:
             raise IttyError("division by zero in div()", ERR_DOMAIN)
-        if a == INT32_MIN and b == -1:
-            raise IttyError("32-bit signed integer overflow in div()", ERR_DOMAIN)
+        if a == INT31_MIN and b == -1:
+            raise IttyError("31-bit signed integer overflow in div()", ERR_DOMAIN)
         return _trunc_div(a, b)
 
     def fn_mod(args: list[Any]) -> Any:
@@ -815,7 +817,7 @@ def build_val_module() -> Env:
         b = _expect_int("mod", args[1])
         if b == 0:
             raise IttyError("modulo by zero in mod()", ERR_DOMAIN)
-        if a == INT32_MIN and b == -1:
+        if a == INT31_MIN and b == -1:
             return 0
         q = _trunc_div(a, b)
         return a - q * b
@@ -823,7 +825,7 @@ def build_val_module() -> Env:
     def fn_neg(args: list[Any]) -> Any:
         _check_arity("neg", args, 1)
         a = _expect_int("neg", args[0])
-        return _check_i32(-a, "neg")
+        return _check_i31(-a, "neg")
 
     def fn_muldiv(args: list[Any]) -> Any:
         _check_arity("muldiv", args, 3)
@@ -833,7 +835,7 @@ def build_val_module() -> Env:
         if c == 0:
             raise IttyError("division by zero in muldiv()", ERR_DOMAIN)
         q = _trunc_div(a * b, c)
-        return _check_i32(q, "muldiv")
+        return _check_i31(q, "muldiv")
 
     # Integer comparisons
     def fn_lt(args: list[Any]) -> Any:
@@ -855,46 +857,46 @@ def build_val_module() -> Env:
     # Bitwise operations
     def fn_band(args: list[Any]) -> Any:
         _check_min_arity("band", args, 2)
-        acc = _expect_int("band", args[0]) & 0xFFFFFFFF
+        acc = _expect_int("band", args[0]) & INT31_MASK
         for a in args[1:]:
-            acc &= _expect_int("band", a) & 0xFFFFFFFF
-        return _to_i32(acc)
+            acc &= _expect_int("band", a) & INT31_MASK
+        return _to_i31(acc)
 
     def fn_bor(args: list[Any]) -> Any:
         _check_min_arity("bor", args, 2)
-        acc = _expect_int("bor", args[0]) & 0xFFFFFFFF
+        acc = _expect_int("bor", args[0]) & INT31_MASK
         for a in args[1:]:
-            acc |= _expect_int("bor", a) & 0xFFFFFFFF
-        return _to_i32(acc)
+            acc |= _expect_int("bor", a) & INT31_MASK
+        return _to_i31(acc)
 
     def fn_bxor(args: list[Any]) -> Any:
         _check_min_arity("bxor", args, 2)
-        acc = _expect_int("bxor", args[0]) & 0xFFFFFFFF
+        acc = _expect_int("bxor", args[0]) & INT31_MASK
         for a in args[1:]:
-            acc ^= _expect_int("bxor", a) & 0xFFFFFFFF
-        return _to_i32(acc)
+            acc ^= _expect_int("bxor", a) & INT31_MASK
+        return _to_i31(acc)
 
     def fn_bnot(args: list[Any]) -> Any:
         _check_arity("bnot", args, 1)
-        return _to_i32(~_expect_int("bnot", args[0]))
+        return _to_i31(~_expect_int("bnot", args[0]))
 
     def fn_shl(args: list[Any]) -> Any:
         _check_arity("shl", args, 2)
         a = _expect_int("shl", args[0])
         n = _expect_int("shl", args[1])
-        if n < 0 or n > 31:
+        if n < 0 or n > 30:
             raise IttyError(
-                f"shift count {n} out of range 0..31 in shl()", ERR_DOMAIN
+                f"shift count {n} out of range 0..30 in shl()", ERR_DOMAIN
             )
-        return _to_i32((a & 0xFFFFFFFF) << n)
+        return _to_i31((a & INT31_MASK) << n)
 
     def fn_shr_s(args: list[Any]) -> Any:
         _check_arity("shr_s", args, 2)
         a = _expect_int("shr_s", args[0])
         n = _expect_int("shr_s", args[1])
-        if n < 0 or n > 31:
+        if n < 0 or n > 30:
             raise IttyError(
-                f"shift count {n} out of range 0..31 in shr_s()", ERR_DOMAIN
+                f"shift count {n} out of range 0..30 in shr_s()", ERR_DOMAIN
             )
         return a >> n
 
@@ -902,11 +904,11 @@ def build_val_module() -> Env:
         _check_arity("shr_u", args, 2)
         a = _expect_int("shr_u", args[0])
         n = _expect_int("shr_u", args[1])
-        if n < 0 or n > 31:
+        if n < 0 or n > 30:
             raise IttyError(
-                f"shift count {n} out of range 0..31 in shr_u()", ERR_DOMAIN
+                f"shift count {n} out of range 0..30 in shr_u()", ERR_DOMAIN
             )
-        return _to_i32((a & 0xFFFFFFFF) >> n)
+        return _to_i31((a & INT31_MASK) >> n)
 
     # Strings
     def fn_str(args: list[Any]) -> Any:
@@ -920,8 +922,8 @@ def build_val_module() -> Env:
     def fn_slen(args: list[Any]) -> Any:
         _check_arity("slen", args, 1)
         s = _expect_str("slen", args[0])
-        if len(s) > INT32_MAX:
-            raise IttyError("string length exceeds 32-bit signed integer limit", ERR_RESOURCE)
+        if len(s) > INT31_MAX:
+            raise IttyError("string length exceeds 31-bit signed integer limit", ERR_RESOURCE)
         return len(s)
 
     def fn_sget(args: list[Any]) -> Any:
@@ -981,8 +983,8 @@ def build_val_module() -> Env:
     def fn_vlen(args: list[Any]) -> Any:
         _check_arity("vlen", args, 1)
         v = _expect_vec("vlen", args[0])
-        if len(v) > INT32_MAX:
-            raise IttyError("vector length exceeds 32-bit signed integer limit", ERR_RESOURCE)
+        if len(v) > INT31_MAX:
+            raise IttyError("vector length exceeds 31-bit signed integer limit", ERR_RESOURCE)
         return len(v)
 
     def fn_vget(args: list[Any]) -> Any:

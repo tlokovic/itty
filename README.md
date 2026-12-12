@@ -45,7 +45,7 @@ print(scat(label, fmt(res), "\n")); // Prints "Result: 50"
 
 Itty has four value types, all of which reside on the garbage-collected heap:
 
-* **32-bit signed integers**, represented in two's complement (range `-2,147,483,648` to `2,147,483,647`). Signed arithmetic overflow and division or modulo by zero produce `ERR_DOMAIN`. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 32-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..31` (any value outside `0..31` produces `ERR_DOMAIN`).
+* **31-bit signed integers**, represented in two's complement (range `-1,073,741,824` to `1,073,741,823`). Signed arithmetic overflow and division or modulo by zero produce `ERR_DOMAIN`. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 31-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..30` (any value outside `0..30` produces `ERR_DOMAIN`).
 * **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces `ERR_DOMAIN`.
 * **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces `ERR_DOMAIN`. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
 * **Function objects**, including user-defined closures and standard library functions.
@@ -68,7 +68,7 @@ All language-level errors—as well as runtime resource exhaustion such as out-o
 | `4` | `ERR_NAME` | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
 | `5` | `ERR_TYPE` | Wrong argument type, non-integer condition in `if`/`while`, calling a non-function. |
 | `6` | `ERR_CALL` | Wrong argument count, `ret` outside a function, falling off the end of a function without `ret`. |
-| `7` | `ERR_DOMAIN` | 32-bit signed integer overflow, division or modulo by zero, shift count outside `0..31`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
+| `7` | `ERR_DOMAIN` | 31-bit signed integer overflow, division or modulo by zero, shift count outside `0..30`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
 | `8` | `ERR_RESOURCE` | Out of memory, call-stack overflow, or exceeding implementation limits. |
 
 Lexical and syntax errors (`ERR_LEX` and `ERR_SYNTAX`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
@@ -143,7 +143,7 @@ A file may import the same module more than once (for example, once with a prefi
 (* Notes:  * Whitespace (0x09, 0x0A, 0x0D, 0x20) and line comments            *)
 (*           (from "//" to 0x0A or EOF) are ignored between tokens.           *)
 (*         * Keywords take precedence over `id`.                              *)
-(*         * Int literals outside [-2,147,483,648 to 2,147,483,647]           *)
+(*         * Int literals outside [-1,073,741,824 to 1,073,741,823]           *)
 (*           are rejected.                                                    *)
 (*         * String literals evaluate to CP437 byte arrays. Hex escapes       *)
 (*           insert the raw byte value.                                       *)
@@ -235,17 +235,17 @@ The `val` module provides the core primitive operations for all four value types
   * `and(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if all arguments are non-zero, and `0` otherwise.
   * `or(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if any argument is non-zero, and `0` otherwise.
   * `not(a)`: returns `1` if `a` is `0`, and `0` otherwise.
-* **Integer arithmetic** (all arguments must be integers; variadic operations fold strictly left-to-right in 32-bit signed arithmetic with overflow checked at each step):
+* **Integer arithmetic** (all arguments must be integers; variadic operations fold strictly left-to-right in 31-bit signed arithmetic with overflow checked at each step):
   * `add(a, b, ...)`: variadic (minimum 2 arguments); returns the sum of all arguments.
   * `sub(a, b, ...)`: variadic (minimum 2 arguments); left-associative subtraction (for example, `sub(a, b, c)` computes `(a - b) - c`).
   * `mul(a, b, ...)`: variadic (minimum 2 arguments); returns the product of all arguments.
-  * `div(a, b)`: returns `a / b`, truncating toward zero. Division by zero or `div(-2147483648, -1)` produces `ERR_DOMAIN`.
-  * `mod(a, b)`: returns the signed remainder matching `div` (same sign as `a`). Modulo by zero produces `ERR_DOMAIN`; `mod(-2147483648, -1)` returns `0`.
-  * `neg(a)`: returns `-a`; `neg(-2147483648)` produces `ERR_DOMAIN`.
-  * `muldiv(a, b, c)`: computes `(a * b) / c` using a 64-bit signed intermediate with truncation toward zero, producing `ERR_DOMAIN` if `c` is zero or if the final result overflows 32-bit signed range. This supports fixed-point multiplication and division as well as general rational scaling without spurious intermediate overflow.
+  * `div(a, b)`: returns `a / b`, truncating toward zero. Division by zero or `div(-1073741824, -1)` produces `ERR_DOMAIN`.
+  * `mod(a, b)`: returns the signed remainder matching `div` (same sign as `a`). Modulo by zero produces `ERR_DOMAIN`; `mod(-1073741824, -1)` returns `0`.
+  * `neg(a)`: returns `-a`; `neg(-1073741824)` produces `ERR_DOMAIN`.
+  * `muldiv(a, b, c)`: computes `(a * b) / c` using a 64-bit signed intermediate with truncation toward zero, producing `ERR_DOMAIN` if `c` is zero or if the final result overflows 31-bit signed range. This supports fixed-point multiplication and division as well as general rational scaling without spurious intermediate overflow.
 * **Integer comparisons** (all arguments must be integers; return `1` or `0`):
   * `lt(a, b)`, `le(a, b)`, `gt(a, b)`, `ge(a, b)`: signed integer less-than, less-than-or-equal, greater-than, and greater-than-or-equal.
-* **Bitwise operations** (all arguments must be integers; operate on the 32-bit two's-complement bit pattern without overflow; shift counts `n` outside `0..31` produce `ERR_DOMAIN`):
+* **Bitwise operations** (all arguments must be integers; operate on the 31-bit two's-complement bit pattern without overflow; shift counts `n` outside `0..30` produce `ERR_DOMAIN`):
   * `band(a, b, ...)`, `bor(a, b, ...)`, `bxor(a, b, ...)`: variadic (minimum 2 arguments); bitwise AND, OR, and XOR.
   * `bnot(a)`: bitwise NOT.
   * `shl(a, n)`: left shift by `n` bits (zero-filling low bits).

@@ -130,16 +130,16 @@ print("\n");
 
 @TEST integer_literals_edge_values
 imp "sys";
-print(0, ",", -0, ",", 007, ",", -007, ",", 2147483647, ",", -2147483648, "\n");
+print(0, ",", -0, ",", 007, ",", -007, ",", 1073741823, ",", -1073741824, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-0,0,7,-7,2147483647,-2147483648
+0,0,7,-7,1073741823,-1073741824
 @END_TEST
 
 @TEST lex_err_int_overflow_pos
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = 2147483648;
+var x = 1073741824;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
@@ -147,7 +147,7 @@ var x = 2147483648;
 @TEST lex_err_int_overflow_neg
 imp "sys";
 print("SHOULD_NOT_PRINT\n");
-var x = -2147483649;
+var x = -1073741825;
 @EXPECT_RC ERR_LEX
 @EXPECT_OUTPUT
 @END_TEST
@@ -349,10 +349,10 @@ imp "val";
 print(add(1, 2), ",", add(1, 2, 3, -10), ";");
 print(sub(10, 3), ",", sub(10, 3, 2, 1), ";");
 print(mul(2, 3), ",", mul(2, -3, 4), ";");
-print(neg(0), ",", neg(42), ",", neg(-42), ",", neg(2147483647), "\n");
+print(neg(0), ",", neg(42), ",", neg(-42), ",", neg(1073741823), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-3,-4;7,4;6,-24;0,-42,42,-2147483647
+3,-4;7,4;6,-24;0,-42,42,-1073741823
 @END_TEST
 
 @TEST arith_div_mod_truncation
@@ -362,33 +362,33 @@ print(div(7, 2), ",", mod(7, 2), ";");
 print(div(-7, 2), ",", mod(-7, 2), ";");
 print(div(7, -2), ",", mod(7, -2), ";");
 print(div(-7, -2), ",", mod(-7, -2), ";");
-print(mod(-2147483648, -1), ";");
-print(div(-2147483648, 2), ",", mod(-2147483648, 2), "\n");
+print(mod(-1073741824, -1), ";");
+print(div(-1073741824, 2), ",", mod(-1073741824, 2), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-3,1;-3,-1;-3,1;3,-1;0;-1073741824,0
+3,1;-3,-1;-3,1;3,-1;0;-536870912,0
 @END_TEST
 
 @TEST arith_muldiv_64bit
 imp "sys";
 imp "val";
-print(muldiv(2147483647, 2, 2), ",");
-print(muldiv(-2147483648, -2147483648, -2147483648), ",");
+print(muldiv(1073741823, 2, 2), ",");
+print(muldiv(-1073741824, -1073741824, -1073741824), ",");
 print(muldiv(-7, 3, 2), ",");
 print(muldiv(7, -3, 2), ",");
 print(muldiv(-7, -3, 2), ",");
 print(muldiv(7, 3, -2), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-2147483647,-2147483648,-10,-10,10,-10
+1073741823,-1073741824,-10,-10,10,-10
 @END_TEST
 
 @TEST arith_comparisons
 imp "sys";
 imp "val";
-print(lt(-2147483648, 2147483647), lt(2, 2), lt(3, 2), ",");
+print(lt(-1073741824, 1073741823), lt(2, 2), lt(3, 2), ",");
 print(le(2, 2), le(1, 2), le(3, 2), ",");
-print(gt(2147483647, -2147483648), gt(2, 2), gt(1, 2), ",");
+print(gt(1073741823, -1073741824), gt(2, 2), gt(1, 2), ",");
 print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
@@ -397,49 +397,49 @@ print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 
 @TEST arith_err_add_overflow
 imp "val";
-add(2147483647, 1);
+add(1073741823, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_add_intermediate_overflow
 imp "val";
-add(2147483647, 1, -1);
+add(1073741823, 1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_overflow
 imp "val";
-sub(-2147483648, 1);
+sub(-1073741824, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_intermediate_overflow
 imp "val";
-sub(-2147483648, 1, -1);
+sub(-1073741824, 1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mul_intermediate_overflow
 imp "val";
-mul(2147483647, 2, 0);
+mul(1073741823, 2, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_neg_min
 imp "val";
-neg(-2147483648);
+neg(-1073741824);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_min_neg1
 imp "val";
-div(-2147483648, -1);
+div(-1073741824, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
@@ -467,7 +467,7 @@ muldiv(1, 1, 0);
 
 @TEST arith_err_muldiv_overflow
 imp "val";
-muldiv(-2147483648, -1, 1);
+muldiv(-1073741824, -1, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
@@ -482,13 +482,13 @@ imp "val";
 print(band(15, 7, 3), ",");
 print(bor(1, 2, 4), ",");
 print(bxor(15, 3, 5), ",");
-print(bnot(0), ",", bnot(-1), ",", bnot(2147483647), ",", bnot(-2147483648), ";");
-print(shl(1, 0), ",", shl(1, 31), ",", shl(-1, 31), ";");
-print(shr_s(-2147483648, 31), ",", shr_s(-2147483648, 1), ",", shr_s(-1, 5), ",", shr_s(7, 0), ";");
-print(shr_u(-2147483648, 31), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-1, 31), "\n");
+print(bnot(0), ",", bnot(-1), ",", bnot(1073741823), ",", bnot(-1073741824), ";");
+print(shl(1, 0), ",", shl(1, 30), ",", shl(-1, 30), ";");
+print(shr_s(-1073741824, 30), ",", shr_s(-1073741824, 1), ",", shr_s(-1, 5), ",", shr_s(7, 0), ";");
+print(shr_u(-1073741824, 30), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-1, 30), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-3,7,9,-1,0,-2147483648,2147483647;1,-2147483648,-2147483648;-1,-1073741824,-1,7;1,2147483647,-1,1
+3,7,9,-1,0,-1073741824,1073741823;1,-1073741824,-1073741824;-1,-536870912,-1,7;1,1073741823,-1,1
 @END_TEST
 
 @TEST bitwise_err_shl_neg
@@ -498,16 +498,16 @@ shl(1, -1);
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST bitwise_err_shl_32
+@TEST bitwise_err_shl_31
 imp "val";
-shl(1, 32);
+shl(1, 31);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST bitwise_err_shr_s_32
+@TEST bitwise_err_shr_s_31
 imp "val";
-shr_s(1, 32);
+shr_s(1, 31);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
