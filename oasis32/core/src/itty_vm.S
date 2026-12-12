@@ -690,6 +690,51 @@ itty_vm_run:
     sw      a0, -4(s2)
     j       .Lvm_next
 
+.Lop_index_get:
+    lw      t0, -8(s2)              /* container */
+    andi    t1, t0, ITTY_TAG_MASK
+    li      t2, ITTY_TAG_OBJ
+    bne     t1, t2, .Lvm_err_type
+    lw      t0, ITTY_OBJ_OFF_HDR(t0)
+    andi    t0, t0, ITTY_HDR_TYPE_MASK
+    li      t1, ITTY_HDR_VEC; li a1, ITTY_BI_VGET; beq t0, t1, .Lig_call
+    li      t1, ITTY_HDR_STR; li a1, ITTY_BI_SGET; beq t0, t1, .Lig_call
+    li      t1, ITTY_HDR_MAP; li a1, ITTY_BI_MGET; beq t0, t1, .Lig_call
+    j       .Lvm_err_type
+.Lig_call:
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    addi    a2, s2, -8              /* args_ptr = &container */
+    li      a3, 2                   /* argc = 2 */
+    call    itty_call_builtin
+    bnez    a1, .Lvm_fatal_a1
+    addi    s2, s2, -4
+    sw      a0, -4(s2)
+    j       .Lvm_next
+
+.Lop_index_set:
+    lw      t0, -12(s2)             /* container */
+    andi    t1, t0, ITTY_TAG_MASK
+    li      t2, ITTY_TAG_OBJ
+    bne     t1, t2, .Lvm_err_type
+    lw      t0, ITTY_OBJ_OFF_HDR(t0)
+    andi    t0, t0, ITTY_HDR_TYPE_MASK
+    li      t1, ITTY_HDR_VEC; li a1, ITTY_BI_VSET; beq t0, t1, .Lis_call
+    li      t1, ITTY_HDR_STR; li a1, ITTY_BI_SSET; beq t0, t1, .Lis_call
+    li      t1, ITTY_HDR_MAP; li a1, ITTY_BI_MSET; beq t0, t1, .Lis_call
+    j       .Lvm_err_type
+.Lis_call:
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    addi    a2, s2, -12             /* args_ptr = &container */
+    li      a3, 3                   /* argc = 3 */
+    call    itty_call_builtin
+    bnez    a1, .Lvm_fatal_a1
+    addi    s2, s2, -12             /* pop container, key, val */
+    j       .Lvm_next
+
 /* --- Normal & Error Exits --- */
 .Lvm_done_ok:
     mv      a0, s0
@@ -766,3 +811,5 @@ _vm_op_jtab:
     .word .Lop_call                 /* 0x14 OP_CALL */
     .word .Lop_unop                 /* 0x15 OP_UNOP */
     .word .Lop_binop                /* 0x16 OP_BINOP */
+    .word .Lop_index_get            /* 0x17 OP_INDEX_GET */
+    .word .Lop_index_set            /* 0x18 OP_INDEX_SET */

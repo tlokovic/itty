@@ -100,6 +100,7 @@ _emit_u8:
     sb      a1, 0(t2)
     addi    t0, t0, 1
     sw      t0, COMP_OFF_CODE_LEN(a0)
+    sw      zero, COMP_OFF_LAST_WAS_INDEX(a0)
     li      a0, ITTY_ERR_OK
     ret
 .Leu8_oom:
@@ -301,6 +302,7 @@ _emit_unres:
     sb      zero, 2(t4)
     addi    t5, t2, 3
     sw      t5, COMP_OFF_CODE_LEN(a0)
+    sw      zero, COMP_OFF_LAST_WAS_INDEX(a0)
 
     /* Record CompFixup */
     lw      t4, COMP_OFF_FIXUPS(a0)
@@ -720,17 +722,45 @@ _parse_stmt:
     call    _patch_jmp
     j       .Lpst_done
 
-/* --- exprstmt: expr ';' --- */
+/* --- exprstmt: expr ';'  |  idxassignstmt: postfix '[' expr ']' '=' expr ';' --- */
 .Lpst_expr:
     mv      a0, s0
     call    _parse_expr
     bnez    a0, .Lpst_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_EQUAL
+    beq     t0, t1, .Lpst_idx_assign
     mv      a0, s0
     li      a1, TOK_SEMI
     call    _p_expect
     bnez    a0, .Lpst_done
     mv      a0, s0
     li      a1, OP_POP
+    call    _emit_u8
+    j       .Lpst_done
+
+.Lpst_idx_assign:
+    /* Valid only if LHS ended with unparenthesized OP_INDEX_GET */
+    lw      t0, COMP_OFF_LAST_WAS_INDEX(s0)
+    beqz    t0, .Lpst_syn
+    /* Rewind trailing OP_INDEX_GET (leaves [container, key] on vstack) */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    addi    t0, t0, -1
+    sw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      zero, COMP_OFF_LAST_WAS_INDEX(s0)
+
+    mv      a0, s0
+    call    _p_advance              /* consume '=' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr             /* push rhs val */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_INDEX_SET
     call    _emit_u8
     j       .Lpst_done
 
@@ -1157,6 +1187,7 @@ _parse_postfix:
     mv      a0, s0; call _p_advance; bnez a0, .Lpex_ret
     mv      a0, s0; call _parse_expr; bnez a0, .Lpex_ret
     mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpex_ret
+    sw      zero, COMP_OFF_LAST_WAS_INDEX(s0)
     j       .Lpex_calls
 
 .Lpex_id:
@@ -1366,12 +1397,35 @@ _parse_postfix:
     call    _emit_u16
     bnez    a0, .Lpex_done
 
-/* --- Postfix call loop: { '(' [expr {',' expr}] ')' } --- */
+/* --- Postfix loop: { '(' [expr {',' expr}] ')' | '[' expr ']' } --- */
 .Lpex_calls:
     lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
     li      t1, TOK_LPAREN
-    bne     t0, t1, .Lpex_ok
+    beq     t0, t1, .Lpex_call
+    li      t1, TOK_LBRACK
+    beq     t0, t1, .Lpex_index
+    j       .Lpex_ok
 
+.Lpex_index:
+    mv      a0, s0
+    call    _p_advance              /* consume '[' */
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, TOK_RBRACK
+    call    _p_expect
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, OP_INDEX_GET
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    li      t0, 1
+    sw      t0, COMP_OFF_LAST_WAS_INDEX(s0)
+    j       .Lpex_calls
+
+.Lpex_call:
     mv      a0, s0
     call    _p_advance              /* consume '(' */
     bnez    a0, .Lpex_done

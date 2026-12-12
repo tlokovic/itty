@@ -70,6 +70,8 @@ _SIMPLE_ESCAPES = {
 _PUNCT = {
     ord("("): "(",
     ord(")"): ")",
+    ord("["): "[",
+    ord("]"): "]",
     ord("{"): "{",
     ord("}"): "}",
     ord(","): ",",
@@ -355,6 +357,15 @@ class AssignStmt:
 
 
 @dataclass(slots=True)
+class IndexAssignStmt:
+    target: Any
+    index: Any
+    expr: Any
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
 class RetStmt:
     expr: Any
     line: int
@@ -406,6 +417,15 @@ class CallExpr:
     args: list[Any]
     line: int
     col: int
+
+
+@dataclass(slots=True)
+class IndexExpr:
+    target: Any
+    index: Any
+    line: int
+    col: int
+    parenthesized: bool = False
 
 
 @dataclass(slots=True)
@@ -557,8 +577,18 @@ class Parser:
             expr = self.parse_expr()
             self.expect(";")
             return AssignStmt(name_tok.value, expr, name_tok.line, name_tok.col)
-        # Expression statement
+        # Expression statement or indexed assignment (`postfix_expr '[' expr ']' '=' expr ';'`)
         expr = self.parse_expr()
+        if self.peek().kind == "=":
+            eq_tok = self.advance()
+            if not (isinstance(expr, IndexExpr) and not expr.parenthesized):
+                raise IttyError(
+                    f"{self.filename}:{eq_tok.line}:{eq_tok.col}: invalid assignment target",
+                    ERR_SYNTAX,
+                )
+            rhs = self.parse_expr()
+            self.expect(";")
+            return IndexAssignStmt(expr.target, expr.index, rhs, eq_tok.line, eq_tok.col)
         self.expect(";")
         return ExprStmt(expr)
 
@@ -629,16 +659,25 @@ class Parser:
 
     def parse_postfix(self) -> Any:
         expr = self.parse_primary()
-        while self.peek().kind == "(":
-            lparen = self.advance()
-            args: list[Any] = []
-            if self.peek().kind != ")":
-                args.append(self.parse_expr())
-                while self.peek().kind == ",":
-                    self.advance()
+        while True:
+            tok = self.peek()
+            if tok.kind == "(":
+                lparen = self.advance()
+                args: list[Any] = []
+                if self.peek().kind != ")":
                     args.append(self.parse_expr())
-            self.expect(")")
-            expr = CallExpr(expr, args, lparen.line, lparen.col)
+                    while self.peek().kind == ",":
+                        self.advance()
+                        args.append(self.parse_expr())
+                self.expect(")")
+                expr = CallExpr(expr, args, lparen.line, lparen.col)
+            elif tok.kind == "[":
+                lbrack = self.advance()
+                idx = self.parse_expr()
+                self.expect("]")
+                expr = IndexExpr(expr, idx, lbrack.line, lbrack.col)
+            else:
+                break
         return expr
 
     def parse_primary(self) -> Any:
@@ -647,6 +686,8 @@ class Parser:
             self.advance()
             expr = self.parse_expr()
             self.expect(")")
+            if isinstance(expr, IndexExpr):
+                expr.parenthesized = True
             return expr
         if tok.kind == "id":
             self.advance()
@@ -1452,6 +1493,30 @@ def eval_expr(node: Any, env: Env) -> Any:
         raise IttyError(f"internal error: unknown binop {op!r}")
     if t is FunExpr:
         return Closure(node.params, node.body, env)
+    if t is IndexExpr:
+        container = eval_expr(node.target, env)
+        idx = eval_expr(node.index, env)
+        ct = type(container)
+        if ct is list:
+            i = _expect_int("[]", idx)
+            if i < 0 or i >= len(container):
+                raise IttyError(
+                    f"vector index {i} out of bounds (len {len(container)})", ERR_DOMAIN
+                )
+            return container[i]
+        if ct is bytearray:
+            i = _expect_int("[]", idx)
+            if i < 0 or i >= len(container):
+                raise IttyError(
+                    f"string index {i} out of bounds (len {len(container)})", ERR_DOMAIN
+                )
+            return container[i]
+        if ct is dict:
+            k = _map_key("[]", idx)
+            if k not in container:
+                raise IttyError("key not found in map", ERR_DOMAIN)
+            return container[k]
+        raise IttyError("attempted to index a non-indexable value", ERR_TYPE)
     if t is CallExpr:
         callee = eval_expr(node.callee, env)
         args = [eval_expr(a, env) for a in node.args]
@@ -1493,6 +1558,33 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
         elif t is AssignStmt:
             val = eval_expr(stmt.expr, env)
             env.set(stmt.name, val)
+        elif t is IndexAssignStmt:
+            container = eval_expr(stmt.target, env)
+            idx = eval_expr(stmt.index, env)
+            val = eval_expr(stmt.expr, env)
+            ct = type(container)
+            if ct is list:
+                i = _expect_int("[]=", idx)
+                if i < 0 or i >= len(container):
+                    raise IttyError(
+                        f"vector index {i} out of bounds (len {len(container)})",
+                        ERR_DOMAIN,
+                    )
+                container[i] = val
+            elif ct is bytearray:
+                i = _expect_int("[]=", idx)
+                b = _expect_int("[]=", val)
+                if i < 0 or i >= len(container):
+                    raise IttyError(
+                        f"string index {i} out of bounds (len {len(container)})",
+                        ERR_DOMAIN,
+                    )
+                container[i] = b & 0xFF
+            elif ct is dict:
+                k = _map_key("[]=", idx)
+                container[k] = val
+            else:
+                raise IttyError("attempted to index-assign a non-indexable value", ERR_TYPE)
         elif t is ExprStmt:
             eval_expr(stmt.expr, env)
         elif t is RetStmt:

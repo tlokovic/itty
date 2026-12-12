@@ -157,6 +157,7 @@
 #define COMP_OFF_CUR_TOK            0xC4    /* 24 B: 0xC4..0xDB */
 #define COMP_OFF_PEEK_TOK           0xDC    /* 24 B: 0xDC..0xF3 */
 #define COMP_OFF_HAS_PEEK           0xF4    /* u32: 0 or 1 */
+#define COMP_OFF_LAST_WAS_INDEX     0xF8    /* u32: 1 if last expr ended with unparenthesized OP_INDEX_GET */
 #define COMP_CTX_SIZE               0x100   /* 256 B */
 
 #endif /* ITTY_COMP_H */

@@ -178,6 +178,8 @@ itty_lex_next:
     /* --- 3. Single-character punctuation & operators --- */
     li      t1, '('; li t2, TOK_LPAREN;  beq t0, t1, .Llex_punct
     li      t1, ')'; li t2, TOK_RPAREN;  beq t0, t1, .Llex_punct
+    li      t1, '['; li t2, TOK_LBRACK;  beq t0, t1, .Llex_punct
+    li      t1, ']'; li t2, TOK_RBRACK;  beq t0, t1, .Llex_punct
     li      t1, '{'; li t2, TOK_LCURLY;  beq t0, t1, .Llex_punct
     li      t1, '}'; li t2, TOK_RCURLY;  beq t0, t1, .Llex_punct
     li      t1, ','; li t2, TOK_COMMA;   beq t0, t1, .Llex_punct

@@ -1463,3 +1463,126 @@ mget(map());
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
+
+@TEST index_vec_str_map
+imp "sys";
+imp "val";
+var v = vec(10, 20, 30);
+v[1] = 25;
+print(v[0], ",", v[1], ",", v[2], "\n");
+var s = "abc";
+s[1] = 66;
+s[2] = 256 + 67;
+print(s[0], ",", s, "\n");
+var m = map("x", 1);
+m["y"] = 2;
+m[3] = "three";
+print(m["x"], ",", m["y"], ",", m[3], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,25,30
+97,aBC
+1,2,three
+@END_TEST
+
+@TEST index_chained_and_calls
+imp "sys";
+imp "val";
+var grid = vec(vec(1, 2), vec(3, 4));
+grid[1][0] = 30;
+(grid[0])[1] = 20;
+print(grid[0][0], ",", grid[0][1], ",", grid[1][0], ",", grid[1][1], "\n");
+var fns = vec(fun(x) { ret x + 1; }, fun(x) { ret x * 2; });
+print(fns[0](5), ",", fns[1](5), "\n");
+var m = map("k", 7);
+var getm = fun() { ret m; };
+getm()["k"] = 77;
+print(m["k"], ",", -grid[0][0], ",", !0, ",", !grid[0][0], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1,20,30,4
+6,10
+77,-1,1,0
+@END_TEST
+
+@TEST index_eval_order
+imp "sys";
+imp "val";
+var v = vec(10, 20);
+var step = fun(tag, r) { print(tag); ret r; };
+var x = step("a", v)[step("b", 1)];
+print(":", x, "\n");
+step("c", v)[step("d", 0)] = step("e", 99);
+print(":", v[0], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ab:20
+cde:99
+@END_TEST
+
+@TEST index_err_vec_oob
+imp "val";
+var v = vec(1, 2);
+var x = v[2];
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_str_oob
+var s = "ab";
+s[-1] = 65;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_map_missing
+imp "val";
+var m = map("a", 1);
+var x = m["b"];
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_not_indexable
+var x = 42[0];
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_assign_not_indexable
+var x = 42;
+x[0] = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_bad_vec_idx
+imp "val";
+var v = vec(1);
+var x = v["a"];
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_bad_map_key
+imp "val";
+var m = map();
+m[vec()] = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_syntax_paren_lhs
+imp "val";
+var v = vec(1);
+(v[0]) = 2;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_syntax_call_lhs
+var f = fun() { ret 0; };
+f() = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
