@@ -49,7 +49,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **`val` & `sys` stdlib modules (`itty_stdlib.S`):** All 44 `val` and `sys` operations (`eq`/`ne`/`is*`, eager `and`/`or`/`not`, arithmetic/bitwise, `str*`, `vec*`, `scat`, `fmt`, `argv`, `exit`, `print`) + end-to-end VM unit tests (`itty_vm_test.S`).
 
 ### Stage 4 — Conformance Suite Runner (`oasis32/ittytest/`)
-- [ ] **Implement `itty_tests.txt` runner in `ittytest`:** Read test file from OasisFS via `lib/oafs`, parse `@TEST`/`@ARGS`/`@FILE`/`@EXPECT_RC`/`@EXPECT_OUTPUT`/`@END_TEST` blocks, execute `itty_compile_to_buf` → `itty_vm_run_buf` over an in-RAM mock VFS + stdout capture buffer, and verify all 119 conformance tests pass on Oasis32.
+- [x] **Implement `itty_tests.txt` runner in `ittytest` (`itty_conformance.S`):** Read test file from OasisFS via `lib/oafs`, parse `@TEST`/`@ARGS`/`@FILE`/`@EXPECT_RC`/`@EXPECT_OUTPUT`/`@END_TEST` blocks, execute `itty_compile` → `itty_vm_run` over an in-RAM mock VFS + raw stdout capture buffer, and verify all 119 conformance tests pass on Oasis32.
 
 ### Stage 5 — `ittyc` Compiler & `itty_vm.stub` `OAEX` Packaging (`oasis32/ittyc/`, `oasis32/vm_stub/`)
 - [ ] **Build `itty_vm.stub`:** Pre-linked `OAEX` runtime stub (~5–6 KB) with dynamic `.bss`/stack/heap carving after the appended bytecode blob.

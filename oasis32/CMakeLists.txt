@@ -60,8 +60,10 @@ oasis32_add_dos_executable(ittytest
     ittytest/itty_lex_test.S
     ittytest/itty_compile_test.S
     ittytest/itty_vm_test.S
+    ittytest/itty_conformance.S
 )
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core
     oasis32_test_harness
+    oasis32_oafs
 )
