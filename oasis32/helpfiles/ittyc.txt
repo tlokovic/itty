@@ -1,0 +1,57 @@
+ittyc ("itty compiler", DOS installed tool)
+===========================================
+
+USAGE
+-----
+  ittyc <src.ity> [out_exe]
+
+DESCRIPTION
+-----------
+Compiles an Itty source program (and all reachable user module imports) into
+a standalone Oasis32 DOS executable.
+
+If `out_exe` is omitted, `src.ity` must end in `.ity` and the output path is
+derived by stripping that extension. Relative paths are resolved against the
+current DOS working directory; `imp` paths inside source files are resolved
+relative to the importing file's directory.
+
+The generated executable bundles the compact Itty bytecode VM runtime stub
+(~8.2 KB) with the compiled bytecode image and a valid Oasis32 executable
+header (magic "OAEX", CRC-32 verified). Compiled programs run directly from
+the DOS prompt with no external interpreter required, leaving ~390 KB of
+User SRAM for the GC heap and stacks.
+
+DIAGNOSTICS AND EXIT CODES
+--------------------------
+On success, `ittyc` prints nothing and exits with code 0.
+
+On error, `ittyc` prints a diagnostic line to the console starting with
+`ERROR:` and exits with the corresponding Itty error code (1..8):
+
+  ERROR: ERR_SYNTAX in /path/file.ity at 12:5
+
+At runtime, compiled programs also exit with 0 on normal completion (or the
+code passed to `exit(code)`), or print `ERROR: ERR_<NAME>` and exit with
+1..8 on a fatal runtime error. See `help itty` for the error code table.
+
+OASIS32 IMPLEMENTATION LIMITS
+-----------------------------
+Compiler limits:
+  Max modules per program:         64
+  Max import statements:          256
+  Max lexical scopes:             512
+  Max variables / fixups:       1,024 / 2,048
+  Max distinct identifiers:       512
+  Max functions / int / str:      256 / 512 / 512
+  Max parse / import depth:        64 / 32
+  Max compiled bytecode blob:      64 KB
+  Max string literal length:    2,048 bytes
+
+Runtime limits (standalone executables):
+  Heap: Cheney semi-space GC over remaining DOS_EXE_RAM (~390 KB total;
+        ~190 KB active semi-space after stacks and VM state).
+  Value stack:   1,024 values (4 KB)
+  Call stack:      128 frames (2 KB)
+
+See also: `help itty`, `help itty-lang`, `help itty-grammar`,
+`help itty-stdlib`, `help exe-format`.

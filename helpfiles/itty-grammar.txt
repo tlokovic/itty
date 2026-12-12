@@ -1,0 +1,125 @@
+ITTY FORMAL GRAMMAR (EBNF)
+==========================
+
+Source encoding: Code Page 437 (CP437).
+Whitespace (0x09 TAB, 0x0A LF, 0x0D CR, 0x20 SPACE) and line comments
+(from `//` to 0x0A or EOF) are ignored between tokens. Keywords take
+precedence over `id`.
+
+Notation:
+  =         definition
+  |         alternation
+  { ... }   repetition (0 or more times)
+  [ ... ]   optional (0 or 1 time)
+  ( ... )   grouping
+  "..."     literal terminal
+  ? ... ?   prose specification
+
+
+1. LEXICAL GRAMMAR (TOKENS)
+---------------------------
+
+  imp            = "imp" ;
+  fun            = "fun" ;
+  var            = "var" ;
+  ret            = "ret" ;
+  if             = "if" ;
+  else           = "else" ;
+  while          = "while" ;
+
+  lparen         = "(" ;
+  rparen         = ")" ;
+  lcurly         = "{" ;
+  rcurly         = "}" ;
+  lbrack         = "[" ;
+  rbrack         = "]" ;
+  comma          = "," ;
+  semi           = ";" ;
+  equal          = "=" ;
+
+  plus           = "+" ;
+  minus          = "-" ;
+  star           = "*" ;
+  slash          = "/" ;
+  percent        = "%" ;
+  bang           = "!" ;
+  eqeq           = "==" ;
+  neq            = "!=" ;
+  lt             = "<" ;
+  le             = "<=" ;
+  gt             = ">" ;
+  ge             = ">=" ;
+  andand         = "&&" ;
+  oror           = "||" ;
+
+  id             = letter { letter | digit } ;
+  int_literal    = digit { digit } ;
+  string_literal = dquote { unescaped_char | escape_seq } dquote ;
+
+Lexical helpers (not standalone tokens):
+
+  dquote         = '"' ;
+  backslash      = "\" ;
+  letter         = "A".."Z" | "a".."z" | "_" ;
+  digit          = "0".."9" ;
+  hex_digit      = digit | "a".."f" | "A".."F" ;
+  unescaped_char = ? any byte 0x00..0xFF except '"', '\', 0x0D, 0x0A ? ;
+  escape_seq     = backslash
+                   ( dquote | backslash | "n" | "r" | "t" | "b"
+                   | "x" hex_digit hex_digit ) ;
+
+
+2. SYNTACTIC GRAMMAR (PARSER)
+-----------------------------
+
+  file           = { import } stmts ;
+  import         = imp string_literal semi
+                 | imp id string_literal semi ;
+  stmts          = { stmt } ;
+  stmt           = varstmt | assignstmt | idxassignstmt
+                 | retstmt | ifstmt | whilestmt | exprstmt ;
+  varstmt        = var id equal expr semi ;
+  assignstmt     = id equal expr semi ;
+  idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
+  retstmt        = ret expr semi ;
+  ifstmt         = if lparen expr rparen lcurly stmts rcurly
+                   [ else lcurly stmts rcurly ] ;
+  whilestmt      = while lparen expr rparen lcurly stmts rcurly ;
+  exprstmt       = expr semi ;
+
+  expr           = or_expr ;
+  or_expr        = and_expr { oror and_expr } ;
+  and_expr       = eq_expr { andand eq_expr } ;
+  eq_expr        = cmp_expr { ( eqeq | neq ) cmp_expr } ;
+  cmp_expr       = add_expr { ( lt | le | gt | ge ) add_expr } ;
+  add_expr       = mul_expr { ( plus | minus ) mul_expr } ;
+  mul_expr       = unary_expr { ( star | slash | percent ) unary_expr } ;
+  unary_expr     = ( minus | bang ) unary_expr | postfix_expr ;
+  postfix_expr   = primary
+                   { lparen [ expr { comma expr } ] rparen
+                   | lbrack expr rbrack } ;
+  primary        = id | int_literal | string_literal | funexpr
+                 | lparen expr rparen ;
+  funexpr        = fun lparen [ id { comma id } ] rparen
+                   lcurly stmts rcurly ;
+
+
+3. ADDITIONAL LEXICAL RULES
+---------------------------
+
+- Outside string literals and `//` comments, any byte other than printable
+  ASCII (0x21..0x7E) or allowed whitespace (0x09, 0x0A, 0x0D, 0x20) produces
+  ERR_LEX.
+- Integer literals are always parsed in base 10; leading zeros (e.g. `007`)
+  do not indicate octal. Valid range is -1,073,741,824 to 1,073,741,823.
+  The literal `1073741824` is permitted only as the immediate operand of
+  unary `-` (forming `-1073741824`); any other out-of-range literal produces
+  ERR_LEX.
+- The complete set of string escape sequences is:
+    \"    0x22 (double quote)     \r    0x0D (carriage return)
+    \\    0x5C (backslash)        \t    0x09 (tab)
+    \n    0x0A (line feed)        \b    0x08 (backspace)
+    \xHH  raw byte value 0xHH (two hex digits)
+  Any other escape sequence produces ERR_LEX.
+
+See also: `help itty`, `help itty-lang`, `help itty-stdlib`.

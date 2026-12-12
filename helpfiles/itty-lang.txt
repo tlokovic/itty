@@ -1,0 +1,143 @@
+ITTY LANGUAGE SEMANTICS
+=======================
+
+Control flow, operators, indexing, lexical scoping, functions, and modules.
+See `help itty` for value types and error codes, and `help itty-grammar` for
+the formal EBNF grammar.
+
+
+1. CONTROL FLOW AND OPERATORS
+-----------------------------
+
+`if`, `while`, logical operators (`&&`, `||`, `!`), and boolean functions
+(`and`, `or`, `not`) accept only integers as logical inputs. Non-zero is
+true; 0 is false. Supplying a non-integer produces ERR_TYPE. All predicates,
+comparisons, equality checks, and logical operators return strictly 0 or 1.
+
+Unlike eager `and`/`or` in `val`, `&&` and `||` short-circuit:
+- `a && b`: evaluates `a` (ERR_TYPE if non-int). If `a == 0`, returns 0
+  without evaluating `b`; otherwise evaluates `b` (ERR_TYPE if non-int) and
+  returns 1 if `b != 0`, else 0.
+- `a || b`: evaluates `a` (ERR_TYPE if non-int). If `a != 0`, returns 1
+  without evaluating `b`; otherwise evaluates `b` (ERR_TYPE if non-int) and
+  returns 1 if `b != 0`, else 0.
+
+Operator precedence from lowest (1) to highest (8). All binary operators are
+left-associative and evaluate operands left-to-right:
+
+  Prec  Operators                 Semantics
+  ----  ------------------------  ------------------------------------------
+  1     ||                        Short-circuit logical OR (ints -> 0 or 1)
+  2     &&                        Short-circuit logical AND (ints -> 0 or 1)
+  3     ==  !=                    Value equality/inequality (same as eq/ne)
+  4     <  <=  >  >=              Signed 31-bit int comparisons (-> 0 or 1)
+  5     +  -                      Signed 31-bit add/sub (overflow -> DOMAIN)
+  6     *  /  %                   Signed 31-bit mul/div/rem (div0 -> DOMAIN)
+  7     unary -  !                Signed 31-bit negation, logical NOT
+  8     expr(...)  expr[expr]     Function call, indexing, grouping
+        (expr)
+
+Indexing (`a[b]`) and indexed assignment (`a[b] = val;`) work on vectors,
+strings, and maps, evaluating strictly left-to-right (`a`, `b`, then `val`):
+- Vectors: `v[i]` == `vget(v, i)`; `v[i] = val;` == `vset(v, i, val)`.
+  ERR_TYPE if `i` is not an int; ERR_DOMAIN if out of bounds.
+- Strings: `s[i]` == `sget(s, i)` (returns 0..255); `s[i] = b;` ==
+  `sset(s, i, b)` (stores `b & 0xFF`). ERR_TYPE if `i` or `b` is not an int;
+  ERR_DOMAIN if out of bounds.
+- Maps: `m[k]` == 2-arg `mget(m, k)` (ERR_DOMAIN if missing); `m[k] = val;`
+  == `mset(m, k, val)`. ERR_TYPE if `k` is not an int or string.
+- Indexing any other value produces ERR_TYPE. Indexed assignment is a
+  statement form, not an expression, and requires an unparenthesized
+  `a[b]` on the left-hand side (`(a[0]) = 1;` is ERR_SYNTAX).
+
+
+2. LEXICAL SCOPING AND ENVIRONMENTS
+-----------------------------------
+
+`fun` bodies, `if`/`else` blocks, and `while` bodies each introduce a nested
+lexical scope. All `var` declarations directly inside a scope exist as slots
+in that scope's frame from entry, initially uninitialized (function
+parameters start initialized with their argument values). Identifier
+resolution binds statically outward from the innermost scope to module scope
+and then direct imports.
+
+Executing `var id = expr;` evaluates `expr` and initializes `id`'s slot.
+Reading or assigning an uninitialized variable (including `var x = x;`)
+produces ERR_NAME.
+
+Evaluating a `fun` expression creates a closure capturing the enclosing
+scope frame active at evaluation time. Because slots are hoisted to scope
+entry, closures may reference variables declared later in the same or an
+enclosing scope (including recursive and mutually recursive functions), as
+long as those variables are initialized before the closure accesses them:
+
+  var f = fun() { print(j); ret 0; };
+  f();         // ERR_NAME: j is not initialized yet
+  var j = 7;
+  f();         // Valid: prints 7
+
+Each iteration of a `while` loop gets a fresh scope frame, so closures
+created in different iterations capture distinct instances of loop-local
+variables.
+
+
+3. VARIABLE BINDINGS
+--------------------
+
+- Redeclaring a variable in the same scope produces ERR_NAME.
+- Nested scopes (`fun`, `if`/`else`, `while`) may shadow outer, module, and
+  imported bindings.
+- Assignments (`id = expr;`) must resolve to an existing, initialized local
+  or enclosing declaration (else ERR_NAME).
+- Imported bindings are live, read-only references to the exporting module's
+  variables. Assigning to an imported identifier produces ERR_NAME, though
+  the exporting module can reassign its own variables and mutable values
+  (vectors, strings, maps) can still be mutated through them.
+- Declaring a module-level `var` with the same name as a binding exposed
+  (under its effective, possibly prefixed name) by a direct import produces
+  ERR_NAME.
+- Function parameters count as declarations in the function body's scope;
+  duplicate parameter names or a body-level `var` with the same name as a
+  parameter produce ERR_NAME.
+
+
+4. FUNCTIONS, CALLS, AND RETURNS
+--------------------------------
+
+User-defined functions have fixed arity. Calling a non-function produces
+ERR_TYPE; calling with the wrong argument count produces ERR_CALL.
+
+Functions return via `ret expr;`. Falling off the end of a function without
+executing `ret` produces ERR_CALL. By convention, functions without a
+meaningful result return 0.
+
+`ret` outside a `fun` body produces ERR_CALL. When the entry module finishes
+its top-level statements without calling `exit()`, the program exits with
+status 0.
+
+
+5. MODULES AND IMPORTS
+----------------------
+
+All `imp` statements must appear at the top of a file before any other
+statements (ERR_SYNTAX otherwise).
+
+- Standard modules: single-word names with no extension (e.g. `imp "sys";`,
+  `imp "val";`) resolve to language-provided modules.
+- User modules: all other import strings are resolved as host file paths
+  relative to the importing file's directory (ERR_LOAD if not found).
+- Execution order: each module is loaded and executed once, in depth-first
+  post-order following `imp` order from the entry module. Every dependency
+  finishes executing before any module that imports it. Import cycles
+  produce ERR_LOAD.
+- Privacy: module-level names beginning with `_` are private and not visible
+  to importers.
+- Non-transitive: if A imports B and B imports C, A sees B's public
+  declarations but not C's (B may re-export by declaring a public `var`).
+- Prefixing: `imp p_ "mod.ity";` prepends `p_` to all public names from that
+  module within the importing file (works for both user and stdlib modules).
+- Multiple imports: a file may import the same module multiple times (e.g.
+  prefixed and unprefixed). Module-scope lookup searches direct imports in
+  `imp` order; the first matching import wins.
+
+See also: `help itty`, `help itty-grammar`, `help itty-stdlib`.
