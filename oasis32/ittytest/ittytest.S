@@ -1,6 +1,9 @@
 /*
  * ============================================================================
- * ittytest — Itty Conformance Test Runner for Oasis32 DOS (Stand-in)
+ * ittytest — Itty Unit & Conformance Test Runner for Oasis32 DOS
+ * ============================================================================
+ * Runs internal unit tests via `oasis32_test_harness` + `test_sink_dos`.
+ * Returns 0 on all-pass, 1 on any failure.
  * ============================================================================
  */
 
@@ -13,15 +16,47 @@ _start:
     addi    sp, sp, -16
     sw      ra, 12(sp)
 
-    la      a0, str_msg
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
+    /* Zero .bss [__bss_start, __bss_end) */
+    la      t0, __bss_start
+    la      t1, __bss_end
+.Lbss_zero:
+    bgeu    t0, t1, .Lbss_done
+    sw      zero, 0(t0)
+    addi    t0, t0, 4
+    j       .Lbss_zero
+.Lbss_done:
 
+    la      a0, str_banner
+    call    test_puts
+
+    la      a0, _run_all_tests
+    call    test_sink_dos_run
+    bnez    a0, .Ldone
+
+    la      a0, str_all_pass
+    call    test_puts
     li      a0, 0
+
+.Ldone:
     lw      ra, 12(sp)
     addi    sp, sp, 16
     ret
 .size _start, . - _start
 
+.section .text._run_all_tests, "ax", @progbits
+.type   _run_all_tests, @function
+_run_all_tests:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+
+    call    test_itty_arith_unit
+    call    test_itty_gc_unit
+
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _run_all_tests, . - _run_all_tests
+
 .section .rodata
-str_msg:    .asciz "Coming soon...\n"
+str_banner:     .asciz "=== ittytest (Stage 1 unit tests) ===\n"
+str_all_pass:   .asciz "All tests passed.\n"

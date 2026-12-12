@@ -1,0 +1,58 @@
+# Itty In-Flight Task Tracking
+
+This document tracks ongoing and upcoming implementation tasks, bugs, and cleanups for `itty` (primarily the bare-metal Oasis32 RV32IMAC compiler, VM, and conformance test runner under `oasis32/`).
+
+Our guiding priorities for the Oasis32 target are Reliability/Testability first, RAM code size a close second, runtime speed third, and code reuse a distant fourth.
+
+**Completed-item hygiene:** Keep `[x]` items only while actively working on related subsystems or when they provide useful ramp-up context for upcoming tasks. Prune them once they stop adding orientation value.
+
+*(For the Oasis32 architecture, value representation, bytecode ISA, and GC design, see `oasis32/README.md`; for the language specification, see `README.md`.)*
+
+---
+
+## BUGS: Known & Latent Bugs
+
+*(None currently.)*
+
+---
+
+## FEATURES: Oasis32 Compiler & VM Roadmap
+
+### Stage 1 — Value Representation, Cheney GC & Pure `val` Arithmetic (`oasis32/core/`)
+- [x] **Add DOS test-harness sink (`oasis32/ittytest/test_sink_dos.S`):** Implement `oasis32_test_harness`'s link-time sink (`test_sink_puts` via `DOS_CONSOLE_PUTS`, no-op `test_sink_set_led`, clean `a0 = 1` unwind to DOS on `test_sink_fail_exit`) so `ittytest` can use `TEST_ASSERT_EQ`, `TEST_CALL`, and `TEST_GUARDED_BUF`.
+- [x] **Define value-tag, header & error-code constants (`itty_val.h`):** Pure `#define` header (usable in `.S`) for 3-bit low tags (`xx0` 31-bit signed fixnum, `011` Heap Object, `101` Immediate, `111` GC forwarding), immediates (`VAL_UNINIT`, `VAL_EMPTY_BUF`, `VAL_BUILTIN`), Heap Object headers (`bit 7 = 1`, `bit 6 = P` raw-vs-traced, subtypes `RawBuf`, `Str`, `Vec`, `ValBuf`, `Closure`, `Env`), `itty_gc_ctx` layout, and `ERR_LOAD` (`1`) .. `ERR_RESOURCE` (`8`).
+- [x] **Implement Cheney semi-space GC (`itty_gc.S`):** Pure `(a0 = result, a1 = err)` convention over a caller-allocated `itty_gc_ctx` (zero global state).
+  - `itty_gc_init(ctx, heap_base, heap_size)` splitting the arena into two 8-byte-aligned semi-spaces (`from-space` / `to-space`).
+  - `itty_alloc_obj(ctx, header_word, aligned_size)` bump allocator triggering `itty_gc_collect` on exhaustion, zero-filling payloads, and returning clean `ERR_RESOURCE` OOM if still insufficient.
+  - `itty_gc_collect(ctx)` evacuating internal scratch roots, fixed root block, active value stack, and active call-stack `saved_env` words, then running O(1)-stack linear `scan` over `to-space` (`P = 0` raw skip vs. `P = 1` traced words) and swapping semi-spaces.
+  - Resizable `Str` (`RawBuf`) and `Vec` (`ValBuf`) helpers (`itty_str_new`, `itty_str_push`, `itty_str_pop`, `itty_vec_new`, `itty_vec_push`, `itty_vec_pop`) preserving reference identity across growth and clearing vacated `vpop` slots.
+- [x] **Implement pure 31-bit tagged arithmetic (`itty_arith.S`):** Pure `(a0 = result, a1 = err)` convention on tagged fixnums.
+  - Overflow-checked 31-bit `add`, `sub`, `neg`, `mul`, `div`, `mod`, and 64-bit-intermediate `muldiv` (returning `ERR_DOMAIN` on overflow or div/mod by zero).
+  - Range-checked 31-bit shifts (`shl`, `shr_s`, `shr_u` for `0..30`).
+- [x] **Wire Stage 1 RAM unit tests into `ittytest` (`itty_gc_test.S`, `itty_arith_test.S`):**
+  - GC tests: allocation alignment, unreachable reclamation, root rewriting, shared DAG `eq` identity, cyclic vectors (`vpush(v, v)`), `spush`/`vpush` growth across GC, repeated semi-space flips, and clean OOM on tiny heaps.
+  - Arithmetic tests: `INT31_MIN` (`-1073741824`) / `INT31_MAX` (`1073741823`) boundaries, overflow detection, truncation-toward-zero `div`/`mod`, 64-bit `muldiv` corner cases, and `0..30` shift bounds.
+
+### Stage 2 — Lexer, Module Loader, Parser & Bytecode Compiler (`oasis32/core/`)
+- [ ] **CP437 lexer (`itty_lex.S`):** Whitespace/comments, printable-ASCII guard, keywords vs. IDs, overflow-safe 31-bit decimal literals, string escapes (`\" \\ \n \r \t \b \xHH`), `(line, col)` tracking, and `ERR_LEX` reporting.
+- [ ] **DFS module graph loader (`itty_load.S`):** `lib/path:path_resolve` canonicalization, `VISITING`/`VISITED` cycle detection (`ERR_LOAD`), NUL-byte path rejection, `"sys"`/`"val"` stdlib dispatch, post-order module list.
+- [ ] **Recursive-descent parser & compact byte-stream emitter (`itty_parse.S`):** Bounded `parse_depth` (`ERR_RESOURCE`), scope tree, hoisted `var` tracking, 1–3 B bytecode emission, fixed 3-byte placeholder slots for unresolved identifiers, `FnMeta` & constant pool.
+- [ ] **Phase 2 static resolver (`itty_resolve.S`):** Duplicate decl/param & module-vs-import collision checks (`ERR_NAME`), `_` privacy filtering, prefixing, first-import-wins, top-level `ret` check (`ERR_CALL`), in-place fixup patching.
+- [ ] **Stage 2 unit tests in `ittytest`:** Lexer edge cases, syntax errors, cycle detection, hoisted shadowing, and fixup resolution.
+
+### Stage 3 — Bytecode VM & `val`/`sys` Standard Library (`oasis32/core/`)
+- [ ] **Iterative bytecode VM (`itty_vm.S`):** Byte-stream fetch/decode loop, `vstack`/`cstack` bounds checks (`ERR_RESOURCE`), GC-safe `OP_CALL`/`OP_RET`, `itty_fatal` `abort_jmpbuf` unwinding, periodic `host_ops->yield` hook.
+- [ ] **`val` & `sys` stdlib modules (`itty_val_mod.S`, `itty_sys_mod.S`):** All `val` operations (`eq`/`ne`/`is*`, eager `and`/`or`/`not`, arithmetic/bitwise, `str*`, `vec*`, `scat`, `fmt`) and `sys` operations (`argv`, `exit`, `print`).
+
+### Stage 4 — Conformance Suite Runner (`oasis32/ittytest/`)
+- [ ] **Implement `itty_tests.txt` runner in `ittytest`:** Read test file from OasisFS via `lib/oafs`, parse `@TEST`/`@ARGS`/`@FILE`/`@EXPECT_RC`/`@EXPECT_OUTPUT`/`@END_TEST` blocks, execute `itty_compile_to_buf` → `itty_vm_run_buf` over an in-RAM mock VFS + stdout capture buffer, and verify all 119 conformance tests pass on Oasis32.
+
+### Stage 5 — `ittyc` Compiler & `itty_vm.stub` `OAEX` Packaging (`oasis32/ittyc/`, `oasis32/vm_stub/`)
+- [ ] **Build `itty_vm.stub`:** Pre-linked `OAEX` runtime stub (~5–6 KB) with dynamic `.bss`/stack/heap carving after the appended bytecode blob.
+- [ ] **Complete `ittyc` DOS executable:** CLI parsing (`ittyc <entry.ity> -o <out>` or default output path), `oafs` source reading, streaming `itty_vm.stub` + bytecode blob, patching `bc_size` + `OAEX` `payload_sz` + IEEE 802.3 `crc32`, and end-to-end compile-and-run verification on Oasis32 DOS.
+
+---
+
+## CLEANUPS: Drift, Hygiene & Minor Polish
+
+*(None currently.)*

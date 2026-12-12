@@ -24,10 +24,31 @@ include("${OASIS32_DIR}/cmake/oasis32.cmake")
 # Pull in Oasis32 public user-space libraries on demand (without building BIOS/disks)
 add_subdirectory("${OASIS32_DIR}/lib" oasis32_lib EXCLUDE_FROM_ALL)
 
+# Pure RAM-testable Itty core library (zero BIOS/DOS/OAFS dependencies)
+add_library(itty_core STATIC
+    core/src/itty_gc.S
+    core/src/itty_arith.S
+)
+target_include_directories(itty_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
+)
+target_compile_options(itty_core PRIVATE
+    -march=rv32imac_zifencei
+    -mabi=ilp32
+    -g
+)
+
 oasis32_add_dos_executable(ittyc
     ittyc/ittyc.S
 )
 
 oasis32_add_dos_executable(ittytest
     ittytest/ittytest.S
+    ittytest/test_sink_dos.S
+    ittytest/itty_arith_test.S
+    ittytest/itty_gc_test.S
+)
+target_link_libraries(ittytest-oasis32-exe PRIVATE
+    itty_core
+    oasis32_test_harness
 )
