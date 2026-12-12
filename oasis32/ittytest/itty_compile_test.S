@@ -1,0 +1,309 @@
+/*
+ * ============================================================================
+ * Stage 2b Unit Tests — DFS Loader, Parser, Resolver & ITBC (`itty_compile_test.S`)
+ * ============================================================================
+ */
+
+#include "itty_comp.h"
+#include "test_harness.h"
+
+.section .bss.itty_compile_test, "aw", @nobits
+.balign 16
+TEST_GUARDED_BUF comp_test_out, 8192
+TEST_GUARDED_BUF comp_test_scratch, 98304   /* 96 KB */
+
+.section .rodata.itty_compile_test, "a", @progbits
+.balign 4
+mock_host_ops:
+    .word   _mock_read_file
+    .word   0
+    .word   0
+    .word   0
+
+/* ----------------------------------------------------------------------------
+ * Mock VFS read_file(a0 = vfs_table_ptr, a1 = abs_path, a2 = dst, a3 = max)
+ *   vfs_table is array of { path_cstr, content_ptr, content_len } terminated by 0.
+ * ---------------------------------------------------------------------------- */
+.section .text.test_itty_compile_unit, "ax", @progbits
+.type   _mock_read_file, @function
+_mock_read_file:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* table ptr */
+    mv      s1, a1                  /* target path */
+    mv      s2, a2                  /* dst */
+    mv      s3, a3                  /* max */
+
+.Lmrf_loop:
+    lw      a0, 0(s0)
+    beqz    a0, .Lmrf_not_found
+    mv      a1, s1
+    call    str_eq
+    bnez    a0, .Lmrf_hit
+    addi    s0, s0, 12
+    j       .Lmrf_loop
+
+.Lmrf_hit:
+    lw      t0, 4(s0)               /* content_ptr */
+    lw      t1, 8(s0)               /* content_len */
+    bgtu    t1, s3, .Lmrf_too_big
+    mv      t2, s2
+    add     t3, t0, t1
+.Lmrf_cpy:
+    bgeu    t0, t3, .Lmrf_ok
+    lbu     t4, 0(t0)
+    sb      t4, 0(t2)
+    addi    t0, t0, 1
+    addi    t2, t2, 1
+    j       .Lmrf_cpy
+.Lmrf_ok:
+    mv      a0, t1
+    j       .Lmrf_ret
+.Lmrf_too_big:
+    li      a0, -2
+    j       .Lmrf_ret
+.Lmrf_not_found:
+    li      a0, -1
+.Lmrf_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _mock_read_file, . - _mock_read_file
+
+/* Helper: _run_compile(a0 = vfs_tbl, a1 = entry_path) -> (a0 = size, a1 = err) */
+.type   _run_compile, @function
+_run_compile:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    mv      a2, a1                  /* entry_path */
+    mv      a1, a0                  /* host_ctx = vfs_tbl */
+    la      a0, mock_host_ops
+    la      a3, comp_test_out
+    li      a4, 8192
+    la      a5, comp_test_scratch
+    li      a6, 98304
+    TEST_CALL itty_compile
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _run_compile, . - _run_compile
+
+.global test_itty_compile_unit
+.type   test_itty_compile_unit, @function
+test_itty_compile_unit:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+
+    la      a0, comp_test_out
+    li      a1, 8192
+    call    test_canary_init
+    la      a0, comp_test_scratch
+    li      a1, 98304
+    call    test_canary_init
+
+    /* 1. Multi-module DFS post-order + ./sub/../a.ity dedup + prefixed imports + closures */
+    la      a0, vfs_multi
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_OK, lbl_multi_ok
+    TEST_ASSERT_NEZ a0, lbl_multi_sz
+
+    la      s0, comp_test_out
+    lw      t0, ITBC_HDR_OFF_MAGIC(s0)
+    TEST_ASSERT_EQ_IMM t0, ITBC_MAGIC, lbl_magic
+    lw      t0, ITBC_HDR_OFF_NUM_MODS(s0)
+    TEST_ASSERT_EQ_IMM t0, 3, lbl_num_mods      /* b.ity, a.ity, main.ity */
+    lw      t0, ITBC_HDR_OFF_NUM_FNS(s0)
+    TEST_ASSERT_EQ_IMM t0, 1, lbl_num_fns
+
+    /* 2. Missing file -> ERR_LOAD */
+    la      a0, vfs_missing
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_LOAD, lbl_err_missing
+
+    /* 3. Import cycle (main -> a -> main) -> ERR_LOAD */
+    la      a0, vfs_cycle
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_LOAD, lbl_err_cycle
+
+    /* 4. Syntax error in later module beats ERR_NAME in earlier module */
+    la      a0, vfs_syn_beats_name
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_SYNTAX, lbl_syn_beats_name
+
+    /* 5. Syntax error: imp after stmt -> ERR_SYNTAX */
+    la      a0, vfs_imp_after
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_SYNTAX, lbl_imp_after
+
+    /* 6. Duplicate var in same scope -> ERR_NAME */
+    la      a0, vfs_dup_var
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_dup_var
+
+    /* 7. Module-scope var collides with imported binding -> ERR_NAME */
+    la      a0, vfs_imp_collide
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_imp_collide
+
+    /* 8. Assign to read-only imported binding -> ERR_NAME */
+    la      a0, vfs_imp_assign
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_imp_assign
+
+    /* 9. Private '_' symbol hidden even with prefix -> ERR_NAME */
+    la      a0, vfs_priv_hide
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_priv_hide
+
+    /* 10. Top-level ret -> ERR_CALL */
+    la      a0, vfs_top_ret
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_CALL, lbl_top_ret
+
+    /* 11. Check buffer canaries */
+    la      a0, comp_test_out
+    li      a1, 8192
+    la      a2, lbl_out_canary
+    call    test_canary_check
+    la      a0, comp_test_scratch
+    li      a1, 98304
+    la      a2, lbl_scr_canary
+    call    test_canary_check
+
+    la      a0, lbl_comp_suite
+    call    test_pass
+
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size test_itty_compile_unit, . - test_itty_compile_unit
+
+.section .rodata.itty_compile_test_data, "a", @progbits
+path_main:      .asciz "/main.ity"
+path_a:         .asciz "/a.ity"
+path_b:         .asciz "/b.ity"
+
+/* Test 1: multi-module + dedup + hoisted var + closure + prefixed stdlib */
+src_m1_main:
+    .ascii "imp s_ \"sys\"; imp \"a.ity\"; imp a2_ \"./sub/../a.ity\"; var f = fun(n) { if (n) { ret x; } else { ret a2_x; } }; var k = f(1); s_print(k, late); var late = 42;"
+src_m1_main_end:
+src_m1_a:
+    .ascii "imp \"b.ity\"; var x = y;"
+src_m1_a_end:
+src_m1_b:
+    .ascii "var y = 10;"
+src_m1_b_end:
+
+/* Test 2: missing */
+src_m2_main:    .ascii "imp \"nope.ity\";"
+src_m2_main_end:
+
+/* Test 3: cycle */
+src_m3_main:    .ascii "imp \"a.ity\";"
+src_m3_main_end:
+src_m3_a:       .ascii "imp \"main.ity\";"
+src_m3_a_end:
+
+/* Test 4: syntax error in b.ity beats duplicate var in a.ity */
+src_m4_main:    .ascii "imp \"a.ity\"; imp \"b.ity\";"
+src_m4_main_end:
+src_m4_a:       .ascii "var x = 1; var x = 2;"
+src_m4_a_end:
+src_m4_b:       .ascii "var z = ;"
+src_m4_b_end:
+
+/* Test 5..10 */
+src_m5_main:    .ascii "var x = 1; imp \"sys\";"
+src_m5_main_end:
+src_m6_main:    .ascii "var x = 1; var x = 2;"
+src_m6_main_end:
+src_m7_main:    .ascii "imp \"sys\"; var print = 1;"
+src_m7_main_end:
+src_m8_main:    .ascii "imp \"a.ity\"; x = 2;"
+src_m8_main_end:
+src_m8_a:       .ascii "var x = 1;"
+src_m8_a_end:
+src_m9_main:    .ascii "imp p_ \"a.ity\"; var z = p__priv;"
+src_m9_main_end:
+src_m9_a:       .ascii "var _priv = 1;"
+src_m9_a_end:
+src_m10_main:   .ascii "if (1) { ret 0; }"
+src_m10_main_end:
+
+.balign 4
+vfs_multi:
+    .word path_main, src_m1_main, (src_m1_main_end - src_m1_main)
+    .word path_a,    src_m1_a,    (src_m1_a_end - src_m1_a)
+    .word path_b,    src_m1_b,    (src_m1_b_end - src_m1_b)
+    .word 0
+vfs_missing:
+    .word path_main, src_m2_main, (src_m2_main_end - src_m2_main)
+    .word 0
+vfs_cycle:
+    .word path_main, src_m3_main, (src_m3_main_end - src_m3_main)
+    .word path_a,    src_m3_a,    (src_m3_a_end - src_m3_a)
+    .word 0
+vfs_syn_beats_name:
+    .word path_main, src_m4_main, (src_m4_main_end - src_m4_main)
+    .word path_a,    src_m4_a,    (src_m4_a_end - src_m4_a)
+    .word path_b,    src_m4_b,    (src_m4_b_end - src_m4_b)
+    .word 0
+vfs_imp_after:
+    .word path_main, src_m5_main, (src_m5_main_end - src_m5_main)
+    .word 0
+vfs_dup_var:
+    .word path_main, src_m6_main, (src_m6_main_end - src_m6_main)
+    .word 0
+vfs_imp_collide:
+    .word path_main, src_m7_main, (src_m7_main_end - src_m7_main)
+    .word 0
+vfs_imp_assign:
+    .word path_main, src_m8_main, (src_m8_main_end - src_m8_main)
+    .word path_a,    src_m8_a,    (src_m8_a_end - src_m8_a)
+    .word 0
+vfs_priv_hide:
+    .word path_main, src_m9_main, (src_m9_main_end - src_m9_main)
+    .word path_a,    src_m9_a,    (src_m9_a_end - src_m9_a)
+    .word 0
+vfs_top_ret:
+    .word path_main, src_m10_main, (src_m10_main_end - src_m10_main)
+    .word 0
+
+lbl_comp_suite:     .asciz "itty_compile"
+lbl_multi_ok:       .asciz "comp_multi_ok"
+lbl_multi_sz:       .asciz "comp_multi_sz"
+lbl_magic:          .asciz "comp_magic"
+lbl_num_mods:       .asciz "comp_num_mods"
+lbl_num_fns:        .asciz "comp_num_fns"
+lbl_err_missing:    .asciz "comp_err_missing"
+lbl_err_cycle:      .asciz "comp_err_cycle"
+lbl_syn_beats_name: .asciz "comp_syn_beats_name"
+lbl_imp_after:      .asciz "comp_imp_after"
+lbl_dup_var:        .asciz "comp_dup_var"
+lbl_imp_collide:    .asciz "comp_imp_collide"
+lbl_imp_assign:     .asciz "comp_imp_assign"
+lbl_priv_hide:      .asciz "comp_priv_hide"
+lbl_top_ret:        .asciz "comp_top_ret"
+lbl_out_canary:     .asciz "comp_out_canary"
+lbl_scr_canary:     .asciz "comp_scr_canary"

@@ -1,0 +1,460 @@
+/*
+ * ============================================================================
+ * Itty Compiler — Scratch Allocator, Symbol Table, Stdlib Names & ITBC Writer
+ * ============================================================================
+ */
+
+#include "itty_comp.h"
+
+/* ----------------------------------------------------------------------------
+ * comp_scratch_alloc(a0 = comp, a1 = size_bytes) -> a0 = ptr (4B-aligned) or 0
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_scratch_alloc, "ax", @progbits
+.global comp_scratch_alloc
+.type   comp_scratch_alloc, @function
+comp_scratch_alloc:
+    lw      t0, COMP_OFF_SCRATCH_CUR(a0)
+    addi    t0, t0, 3
+    andi    t0, t0, -4
+    lw      t1, COMP_OFF_SCRATCH_END(a0)
+    sub     t2, t1, t0
+    bltu    t2, a1, .Lcsa_oom
+    add     t3, t0, a1
+    sw      t3, COMP_OFF_SCRATCH_CUR(a0)
+    mv      a0, t0
+    ret
+.Lcsa_oom:
+    li      a0, 0
+    ret
+.size comp_scratch_alloc, . - comp_scratch_alloc
+
+
+/* ----------------------------------------------------------------------------
+ * comp_intern_sym(a0 = comp, a1 = bytes_ptr, a2 = len)
+ *   -> (a0 = sym_id, a1 = ITTY_ERR_OK | ITTY_ERR_RESOURCE)
+ *   Interns a byte slice into the compiler's 64-bucket hash table.
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_intern_sym, "ax", @progbits
+.global comp_intern_sym
+.type   comp_intern_sym, @function
+comp_intern_sym:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+    sw      s4,  8(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a1                  /* bytes_ptr */
+    mv      s2, a2                  /* len */
+
+    /* FNV-1a-like simple hash: h = h * 31 + b */
+    li      t0, 0
+    mv      t1, s1
+    add     t2, s1, s2
+.Lsym_hash:
+    bgeu    t1, t2, .Lsym_hash_done
+    lbu     t3, 0(t1)
+    slli    t4, t0, 5
+    sub     t0, t4, t0
+    add     t0, t0, t3
+    addi    t1, t1, 1
+    j       .Lsym_hash
+.Lsym_hash_done:
+    andi    s3, t0, (COMP_SYM_BUCKETS - 1)  /* bucket idx */
+
+    /* Search bucket chain */
+    lw      t0, COMP_OFF_SYM_BUCKETS(s0)
+    slli    t1, s3, 1
+    add     t0, t0, t1
+    lhu     s4, 0(t0)               /* cur sym_id */
+    lw      t5, COMP_OFF_SYMS(s0)
+
+.Lsym_search:
+    li      t1, COMP_NONE
+    beq     s4, t1, .Lsym_insert
+    slli    t1, s4, 3               /* * SYM_SIZE (8) */
+    add     t1, t5, t1              /* &syms[s4] */
+    lhu     t2, SYM_OFF_LEN(t1)
+    bne     t2, s2, .Lsym_next
+
+    /* Compare len bytes */
+    lw      t3, SYM_OFF_PTR(t1)
+    mv      t4, s1
+    add     t6, s1, s2
+.Lsym_cmp:
+    bgeu    t4, t6, .Lsym_found
+    lbu     a0, 0(t3)
+    lbu     a1, 0(t4)
+    bne     a0, a1, .Lsym_next
+    addi    t3, t3, 1
+    addi    t4, t4, 1
+    j       .Lsym_cmp
+
+.Lsym_found:
+    mv      a0, s4
+    li      a1, ITTY_ERR_OK
+    j       .Lsym_ret
+
+.Lsym_next:
+    lhu     s4, SYM_OFF_NEXT(t1)
+    j       .Lsym_search
+
+.Lsym_insert:
+    lw      s4, COMP_OFF_NUM_SYMS(s0)
+    li      t0, COMP_MAX_SYMS
+    bgeu    s4, t0, .Lsym_oom
+
+    /* Copy bytes (+ NUL) into scratch pool */
+    mv      a0, s0
+    addi    a1, s2, 1
+    call    comp_scratch_alloc
+    beqz    a0, .Lsym_oom
+
+    mv      t0, a0                  /* dst */
+    mv      t1, s1                  /* src */
+    add     t2, s1, s2
+.Lsym_cpy:
+    bgeu    t1, t2, .Lsym_cpy_done
+    lbu     t3, 0(t1)
+    sb      t3, 0(t0)
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    j       .Lsym_cpy
+.Lsym_cpy_done:
+    sb      zero, 0(t0)
+
+    /* Populate syms[s4] and prepend to bucket s3 */
+    lw      t0, COMP_OFF_SYM_BUCKETS(s0)
+    slli    t1, s3, 1
+    add     t0, t0, t1
+    lhu     t2, 0(t0)               /* old head */
+
+    lw      t3, COMP_OFF_SYMS(s0)
+    slli    t4, s4, 3
+    add     t3, t3, t4
+    sh      t2, SYM_OFF_NEXT(t3)
+    sh      s2, SYM_OFF_LEN(t3)
+    sw      a0, SYM_OFF_PTR(t3)
+
+    sh      s4, 0(t0)               /* new head = s4 */
+    addi    t4, s4, 1
+    sw      t4, COMP_OFF_NUM_SYMS(s0)
+
+    mv      a0, s4
+    li      a1, ITTY_ERR_OK
+    j       .Lsym_ret
+
+.Lsym_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+.Lsym_ret:
+    lw      s4,  8(sp)
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size comp_intern_sym, . - comp_intern_sym
+
+
+/* ----------------------------------------------------------------------------
+ * comp_lookup_stdlib(a0 = imp_kind (SYS=1|VAL=2), a1 = ptr, a2 = len)
+ *   -> a0 = builtin_id (0..43) or -1 if not found
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_lookup_stdlib, "ax", @progbits
+.global comp_lookup_stdlib
+.type   comp_lookup_stdlib, @function
+comp_lookup_stdlib:
+    li      t0, IMP_KIND_SYS
+    beq     a0, t0, .Lls_sys
+    la      t0, _tbl_val_names
+    li      t1, ITTY_BI_EQ          /* start id = 3 */
+    li      t2, ITTY_BI_COUNT       /* end id = 44 */
+    j       .Lls_loop
+.Lls_sys:
+    la      t0, _tbl_sys_names
+    li      t1, ITTY_BI_ARGV        /* start id = 0 */
+    li      t2, ITTY_BI_EQ          /* end id = 3 */
+
+.Lls_loop:
+    bgeu    t1, t2, .Lls_not_found
+    lbu     t3, 0(t0)               /* entry length */
+    addi    t0, t0, 1               /* entry bytes */
+    bne     t3, a2, .Lls_skip
+
+    /* Compare len bytes */
+    mv      t4, t0
+    mv      t5, a1
+    add     t6, a1, a2
+.Lls_cmp:
+    bgeu    t5, t6, .Lls_hit
+    lbu     a3, 0(t4)
+    lbu     a4, 0(t5)
+    bne     a3, a4, .Lls_skip
+    addi    t4, t4, 1
+    addi    t5, t5, 1
+    j       .Lls_cmp
+
+.Lls_hit:
+    mv      a0, t1
+    ret
+
+.Lls_skip:
+    add     t0, t0, t3
+    addi    t1, t1, 1
+    j       .Lls_loop
+
+.Lls_not_found:
+    li      a0, -1
+    ret
+.size comp_lookup_stdlib, . - comp_lookup_stdlib
+
+/* Packed length-prefixed name tables matching ITTY_BI_* order in itty_bc.h */
+.section .rodata.comp_stdlib_names, "a", @progbits
+_tbl_sys_names:
+    .byte 4; .ascii "argv"
+    .byte 4; .ascii "exit"
+    .byte 5; .ascii "print"
+
+_tbl_val_names:
+    .byte 2; .ascii "eq"
+    .byte 2; .ascii "ne"
+    .byte 5; .ascii "isint"
+    .byte 5; .ascii "isstr"
+    .byte 5; .ascii "isvec"
+    .byte 5; .ascii "isfun"
+    .byte 3; .ascii "and"
+    .byte 2; .ascii "or"
+    .byte 3; .ascii "not"
+    .byte 3; .ascii "add"
+    .byte 3; .ascii "sub"
+    .byte 3; .ascii "mul"
+    .byte 3; .ascii "div"
+    .byte 3; .ascii "mod"
+    .byte 3; .ascii "neg"
+    .byte 6; .ascii "muldiv"
+    .byte 2; .ascii "lt"
+    .byte 2; .ascii "le"
+    .byte 2; .ascii "gt"
+    .byte 2; .ascii "ge"
+    .byte 4; .ascii "band"
+    .byte 3; .ascii "bor"
+    .byte 4; .ascii "bxor"
+    .byte 4; .ascii "bnot"
+    .byte 3; .ascii "shl"
+    .byte 5; .ascii "shr_s"
+    .byte 5; .ascii "shr_u"
+    .byte 3; .ascii "str"
+    .byte 4; .ascii "slen"
+    .byte 4; .ascii "sget"
+    .byte 4; .ascii "sset"
+    .byte 5; .ascii "spush"
+    .byte 4; .ascii "spop"
+    .byte 4; .ascii "scat"
+    .byte 3; .ascii "fmt"
+    .byte 3; .ascii "vec"
+    .byte 4; .ascii "vlen"
+    .byte 4; .ascii "vget"
+    .byte 4; .ascii "vset"
+    .byte 5; .ascii "vpush"
+    .byte 4; .ascii "vpop"
+
+
+/* ----------------------------------------------------------------------------
+ * comp_serialize_itbc(a0 = comp) -> (a0 = total_size, a1 = ERR_OK | ERR_RESOURCE)
+ *   Packs the final self-contained "ITBC" blob into `comp->out_buf`.
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_serialize_itbc, "ax", @progbits
+.global comp_serialize_itbc
+.type   comp_serialize_itbc, @function
+comp_serialize_itbc:
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+    sw      s5, 20(sp)
+    sw      s6, 16(sp)
+    sw      s7, 12(sp)
+
+    mv      s0, a0                  /* comp */
+    lw      s1, COMP_OFF_OUT_BUF(s0)
+
+    /* Compute section offsets */
+    li      s2, ITBC_HDR_SIZE                       /* mods_off */
+    lw      t0, COMP_OFF_NUM_POST(s0)
+    slli    t0, t0, 3                               /* * 8 */
+    add     s3, s2, t0                              /* fns_off */
+
+    lw      t0, COMP_OFF_NUM_FNS(s0)
+    slli    t0, t0, 3
+    add     s4, s3, t0                              /* cints_off */
+
+    lw      t0, COMP_OFF_NUM_CINTS(s0)
+    slli    t0, t0, 2                               /* * 4 */
+    add     s5, s4, t0                              /* cstrs_off */
+
+    lw      t0, COMP_OFF_NUM_CSTRS(s0)
+    slli    t0, t0, 3
+    add     s6, s5, t0                              /* str_data_off */
+
+    lw      t0, COMP_OFF_STR_DATA_LEN(s0)
+    add     t1, s6, t0
+    addi    t1, t1, 3
+    andi    s7, t1, -4                              /* code_off (4B-aligned) */
+
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    add     t1, s7, t0
+    addi    t1, t1, 3
+    andi    t1, t1, -4                              /* total_size */
+
+    lw      t2, COMP_OFF_OUT_CAP(s0)
+    bgtu    t1, t2, .Lser_oom
+
+    /* Write 48-byte ITBC header */
+    li      t0, ITBC_MAGIC
+    sw      t0, ITBC_HDR_OFF_MAGIC(s1)
+    sw      t1, ITBC_HDR_OFF_TOTAL_SIZE(s1)
+    lw      t0, COMP_OFF_NUM_POST(s0)
+    sw      t0, ITBC_HDR_OFF_NUM_MODS(s1)
+    lw      t0, COMP_OFF_NUM_FNS(s0)
+    sw      t0, ITBC_HDR_OFF_NUM_FNS(s1)
+    lw      t0, COMP_OFF_NUM_CINTS(s0)
+    sw      t0, ITBC_HDR_OFF_NUM_CINTS(s1)
+    lw      t0, COMP_OFF_NUM_CSTRS(s0)
+    sw      t0, ITBC_HDR_OFF_NUM_CSTRS(s1)
+    sw      s2, ITBC_HDR_OFF_MODS_OFF(s1)
+    sw      s3, ITBC_HDR_OFF_FNS_OFF(s1)
+    sw      s4, ITBC_HDR_OFF_CINTS_OFF(s1)
+    sw      s5, ITBC_HDR_OFF_CSTRS_OFF(s1)
+    sw      s7, ITBC_HDR_OFF_CODE_OFF(s1)
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      t0, ITBC_HDR_OFF_CODE_LEN(s1)
+
+    /* 1. Emit ModMeta[] in DFS post-order */
+    add     t2, s1, s2              /* dst */
+    lw      t3, COMP_OFF_POST_ORDER(s0)
+    lw      t4, COMP_OFF_NUM_POST(s0)
+    lw      t5, COMP_OFF_MODS(s0)
+    li      t6, 0
+.Lser_mods:
+    bgeu    t6, t4, .Lser_fns
+    slli    a0, t6, 1
+    add     a0, t3, a0
+    lhu     a0, 0(a0)               /* mod_idx */
+    li      a1, CMOD_SIZE
+    mul     a0, a0, a1
+    add     a0, t5, a0              /* &mods[mod_idx] */
+    lw      a1, CMOD_OFF_ENTRY_IP(a0)
+    lhu     a2, CMOD_OFF_VAR_COUNT(a0)
+    sw      a1, ITBC_MOD_OFF_ENTRY_IP(t2)
+    sw      a2, ITBC_MOD_OFF_VAR_COUNT(t2)
+    addi    t2, t2, ITBC_MOD_SIZE
+    addi    t6, t6, 1
+    j       .Lser_mods
+
+    /* 2. Copy FnMeta[] */
+.Lser_fns:
+    add     t2, s1, s3
+    lw      t3, COMP_OFF_FNS(s0)
+    lw      t4, COMP_OFF_NUM_FNS(s0)
+    slli    t4, t4, 3
+    add     t5, t3, t4
+.Lser_fn_loop:
+    bgeu    t3, t5, .Lser_cints
+    lw      a0, 0(t3)
+    sw      a0, 0(t2)
+    addi    t3, t3, 4
+    addi    t2, t2, 4
+    j       .Lser_fn_loop
+
+    /* 3. Copy const_ints[] */
+.Lser_cints:
+    add     t2, s1, s4
+    lw      t3, COMP_OFF_CINTS(s0)
+    lw      t4, COMP_OFF_NUM_CINTS(s0)
+    slli    t4, t4, 2
+    add     t5, t3, t4
+.Lser_ci_loop:
+    bgeu    t3, t5, .Lser_cstrs
+    lw      a0, 0(t3)
+    sw      a0, 0(t2)
+    addi    t3, t3, 4
+    addi    t2, t2, 4
+    j       .Lser_ci_loop
+
+    /* 4. Copy StrMeta[] (relocating data_off by +str_data_off s6) */
+.Lser_cstrs:
+    add     t2, s1, s5
+    lw      t3, COMP_OFF_CSTRS(s0)
+    lw      t4, COMP_OFF_NUM_CSTRS(s0)
+    slli    t4, t4, 3
+    add     t5, t3, t4
+.Lser_cs_loop:
+    bgeu    t3, t5, .Lser_sdata
+    lw      a0, ITBC_STR_OFF_DATA_OFF(t3)
+    add     a0, a0, s6
+    lw      a1, ITBC_STR_OFF_LEN(t3)
+    sw      a0, ITBC_STR_OFF_DATA_OFF(t2)
+    sw      a1, ITBC_STR_OFF_LEN(t2)
+    addi    t3, t3, ITBC_STR_SIZE
+    addi    t2, t2, ITBC_STR_SIZE
+    j       .Lser_cs_loop
+
+    /* 5. Copy raw string bytes */
+.Lser_sdata:
+    add     t2, s1, s6
+    lw      t3, COMP_OFF_STR_DATA(s0)
+    lw      t4, COMP_OFF_STR_DATA_LEN(s0)
+    add     t5, t3, t4
+.Lser_sd_loop:
+    bgeu    t3, t5, .Lser_code
+    lbu     a0, 0(t3)
+    sb      a0, 0(t2)
+    addi    t3, t3, 1
+    addi    t2, t2, 1
+    j       .Lser_sd_loop
+
+    /* 6. Copy bytecode */
+.Lser_code:
+    add     t2, s1, s7
+    lw      t3, COMP_OFF_CODE_BUF(s0)
+    lw      t4, COMP_OFF_CODE_LEN(s0)
+    add     t5, t3, t4
+.Lser_cd_loop:
+    bgeu    t3, t5, .Lser_ok
+    lbu     a0, 0(t3)
+    sb      a0, 0(t2)
+    addi    t3, t3, 1
+    addi    t2, t2, 1
+    j       .Lser_cd_loop
+
+.Lser_ok:
+    lw      a0, ITBC_HDR_OFF_TOTAL_SIZE(s1)
+    li      a1, ITTY_ERR_OK
+    j       .Lser_ret
+
+.Lser_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+
+.Lser_ret:
+    lw      s7, 12(sp)
+    lw      s6, 16(sp)
+    lw      s5, 20(sp)
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size comp_serialize_itbc, . - comp_serialize_itbc

@@ -29,9 +29,16 @@ add_library(itty_core STATIC
     core/src/itty_gc.S
     core/src/itty_arith.S
     core/src/itty_lex.S
+    core/src/itty_comp_tbl.S
+    core/src/itty_parse.S
+    core/src/itty_compile.S
 )
 target_include_directories(itty_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
+)
+target_link_libraries(itty_core PUBLIC
+    oasis32_path
+    oasis32_strings
 )
 target_compile_options(itty_core PRIVATE
     -march=rv32imac_zifencei
@@ -49,6 +56,7 @@ oasis32_add_dos_executable(ittytest
     ittytest/itty_arith_test.S
     ittytest/itty_gc_test.S
     ittytest/itty_lex_test.S
+    ittytest/itty_compile_test.S
 )
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core

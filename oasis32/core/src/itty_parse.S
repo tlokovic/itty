@@ -1,0 +1,1284 @@
+/*
+ * ============================================================================
+ * Itty Compiler — Recursive-Descent Parser & Bytecode Emitter (`itty_parse.S`)
+ * ============================================================================
+ * Implements the full `itty` grammar with 1-token lookahead over `itty_lex_next`,
+ * bounded recursion depth (`COMP_MAX_PARSE_DEPTH`), hoisted `var` scope trees,
+ * and 1..3 B byte-stream bytecode emission with 3-byte fixup placeholders.
+ *
+ * Reference: README.md §Grammar, oasis32/README.md §5.3–§5.4
+ * ============================================================================
+ */
+
+#include "itty_comp.h"
+
+.section .text.itty_parse, "ax", @progbits
+
+/* ----------------------------------------------------------------------------
+ * Token Lookahead Helpers
+ * ---------------------------------------------------------------------------- */
+
+/* _p_advance(a0 = comp) -> a0 = ITTY_ERR_OK | ERR_LEX | ERR_RESOURCE */
+.type   _p_advance, @function
+_p_advance:
+    lw      t0, COMP_OFF_HAS_PEEK(a0)
+    beqz    t0, .Lpa_lex
+    sw      zero, COMP_OFF_HAS_PEEK(a0)
+    /* Copy 24-byte peek_tok -> cur_tok */
+    addi    t1, a0, COMP_OFF_PEEK_TOK
+    addi    t2, a0, COMP_OFF_CUR_TOK
+    lw      t3,  0(t1); sw t3,  0(t2)
+    lw      t3,  4(t1); sw t3,  4(t2)
+    lw      t3,  8(t1); sw t3,  8(t2)
+    lw      t3, 12(t1); sw t3, 12(t2)
+    lw      t3, 16(t1); sw t3, 16(t2)
+    lw      t3, 20(t1); sw t3, 20(t2)
+    li      a0, ITTY_ERR_OK
+    ret
+.Lpa_lex:
+    addi    a1, a0, COMP_OFF_CUR_TOK
+    addi    a0, a0, COMP_OFF_LEX_CTX
+    tail    itty_lex_next
+.size _p_advance, . - _p_advance
+
+/* _p_peek_kind(a0 = comp) -> (a0 = kind, a1 = err) */
+.type   _p_peek_kind, @function
+_p_peek_kind:
+    lw      t0, COMP_OFF_HAS_PEEK(a0)
+    bnez    t0, .Lpp_have
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    mv      s0, a0
+    addi    a1, s0, COMP_OFF_PEEK_TOK
+    addi    a0, s0, COMP_OFF_LEX_CTX
+    call    itty_lex_next
+    bnez    a0, .Lpp_err
+    li      t0, 1
+    sw      t0, COMP_OFF_HAS_PEEK(s0)
+    mv      a0, s0
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+.Lpp_have:
+    lw      a0, (COMP_OFF_PEEK_TOK + ITTY_TOK_OFF_KIND)(a0)
+    li      a1, ITTY_ERR_OK
+    ret
+.Lpp_err:
+    mv      a1, a0
+    li      a0, 0
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _p_peek_kind, . - _p_peek_kind
+
+/* _p_expect(a0 = comp, a1 = exp_kind) -> a0 = err */
+.type   _p_expect, @function
+_p_expect:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(a0)
+    bne     t0, a1, .Lpe_syn
+    tail    _p_advance
+.Lpe_syn:
+    li      a0, ITTY_ERR_SYNTAX
+    ret
+.size _p_expect, . - _p_expect
+
+
+/* ----------------------------------------------------------------------------
+ * Bytecode Emission & Jump Patching Helpers
+ * ---------------------------------------------------------------------------- */
+
+/* _emit_u8(a0 = comp, a1 = byte) -> a0 = err */
+.type   _emit_u8, @function
+_emit_u8:
+    lw      t0, COMP_OFF_CODE_LEN(a0)
+    lw      t1, COMP_OFF_CODE_CAP(a0)
+    bgeu    t0, t1, .Leu8_oom
+    lw      t2, COMP_OFF_CODE_BUF(a0)
+    add     t2, t2, t0
+    sb      a1, 0(t2)
+    addi    t0, t0, 1
+    sw      t0, COMP_OFF_CODE_LEN(a0)
+    li      a0, ITTY_ERR_OK
+    ret
+.Leu8_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    ret
+.size _emit_u8, . - _emit_u8
+
+/* _emit_u16(a0 = comp, a1 = val16) -> a0 = err */
+.type   _emit_u16, @function
+_emit_u16:
+    lw      t0, COMP_OFF_CODE_LEN(a0)
+    lw      t1, COMP_OFF_CODE_CAP(a0)
+    sub     t2, t1, t0
+    li      t3, 2
+    bltu    t2, t3, .Leu16_oom
+    lw      t2, COMP_OFF_CODE_BUF(a0)
+    add     t2, t2, t0
+    sb      a1, 0(t2)
+    srli    t3, a1, 8
+    sb      t3, 1(t2)
+    addi    t0, t0, 2
+    sw      t0, COMP_OFF_CODE_LEN(a0)
+    li      a0, ITTY_ERR_OK
+    ret
+.Leu16_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    ret
+.size _emit_u16, . - _emit_u16
+
+/* _emit_jmp(a0 = comp, a1 = op) -> (a0 = jmp_off, a1 = err) */
+.type   _emit_jmp, @function
+_emit_jmp:
+    lw      t0, COMP_OFF_CODE_LEN(a0)
+    lw      t1, COMP_OFF_CODE_CAP(a0)
+    sub     t2, t1, t0
+    li      t3, 3
+    bltu    t2, t3, .Lej_oom
+    lw      t2, COMP_OFF_CODE_BUF(a0)
+    add     t2, t2, t0
+    sb      a1, 0(t2)
+    sb      zero, 1(t2)
+    sb      zero, 2(t2)
+    addi    t3, t0, 3
+    sw      t3, COMP_OFF_CODE_LEN(a0)
+    mv      a0, t0
+    li      a1, ITTY_ERR_OK
+    ret
+.Lej_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size _emit_jmp, . - _emit_jmp
+
+/* _patch_jmp(a0 = comp, a1 = jmp_off) -> a0 = err */
+.type   _patch_jmp, @function
+_patch_jmp:
+    lw      t0, COMP_OFF_CODE_LEN(a0)
+    addi    t1, a1, 3
+    sub     t2, t0, t1              /* rel = cur_len - (jmp_off + 3) */
+    li      t3, 32767
+    bgt     t2, t3, .Lpj_oom
+    li      t3, -32768
+    blt     t2, t3, .Lpj_oom
+    lw      t4, COMP_OFF_CODE_BUF(a0)
+    add     t4, t4, a1
+    sb      t2, 1(t4)
+    srli    t2, t2, 8
+    sb      t2, 2(t4)
+    li      a0, ITTY_ERR_OK
+    ret
+.Lpj_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    ret
+.size _patch_jmp, . - _patch_jmp
+
+
+/* ----------------------------------------------------------------------------
+ * Scope, Var & Fixup Helpers
+ * ---------------------------------------------------------------------------- */
+
+/* _scope_push(a0 = comp, a1 = is_fun) -> (a0 = scope_id, a1 = err) */
+.type   _scope_push, @function
+_scope_push:
+    lw      t0, COMP_OFF_NUM_SCOPES(a0)
+    li      t1, COMP_MAX_SCOPES
+    bgeu    t0, t1, .Lspu_oom
+
+    lw      t2, COMP_OFF_SCOPES(a0)
+    li      t3, CSCOPE_SIZE
+    mul     t3, t0, t3
+    add     t2, t2, t3              /* &scopes[t0] */
+
+    lw      t4, COMP_OFF_CUR_SCOPE(a0)
+    sh      t4, CSCOPE_OFF_PARENT(t2)
+    lw      t4, COMP_OFF_CUR_MOD(a0)
+    sh      t4, CSCOPE_OFF_MOD_IDX(t2)
+    li      t4, COMP_NONE
+    sh      t4, CSCOPE_OFF_VAR_HEAD(t2)
+    sh      zero, CSCOPE_OFF_VAR_COUNT(t2)
+    sh      a1, CSCOPE_OFF_IS_FUN(t2)
+
+    addi    t1, t0, 1
+    sw      t1, COMP_OFF_NUM_SCOPES(a0)
+    sw      t0, COMP_OFF_CUR_SCOPE(a0)
+    mv      a0, t0
+    li      a1, ITTY_ERR_OK
+    ret
+.Lspu_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size _scope_push, . - _scope_push
+
+/* _scope_add_var(a0 = comp, a1 = sym_id) -> (a0 = slot_idx, a1 = err) */
+.type   _scope_add_var, @function
+_scope_add_var:
+    lw      t0, COMP_OFF_CUR_SCOPE(a0)
+    lw      t1, COMP_OFF_SCOPES(a0)
+    li      t2, CSCOPE_SIZE
+    mul     t2, t0, t2
+    add     t1, t1, t2              /* t1 = &cur_scope */
+
+    /* Check duplicate in cur_scope */
+    lhu     t2, CSCOPE_OFF_VAR_HEAD(t1)
+    lw      t3, COMP_OFF_VARS(a0)
+.Lsav_dup:
+    li      t4, COMP_NONE
+    beq     t2, t4, .Lsav_add
+    slli    t4, t2, 3               /* * CVAR_SIZE (8) */
+    add     t4, t3, t4
+    lhu     t5, CVAR_OFF_SYM_ID(t4)
+    beq     t5, a1, .Lsav_is_dup
+    lhu     t2, CVAR_OFF_NEXT(t4)
+    j       .Lsav_dup
+
+.Lsav_is_dup:
+    lw      t5, COMP_OFF_DEFERRED_ERR(a0)
+    bnez    t5, .Lsav_dup_ret
+    li      t5, ITTY_ERR_NAME
+    sw      t5, COMP_OFF_DEFERRED_ERR(a0)
+.Lsav_dup_ret:
+    li      a0, 0
+    li      a1, ITTY_ERR_OK
+    ret
+
+.Lsav_add:
+    lhu     t2, CSCOPE_OFF_VAR_COUNT(t1)
+    li      t4, 256
+    bgeu    t2, t4, .Lsav_oom
+
+    lw      t4, COMP_OFF_NUM_VARS(a0)
+    li      t5, COMP_MAX_VARS
+    bgeu    t4, t5, .Lsav_oom
+
+    slli    t5, t4, 3
+    add     t5, t3, t5              /* &vars[t4] */
+    lhu     t6, CSCOPE_OFF_VAR_HEAD(t1)
+    sh      t6, CVAR_OFF_NEXT(t5)
+    sh      a1, CVAR_OFF_SYM_ID(t5)
+    sh      t2, CVAR_OFF_SLOT_IDX(t5)
+
+    sh      t4, CSCOPE_OFF_VAR_HEAD(t1)
+    addi    t6, t2, 1
+    sh      t6, CSCOPE_OFF_VAR_COUNT(t1)
+    addi    t4, t4, 1
+    sw      t4, COMP_OFF_NUM_VARS(a0)
+
+    mv      a0, t2
+    li      a1, ITTY_ERR_OK
+    ret
+.Lsav_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size _scope_add_var, . - _scope_add_var
+
+/* _emit_unres(a0 = comp, a1 = sym_id, a2 = is_assign) -> a0 = err */
+.type   _emit_unres, @function
+_emit_unres:
+    lw      t0, COMP_OFF_NUM_FIXUPS(a0)
+    li      t1, COMP_MAX_FIXUPS
+    bgeu    t0, t1, .Leu_oom
+
+    lw      t2, COMP_OFF_CODE_LEN(a0)
+    lw      t3, COMP_OFF_CODE_CAP(a0)
+    sub     t4, t3, t2
+    li      t5, 3
+    bltu    t4, t5, .Leu_oom
+
+    /* Emit 3-byte placeholder */
+    lw      t4, COMP_OFF_CODE_BUF(a0)
+    add     t4, t4, t2
+    li      t5, OP_UNRES_GET
+    beqz    a2, .Leu_op
+    li      t5, OP_UNRES_SET
+.Leu_op:
+    sb      t5, 0(t4)
+    sb      zero, 1(t4)
+    sb      zero, 2(t4)
+    addi    t5, t2, 3
+    sw      t5, COMP_OFF_CODE_LEN(a0)
+
+    /* Record CompFixup */
+    lw      t4, COMP_OFF_FIXUPS(a0)
+    li      t5, CFIX_SIZE
+    mul     t5, t0, t5
+    add     t4, t4, t5
+    sw      t2, CFIX_OFF_BC_OFF(t4)
+    lw      t5, COMP_OFF_CUR_SCOPE(a0)
+    sh      t5, CFIX_OFF_SCOPE_ID(t4)
+    sh      a1, CFIX_OFF_SYM_ID(t4)
+    sb      a2, CFIX_OFF_IS_ASSIGN(t4)
+
+    addi    t0, t0, 1
+    sw      t0, COMP_OFF_NUM_FIXUPS(a0)
+    li      a0, ITTY_ERR_OK
+    ret
+.Leu_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    ret
+.size _emit_unres, . - _emit_unres
+
+
+/* ----------------------------------------------------------------------------
+ * Recursive-Descent Grammar
+ * ---------------------------------------------------------------------------- */
+
+/* _parse_block(a0 = comp, a1 = is_fun) -> a0 = err */
+.type   _parse_block, @function
+_parse_block:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a1                  /* is_fun */
+
+    li      a1, TOK_LCURLY
+    call    _p_expect
+    bnez    a0, .Lpb_ret
+
+    mv      a0, s0
+    mv      a1, s1
+    call    _scope_push
+    bnez    a1, .Lpb_err_a1
+    mv      s2, a0                  /* new scope_id */
+
+    /* Emit 2-byte placeholder OP_PUSH_ENV 0 */
+    lw      s3, COMP_OFF_CODE_LEN(s0)
+    mv      a0, s0
+    li      a1, OP_PUSH_ENV
+    call    _emit_u8
+    bnez    a0, .Lpb_ret
+    mv      a0, s0
+    li      a1, 0
+    call    _emit_u8
+    bnez    a0, .Lpb_ret
+
+    /* Parse statements until '}' */
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _parse_stmts
+    bnez    a0, .Lpb_ret
+
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _p_expect
+    bnez    a0, .Lpb_ret
+
+    /* Patch OP_PUSH_ENV or elide if var_count == 0 */
+    lw      t0, COMP_OFF_SCOPES(s0)
+    li      t1, CSCOPE_SIZE
+    mul     t1, s2, t1
+    add     t0, t0, t1              /* &scopes[s2] */
+    lhu     t2, CSCOPE_OFF_VAR_COUNT(t0)
+    lhu     t3, CSCOPE_OFF_PARENT(t0)
+    sw      t3, COMP_OFF_CUR_SCOPE(s0)
+
+    lw      t4, COMP_OFF_CODE_BUF(s0)
+    add     t4, t4, s3
+    bnez    t2, .Lpb_has_vars
+    sb      zero, 0(t4)             /* OP_NOP */
+    sb      zero, 1(t4)             /* OP_NOP */
+    li      a0, ITTY_ERR_OK
+    j       .Lpb_ret
+
+.Lpb_has_vars:
+    sb      t2, 1(t4)               /* patch slot count */
+    mv      a0, s0
+    li      a1, OP_POP_ENV
+    call    _emit_u8
+    j       .Lpb_ret
+
+.Lpb_err_a1:
+    mv      a0, a1
+.Lpb_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _parse_block, . - _parse_block
+
+
+/* _parse_stmts(a0 = comp, a1 = stop_kind) -> a0 = err */
+.type   _parse_stmts, @function
+_parse_stmts:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    sw      s1,  4(sp)
+    mv      s0, a0
+    mv      s1, a1
+
+.Lps_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    beq     t0, s1, .Lps_ok
+    li      t1, TOK_EOF
+    beq     t0, t1, .Lps_syn        /* unexpected EOF before '}' */
+    mv      a0, s0
+    call    _parse_stmt
+    bnez    a0, .Lps_ret
+    j       .Lps_loop
+
+.Lps_ok:
+    li      a0, ITTY_ERR_OK
+    j       .Lps_ret
+.Lps_syn:
+    li      a0, ITTY_ERR_SYNTAX
+.Lps_ret:
+    lw      s1,  4(sp)
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _parse_stmts, . - _parse_stmts
+
+
+/* _parse_stmt(a0 = comp) -> a0 = err */
+.type   _parse_stmt, @function
+_parse_stmt:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0
+
+    /* Recursion depth check */
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, 1
+    li      t1, COMP_MAX_PARSE_DEPTH
+    bgtu    t0, t1, .Lpst_oom_no_dec
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_KW_VAR
+    beq     t0, t1, .Lpst_var
+    li      t1, TOK_KW_RET
+    beq     t0, t1, .Lpst_ret_stmt
+    li      t1, TOK_KW_IF
+    beq     t0, t1, .Lpst_if
+    li      t1, TOK_KW_WHILE
+    beq     t0, t1, .Lpst_while
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpst_expr
+
+    /* LL(2) check: id '=' expr ';' vs expr ';' */
+    mv      a0, s0
+    call    _p_peek_kind
+    bnez    a1, .Lpst_err_a1
+    li      t1, TOK_EQUAL
+    beq     a0, t1, .Lpst_assign
+    j       .Lpst_expr
+
+/* --- varstmt: 'var' id '=' expr ';' --- */
+.Lpst_var:
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpst_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpst_syn
+
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpst_err_a1
+    mv      s1, a0                  /* sym_id */
+
+    mv      a0, s0
+    mv      a1, s1
+    call    _scope_add_var
+    bnez    a1, .Lpst_err_a1
+    mv      s2, a0                  /* slot_idx */
+
+    mv      a0, s0
+    call    _p_advance              /* consume id */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_EQUAL
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    li      a1, OP_INIT_LOCAL
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    mv      a1, s2
+    call    _emit_u8
+    j       .Lpst_done
+
+/* --- assignstmt: id '=' expr ';' --- */
+.Lpst_assign:
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpst_err_a1
+    mv      s1, a0                  /* sym_id */
+
+    mv      a0, s0
+    call    _p_advance              /* consume id */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _p_advance              /* consume '=' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    mv      a1, s1
+    li      a2, 1                   /* is_assign = 1 */
+    call    _emit_unres
+    j       .Lpst_done
+
+/* --- retstmt: 'ret' expr ';' --- */
+.Lpst_ret_stmt:
+    /* Check in_fun on cur_scope; record deferred ERR_CALL if not */
+    lw      t0, COMP_OFF_CUR_SCOPE(s0)
+    lw      t1, COMP_OFF_SCOPES(s0)
+    li      t2, CSCOPE_SIZE
+    mul     t2, t0, t2
+    add     t1, t1, t2
+    lhu     t2, CSCOPE_OFF_IS_FUN(t1)
+    bnez    t2, .Lpst_ret_parse
+    lw      t3, COMP_OFF_DEFERRED_ERR(s0)
+    bnez    t3, .Lpst_ret_parse
+    li      t3, ITTY_ERR_CALL
+    sw      t3, COMP_OFF_DEFERRED_ERR(s0)
+
+.Lpst_ret_parse:
+    mv      a0, s0
+    call    _p_advance              /* consume 'ret' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_RET
+    call    _emit_u8
+    j       .Lpst_done
+
+/* --- ifstmt: 'if' '(' expr ')' '{' stmts '}' ['else' '{' stmts '}'] --- */
+.Lpst_if:
+    mv      a0, s0
+    call    _p_advance              /* consume 'if' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_LPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_RPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    li      a1, OP_JMP_IF_FALSE
+    call    _emit_jmp
+    bnez    a1, .Lpst_err_a1
+    mv      s1, a0                  /* j_false */
+
+    /* Inherit cur_scope.is_fun into then/else blocks */
+    lw      t0, COMP_OFF_CUR_SCOPE(s0)
+    lw      t1, COMP_OFF_SCOPES(s0)
+    li      t2, CSCOPE_SIZE
+    mul     t2, t0, t2
+    add     t1, t1, t2
+    lhu     s2, CSCOPE_OFF_IS_FUN(t1)
+
+    mv      a0, s0
+    mv      a1, s2
+    call    _parse_block
+    bnez    a0, .Lpst_done
+
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_KW_ELSE
+    beq     t0, t1, .Lpst_else
+
+    mv      a0, s0
+    mv      a1, s1
+    call    _patch_jmp
+    j       .Lpst_done
+
+.Lpst_else:
+    mv      a0, s0
+    li      a1, OP_JMP
+    call    _emit_jmp
+    bnez    a1, .Lpst_err_a1
+    mv      s3, a0                  /* j_end */
+
+    mv      a0, s0
+    mv      a1, s1
+    call    _patch_jmp
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    call    _p_advance              /* consume 'else' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    mv      a1, s2
+    call    _parse_block
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    mv      a1, s3
+    call    _patch_jmp
+    j       .Lpst_done
+
+/* --- whilestmt: 'while' '(' expr ')' '{' stmts '}' --- */
+.Lpst_while:
+    mv      a0, s0
+    call    _p_advance              /* consume 'while' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_LPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    lw      s1, COMP_OFF_CODE_LEN(s0)   /* loop_top */
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_RPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    li      a1, OP_JMP_IF_FALSE
+    call    _emit_jmp
+    bnez    a1, .Lpst_err_a1
+    mv      s2, a0                  /* j_end */
+
+    lw      t0, COMP_OFF_CUR_SCOPE(s0)
+    lw      t1, COMP_OFF_SCOPES(s0)
+    li      t2, CSCOPE_SIZE
+    mul     t2, t0, t2
+    add     t1, t1, t2
+    lhu     a1, CSCOPE_OFF_IS_FUN(t1)
+    mv      a0, s0
+    call    _parse_block
+    bnez    a0, .Lpst_done
+
+    /* Backward jump to loop_top: rel = loop_top - (cur_len + 3) */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    addi    t0, t0, 3
+    sub     s3, s1, t0
+    li      t1, -32768
+    blt     s3, t1, .Lpst_oom
+    mv      a0, s0
+    li      a1, OP_JMP
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    mv      a1, s3
+    call    _emit_u16
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    mv      a1, s2
+    call    _patch_jmp
+    j       .Lpst_done
+
+/* --- exprstmt: expr ';' --- */
+.Lpst_expr:
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_POP
+    call    _emit_u8
+    j       .Lpst_done
+
+.Lpst_syn:
+    li      a0, ITTY_ERR_SYNTAX
+    j       .Lpst_done
+.Lpst_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    j       .Lpst_done
+.Lpst_err_a1:
+    mv      a0, a1
+.Lpst_done:
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, -1
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    j       .Lpst_ret
+.Lpst_oom_no_dec:
+    li      a0, ITTY_ERR_RESOURCE
+.Lpst_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _parse_stmt, . - _parse_stmt
+
+
+/* _parse_expr(a0 = comp) -> a0 = err */
+.type   _parse_expr, @function
+_parse_expr:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, 1
+    li      t1, COMP_MAX_PARSE_DEPTH
+    bgtu    t0, t1, .Lpex_oom_no_dec
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+
+    /* Primary expression */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    beq     t0, t1, .Lpex_id
+    li      t1, TOK_INT
+    beq     t0, t1, .Lpex_int
+    li      t1, TOK_STR
+    beq     t0, t1, .Lpex_str
+    li      t1, TOK_KW_FUN
+    beq     t0, t1, .Lpex_fun
+    li      a0, ITTY_ERR_SYNTAX
+    j       .Lpex_done
+
+.Lpex_id:
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpex_err_a1
+    mv      a1, a0
+    mv      a0, s0
+    li      a2, 0                   /* is_assign = 0 */
+    call    _emit_unres
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+.Lpex_int:
+    lw      s1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpex_done
+    srai    t0, s1, 1               /* raw 31-bit value */
+    li      t1, -128
+    blt     t0, t1, .Lpex_int_pool
+    li      t1, 127
+    bgt     t0, t1, .Lpex_int_pool
+    /* Small int: OP_CONST_I8 s8 */
+    mv      a0, s0
+    li      a1, OP_CONST_I8
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    srai    a1, s1, 1
+    mv      a0, s0
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+.Lpex_int_pool:
+    lw      t0, COMP_OFF_NUM_CINTS(s0)
+    li      t1, COMP_MAX_CINTS
+    bgeu    t0, t1, .Lpex_oom
+    lw      t2, COMP_OFF_CINTS(s0)
+    slli    t3, t0, 2
+    add     t2, t2, t3
+    sw      s1, 0(t2)
+    addi    t3, t0, 1
+    sw      t3, COMP_OFF_NUM_CINTS(s0)
+    mv      s1, t0                  /* cint idx */
+    mv      a0, s0
+    li      a1, OP_CONST_INT
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u16
+    bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+.Lpex_str:
+    lw      t0, COMP_OFF_NUM_CSTRS(s0)
+    li      t1, COMP_MAX_CSTRS
+    bgeu    t0, t1, .Lpex_oom
+    lw      t2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    lw      t3, COMP_OFF_STR_DATA_LEN(s0)
+    lw      t4, COMP_OFF_STR_DATA_CAP(s0)
+    sub     t5, t4, t3
+    bltu    t5, t2, .Lpex_oom
+
+    /* Copy decoded string bytes into str_data pool */
+    lw      t4, COMP_OFF_STR_DATA(s0)
+    add     t4, t4, t3              /* dst */
+    lw      t5, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0) /* src */
+    add     t6, t5, t2
+.Lpex_scpy:
+    bgeu    t5, t6, .Lpex_scpy_done
+    lbu     a0, 0(t5)
+    sb      a0, 0(t4)
+    addi    t5, t5, 1
+    addi    t4, t4, 1
+    j       .Lpex_scpy
+.Lpex_scpy_done:
+    add     t4, t3, t2
+    sw      t4, COMP_OFF_STR_DATA_LEN(s0)
+
+    /* Record StrMeta */
+    lw      t4, COMP_OFF_CSTRS(s0)
+    slli    t5, t0, 3
+    add     t4, t4, t5
+    sw      t3, ITBC_STR_OFF_DATA_OFF(t4)
+    sw      t2, ITBC_STR_OFF_LEN(t4)
+    addi    t5, t0, 1
+    sw      t5, COMP_OFF_NUM_CSTRS(s0)
+    mv      s1, t0                  /* cstr idx */
+
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, OP_CONST_STR
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u16
+    bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+/* --- funexpr: 'fun' '(' [id {',' id}] ')' '{' stmts '}' --- */
+.Lpex_fun:
+    mv      a0, s0
+    call    _p_advance              /* consume 'fun' */
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, TOK_LPAREN
+    call    _p_expect
+    bnez    a0, .Lpex_done
+
+    /* Jump over function body */
+    mv      a0, s0
+    li      a1, OP_JMP
+    call    _emit_jmp
+    bnez    a1, .Lpex_err_a1
+    mv      s1, a0                  /* j_over */
+
+    /* Push function scope (is_fun = 1) */
+    mv      a0, s0
+    li      a1, 1
+    call    _scope_push
+    bnez    a1, .Lpex_err_a1
+    mv      s2, a0                  /* fn scope_id */
+
+    /* Parse parameter list */
+    li      s3, 0                   /* param_count */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_RPAREN
+    beq     t0, t1, .Lpf_params_done
+.Lpf_param_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpex_syn
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpex_err_a1
+    mv      a1, a0
+    mv      a0, s0
+    call    _scope_add_var
+    bnez    a1, .Lpex_err_a1
+    addi    s3, s3, 1
+    mv      a0, s0
+    call    _p_advance              /* consume param id */
+    bnez    a0, .Lpex_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_COMMA
+    bne     t0, t1, .Lpf_params_done
+    mv      a0, s0
+    call    _p_advance              /* consume ',' */
+    bnez    a0, .Lpex_done
+    j       .Lpf_param_loop
+
+.Lpf_params_done:
+    mv      a0, s0
+    li      a1, TOK_RPAREN
+    call    _p_expect
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, TOK_LCURLY
+    call    _p_expect
+    bnez    a0, .Lpex_done
+
+    /* Record FnMeta entry before body stmts */
+    lw      t0, COMP_OFF_NUM_FNS(s0)
+    li      t1, COMP_MAX_FNS
+    bgeu    t0, t1, .Lpex_oom
+    lw      t2, COMP_OFF_FNS(s0)
+    slli    t3, t0, 3
+    add     t2, t2, t3              /* &fns[t0] */
+    lw      t4, COMP_OFF_CODE_LEN(s0)
+    sw      t4, ITBC_FN_OFF_ENTRY_IP(t2)
+    sh      s3, ITBC_FN_OFF_PARAM_COUNT(t2)
+    addi    t3, t0, 1
+    sw      t3, COMP_OFF_NUM_FNS(s0)
+    /* Save fn_id in s3 (param_count is already stored in FnMeta!) */
+    mv      s3, t0
+
+    /* Parse function body statements */
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _parse_stmts
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _p_expect
+    bnez    a0, .Lpex_done
+
+    /* Emit OP_FALLOFF at end of function body */
+    mv      a0, s0
+    li      a1, OP_FALLOFF
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+
+    /* Store body var_count = total_scope_vars - param_count & pop scope */
+    lw      t0, COMP_OFF_SCOPES(s0)
+    li      t1, CSCOPE_SIZE
+    mul     t1, s2, t1
+    add     t0, t0, t1
+    lhu     t2, CSCOPE_OFF_VAR_COUNT(t0)
+    lhu     t3, CSCOPE_OFF_PARENT(t0)
+    sw      t3, COMP_OFF_CUR_SCOPE(s0)
+
+    lw      t4, COMP_OFF_FNS(s0)
+    slli    t5, s3, 3
+    add     t4, t4, t5
+    lhu     t5, ITBC_FN_OFF_PARAM_COUNT(t4)
+    sub     t2, t2, t5              /* body-only vars (may be 0 if dup param) */
+    bgez    t2, .Lpf_vc_ok
+    li      t2, 0
+.Lpf_vc_ok:
+    sh      t2, ITBC_FN_OFF_VAR_COUNT(t4)
+
+    /* Patch jump over body & emit OP_MAKE_CLOSURE fn_id */
+    mv      a0, s0
+    mv      a1, s1
+    call    _patch_jmp
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, OP_MAKE_CLOSURE
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    mv      a1, s3
+    call    _emit_u16
+    bnez    a0, .Lpex_done
+
+/* --- Postfix call loop: { '(' [expr {',' expr}] ')' } --- */
+.Lpex_calls:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_LPAREN
+    bne     t0, t1, .Lpex_ok
+
+    mv      a0, s0
+    call    _p_advance              /* consume '(' */
+    bnez    a0, .Lpex_done
+
+    li      s1, 0                   /* argc */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_RPAREN
+    beq     t0, t1, .Lpex_call_end
+
+.Lpex_arg_loop:
+    li      t1, 255
+    bgeu    s1, t1, .Lpex_oom
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpex_done
+    addi    s1, s1, 1
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_COMMA
+    bne     t0, t1, .Lpex_call_end
+    mv      a0, s0
+    call    _p_advance              /* consume ',' */
+    bnez    a0, .Lpex_done
+    j       .Lpex_arg_loop
+
+.Lpex_call_end:
+    mv      a0, s0
+    li      a1, TOK_RPAREN
+    call    _p_expect
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    li      a1, OP_CALL
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+.Lpex_ok:
+    li      a0, ITTY_ERR_OK
+    j       .Lpex_done
+.Lpex_syn:
+    li      a0, ITTY_ERR_SYNTAX
+    j       .Lpex_done
+.Lpex_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    j       .Lpex_done
+.Lpex_err_a1:
+    mv      a0, a1
+.Lpex_done:
+    lw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    addi    t0, t0, -1
+    sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    j       .Lpex_ret
+.Lpex_oom_no_dec:
+    li      a0, ITTY_ERR_RESOURCE
+.Lpex_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _parse_expr, . - _parse_expr
+
+
+/* ----------------------------------------------------------------------------
+ * comp_parse_module(a0 = comp, a1 = mod_idx, a2 = src_ptr, a3 = src_len)
+ *   -> a0 = ITTY_ERR_OK | ERR_LEX | ERR_SYNTAX | ERR_RESOURCE
+ * ---------------------------------------------------------------------------- */
+.global comp_parse_module
+.type   comp_parse_module, @function
+comp_parse_module:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a1                  /* mod_idx */
+    sw      s1, COMP_OFF_CUR_MOD(s0)
+    sw      zero, COMP_OFF_HAS_PEEK(s0)
+    sw      zero, COMP_OFF_PARSE_DEPTH(s0)
+
+    /* Init lexer */
+    addi    a0, s0, COMP_OFF_LEX_CTX
+    mv      a1, a2
+    mv      a2, a3
+    lw      a3, COMP_OFF_STR_DECODE_BUF(s0)
+    li      a4, COMP_STR_DECODE_CAP
+    call    itty_lex_init
+
+    /* Create module root scope (parent = COMP_NONE, is_fun = 0) */
+    li      t0, COMP_NONE
+    sw      t0, COMP_OFF_CUR_SCOPE(s0)
+    mv      a0, s0
+    li      a1, 0
+    call    _scope_push
+    bnez    a1, .Lpm_err_a1
+    mv      s2, a0                  /* root_scope_id */
+
+    /* Record root_scope_id and entry_ip on CompMod */
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s1, t1
+    add     t0, t0, t1              /* &mods[mod_idx] */
+    sh      s2, CMOD_OFF_ROOT_SCOPE(t0)
+    lw      t2, COMP_OFF_CODE_LEN(s0)
+    sw      t2, CMOD_OFF_ENTRY_IP(t0)
+
+    /* Prime first token */
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpm_ret
+
+    /* Parse leading `imp [id] str ';'` statements */
+.Lpm_imp_loop:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_KW_IMP
+    bne     t0, t1, .Lpm_body
+
+    mv      a0, s0
+    call    _p_advance              /* consume 'imp' */
+    bnez    a0, .Lpm_ret
+
+    li      s3, COMP_NONE           /* prefix_sym = none */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpm_imp_path
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpm_err_a1
+    mv      s3, a0                  /* prefix_sym */
+    mv      a0, s0
+    call    _p_advance              /* consume prefix id */
+    bnez    a0, .Lpm_ret
+
+.Lpm_imp_path:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_STR
+    bne     t0, t1, .Lpm_syn
+
+    /* Allocate CompImp and copy raw path bytes into scratch pool */
+    lw      t2, COMP_OFF_NUM_IMPS(s0)
+    li      t3, COMP_MAX_IMPS
+    bgeu    t2, t3, .Lpm_oom
+
+    lw      t4, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    mv      a0, s0
+    addi    a1, t4, 1
+    call    comp_scratch_alloc
+    beqz    a0, .Lpm_oom
+
+    /* Copy raw path bytes + NUL */
+    lw      t4, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    lw      t5, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    mv      t6, a0
+    add     a2, t5, t4
+.Lpm_pcpy:
+    bgeu    t5, a2, .Lpm_pcpy_done
+    lbu     a3, 0(t5)
+    sb      a3, 0(t6)
+    addi    t5, t5, 1
+    addi    t6, t6, 1
+    j       .Lpm_pcpy
+.Lpm_pcpy_done:
+    sb      zero, 0(t6)
+
+    /* Fill CompImp[num_imps] and append to mods[mod_idx].imp_head/tail */
+    lw      t2, COMP_OFF_NUM_IMPS(s0)
+    lw      t3, COMP_OFF_IMPS(s0)
+    slli    t5, t2, 4               /* * CIMP_SIZE (16) */
+    add     t3, t3, t5
+    li      t5, COMP_NONE
+    sh      t5, CIMP_OFF_NEXT(t3)
+    sh      s3, CIMP_OFF_PREFIX_SYM(t3)
+    sh      zero, CIMP_OFF_TARGET_KIND(t3)
+    sh      zero, CIMP_OFF_TARGET_ID(t3)
+    sw      a0, CIMP_OFF_RAW_PATH_PTR(t3)
+    sw      t4, CIMP_OFF_RAW_PATH_LEN(t3)
+
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s1, t1
+    add     t0, t0, t1
+    lhu     t6, CMOD_OFF_IMP_HEAD(t0)
+    beq     t6, t5, .Lpm_imp_first
+    lhu     t6, CMOD_OFF_IMP_TAIL(t0)
+    lw      t5, COMP_OFF_IMPS(s0)
+    slli    t6, t6, 4
+    add     t5, t5, t6
+    sh      t2, CIMP_OFF_NEXT(t5)
+    sh      t2, CMOD_OFF_IMP_TAIL(t0)
+    j       .Lpm_imp_inc
+.Lpm_imp_first:
+    sh      t2, CMOD_OFF_IMP_HEAD(t0)
+    sh      t2, CMOD_OFF_IMP_TAIL(t0)
+.Lpm_imp_inc:
+    addi    t2, t2, 1
+    sw      t2, COMP_OFF_NUM_IMPS(s0)
+
+    mv      a0, s0
+    call    _p_advance              /* consume path str */
+    bnez    a0, .Lpm_ret
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpm_ret
+    j       .Lpm_imp_loop
+
+    /* Parse top-level statements until EOF */
+.Lpm_body:
+    mv      a0, s0
+    li      a1, TOK_EOF
+    call    _parse_stmts
+    bnez    a0, .Lpm_ret
+
+    /* Save module-level var_count & emit OP_HALT_MOD */
+    lw      t0, COMP_OFF_SCOPES(s0)
+    li      t1, CSCOPE_SIZE
+    mul     t1, s2, t1
+    add     t0, t0, t1
+    lhu     t2, CSCOPE_OFF_VAR_COUNT(t0)
+
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s1, t1
+    add     t0, t0, t1
+    sh      t2, CMOD_OFF_VAR_COUNT(t0)
+
+    mv      a0, s0
+    li      a1, OP_HALT_MOD
+    call    _emit_u8
+    j       .Lpm_ret
+
+.Lpm_syn:
+    li      a0, ITTY_ERR_SYNTAX
+    j       .Lpm_ret
+.Lpm_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    j       .Lpm_ret
+.Lpm_err_a1:
+    mv      a0, a1
+.Lpm_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size comp_parse_module, . - comp_parse_module

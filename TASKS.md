@@ -39,10 +39,10 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **Add Stage 2a lexer unit tests in `ittytest` (`itty_lex_test.S`):** All token kinds, keyword-prefix IDs, string escapes & raw CP437 bytes, 31-bit literal edge values & overflows, `(line, col)` tracking, and all `ERR_LEX` / buffer-overflow error modes.
 
 ### Stage 2b — Module Loader, Parser & Phase 2 Static Resolver (`oasis32/core/`)
-- [ ] **DFS module graph loader (`itty_load.S`):** `lib/path:path_resolve` canonicalization, `VISITING`/`VISITED` cycle detection (`ERR_LOAD`), NUL-byte path rejection, `"sys"`/`"val"` stdlib dispatch, post-order module list.
-- [ ] **Recursive-descent parser & compact byte-stream emitter (`itty_parse.S`):** 1-token lookahead over `itty_lex_next`, bounded `parse_depth` (`ERR_RESOURCE`), scope tree, hoisted `var` tracking, 1–3 B bytecode emission, fixed 3-byte placeholder slots for unresolved identifiers, `FnMeta` & constant pool.
-- [ ] **Phase 2 static resolver & `"ITBC"` serializer (`itty_resolve.S`):** Duplicate decl/param & module-vs-import collision checks (`ERR_NAME`), `_` privacy filtering, prefixing, first-import-wins, top-level `ret` check (`ERR_CALL`), in-place fixup patching, final `"ITBC"` blob output.
-- [ ] **Add Stage 2b compiler unit tests in `ittytest` (`itty_compile_test.S`):** Syntax errors, cycle detection, `lib/path` normalization, hoisted shadowing, collision/read-only `ERR_NAME`, top-level `ret` `ERR_CALL`, and `"ITBC"` output verification.
+- [x] **DFS module graph loader (`itty_load.S` / `itty_compile.S`):** `lib/path:path_resolve` canonicalization, `VISITING`/`VISITED` cycle detection (`ERR_LOAD`), NUL-byte path rejection, `"sys"`/`"val"` stdlib dispatch, post-order module list.
+- [x] **Recursive-descent parser & compact byte-stream emitter (`itty_parse.S`):** 1-token lookahead over `itty_lex_next`, bounded `parse_depth` (`ERR_RESOURCE`), scope tree, hoisted `var` tracking, 1–3 B bytecode emission, fixed 3-byte placeholder slots for unresolved identifiers, `FnMeta` & constant pool.
+- [x] **Phase 2 static resolver & `"ITBC"` serializer (`itty_compile.S`, `itty_comp_tbl.S`):** Duplicate decl/param & module-vs-import collision checks (`ERR_NAME`), `_` privacy filtering, prefixing, first-import-wins, top-level `ret` check (`ERR_CALL`), in-place fixup patching, final `"ITBC"` blob output.
+- [x] **Add Stage 2b compiler unit tests in `ittytest` (`itty_compile_test.S`):** Syntax errors, cycle detection, `lib/path` normalization, hoisted shadowing, collision/read-only `ERR_NAME`, top-level `ret` `ERR_CALL`, and `"ITBC"` output verification.
 
 ### Stage 3 — Bytecode VM & `val`/`sys` Standard Library (`oasis32/core/`)
 - [ ] **Iterative bytecode VM (`itty_vm.S`):** Byte-stream fetch/decode loop, `vstack`/`cstack` bounds checks (`ERR_RESOURCE`), GC-safe `OP_CALL`/`OP_RET`, `itty_fatal` `abort_jmpbuf` unwinding, periodic `host_ops->yield` hook.
