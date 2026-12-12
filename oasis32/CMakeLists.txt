@@ -28,6 +28,7 @@ add_subdirectory("${OASIS32_DIR}/lib" oasis32_lib EXCLUDE_FROM_ALL)
 add_library(itty_core STATIC
     core/src/itty_gc.S
     core/src/itty_arith.S
+    core/src/itty_lex.S
 )
 target_include_directories(itty_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
@@ -47,6 +48,7 @@ oasis32_add_dos_executable(ittytest
     ittytest/test_sink_dos.S
     ittytest/itty_arith_test.S
     ittytest/itty_gc_test.S
+    ittytest/itty_lex_test.S
 )
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core

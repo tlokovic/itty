@@ -33,12 +33,16 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - GC tests: allocation alignment, unreachable reclamation, root rewriting, shared DAG `eq` identity, cyclic vectors (`vpush(v, v)`), `spush`/`vpush` growth across GC, repeated semi-space flips, and clean OOM on tiny heaps.
   - Arithmetic tests: `INT31_MIN` (`-1073741824`) / `INT31_MAX` (`1073741823`) boundaries, overflow detection, truncation-toward-zero `div`/`mod`, 64-bit `muldiv` corner cases, and `0..30` shift bounds.
 
-### Stage 2 — Lexer, Module Loader, Parser & Bytecode Compiler (`oasis32/core/`)
-- [ ] **CP437 lexer (`itty_lex.S`):** Whitespace/comments, printable-ASCII guard, keywords vs. IDs, overflow-safe 31-bit decimal literals, string escapes (`\" \\ \n \r \t \b \xHH`), `(line, col)` tracking, and `ERR_LEX` reporting.
+### Stage 2a — Bytecode Spec Header & Pull-Based CP437 Lexer (`oasis32/core/`)
+- [x] **Define bytecode image (`"ITBC"`), opcode, builtin-ID & token constants (`itty_bc.h`):** Pure `#define` header for the offset-based `"ITBC"` binary blob (`ModMeta`, `FnMeta`, `StrMeta`), 1–3 B byte-stream opcodes, `sys`/`val` builtin IDs, token kinds, `itty_lex_ctx`, and `itty_tok`.
+- [x] **Implement pull-based CP437 lexer (`itty_lex.S`):** `itty_lex_init` / `itty_lex_next` (zero token-array allocation; caller-provided string decode buffer) handling whitespace, `//` comments, printable-ASCII guard, 7 keywords vs. IDs, overflow-safe 31-bit decimal literals (returning tagged fixnums), string escapes (`\" \\ \n \r \t \b \xHH` incl. `\x00`), `(line, col)` tracking, and `ERR_LEX` / `ERR_RESOURCE`.
+- [x] **Add Stage 2a lexer unit tests in `ittytest` (`itty_lex_test.S`):** All token kinds, keyword-prefix IDs, string escapes & raw CP437 bytes, 31-bit literal edge values & overflows, `(line, col)` tracking, and all `ERR_LEX` / buffer-overflow error modes.
+
+### Stage 2b — Module Loader, Parser & Phase 2 Static Resolver (`oasis32/core/`)
 - [ ] **DFS module graph loader (`itty_load.S`):** `lib/path:path_resolve` canonicalization, `VISITING`/`VISITED` cycle detection (`ERR_LOAD`), NUL-byte path rejection, `"sys"`/`"val"` stdlib dispatch, post-order module list.
-- [ ] **Recursive-descent parser & compact byte-stream emitter (`itty_parse.S`):** Bounded `parse_depth` (`ERR_RESOURCE`), scope tree, hoisted `var` tracking, 1–3 B bytecode emission, fixed 3-byte placeholder slots for unresolved identifiers, `FnMeta` & constant pool.
-- [ ] **Phase 2 static resolver (`itty_resolve.S`):** Duplicate decl/param & module-vs-import collision checks (`ERR_NAME`), `_` privacy filtering, prefixing, first-import-wins, top-level `ret` check (`ERR_CALL`), in-place fixup patching.
-- [ ] **Stage 2 unit tests in `ittytest`:** Lexer edge cases, syntax errors, cycle detection, hoisted shadowing, and fixup resolution.
+- [ ] **Recursive-descent parser & compact byte-stream emitter (`itty_parse.S`):** 1-token lookahead over `itty_lex_next`, bounded `parse_depth` (`ERR_RESOURCE`), scope tree, hoisted `var` tracking, 1–3 B bytecode emission, fixed 3-byte placeholder slots for unresolved identifiers, `FnMeta` & constant pool.
+- [ ] **Phase 2 static resolver & `"ITBC"` serializer (`itty_resolve.S`):** Duplicate decl/param & module-vs-import collision checks (`ERR_NAME`), `_` privacy filtering, prefixing, first-import-wins, top-level `ret` check (`ERR_CALL`), in-place fixup patching, final `"ITBC"` blob output.
+- [ ] **Add Stage 2b compiler unit tests in `ittytest` (`itty_compile_test.S`):** Syntax errors, cycle detection, `lib/path` normalization, hoisted shadowing, collision/read-only `ERR_NAME`, top-level `ret` `ERR_CALL`, and `"ITBC"` output verification.
 
 ### Stage 3 — Bytecode VM & `val`/`sys` Standard Library (`oasis32/core/`)
 - [ ] **Iterative bytecode VM (`itty_vm.S`):** Byte-stream fetch/decode loop, `vstack`/`cstack` bounds checks (`ERR_RESOURCE`), GC-safe `OP_CALL`/`OP_RET`, `itty_fatal` `abort_jmpbuf` unwinding, periodic `host_ops->yield` hook.

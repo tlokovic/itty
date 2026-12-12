@@ -51,6 +51,7 @@ _run_all_tests:
 
     call    test_itty_arith_unit
     call    test_itty_gc_unit
+    call    test_itty_lex_unit
 
     lw      ra, 12(sp)
     addi    sp, sp, 16
@@ -58,5 +59,5 @@ _run_all_tests:
 .size _run_all_tests, . - _run_all_tests
 
 .section .rodata
-str_banner:     .asciz "=== ittytest (Stage 1 unit tests) ===\n"
+str_banner:     .asciz "=== ittytest (unit tests) ===\n"
 str_all_pass:   .asciz "All tests passed.\n"

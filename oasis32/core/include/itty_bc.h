@@ -1,0 +1,174 @@
+/*
+ * ============================================================================
+ * Itty Compiler & VM — Bytecode Blob ("ITBC"), Opcodes, Builtins & Lexer ABI
+ * ============================================================================
+ * RULE: Pure #define integer/hex expressions and C-style comments only
+ *       (safe for direct #include in `.S` RISC-V assembly).
+ *
+ * Reference: oasis32/README.md §5–§6, README.md §Grammar & §Standard Library
+ * ============================================================================
+ */
+
+#ifndef ITTY_BC_H
+#define ITTY_BC_H
+
+/* ----------------------------------------------------------------------------
+ * Self-Contained Position-Independent Bytecode Image Header ("ITBC", 48 B)
+ * All offsets are byte offsets relative to `blob_base`.
+ * ---------------------------------------------------------------------------- */
+#define ITBC_MAGIC                  0x43425449  /* ASCII "ITBC" little-endian */
+#define ITBC_HDR_OFF_MAGIC          0x00
+#define ITBC_HDR_OFF_TOTAL_SIZE     0x04        /* 4-byte aligned total bytes */
+#define ITBC_HDR_OFF_NUM_MODS       0x08
+#define ITBC_HDR_OFF_NUM_FNS        0x0C
+#define ITBC_HDR_OFF_NUM_CINTS      0x10
+#define ITBC_HDR_OFF_NUM_CSTRS      0x14
+#define ITBC_HDR_OFF_MODS_OFF       0x18        /* -> ModMeta[num_mods] */
+#define ITBC_HDR_OFF_FNS_OFF        0x1C        /* -> FnMeta[num_fns] */
+#define ITBC_HDR_OFF_CINTS_OFF      0x20        /* -> uint32_t[num_cints] */
+#define ITBC_HDR_OFF_CSTRS_OFF      0x24        /* -> StrMeta[num_cstrs] */
+#define ITBC_HDR_OFF_CODE_OFF       0x28        /* -> byte-stream bytecode */
+#define ITBC_HDR_OFF_CODE_LEN       0x2C
+#define ITBC_HDR_SIZE               0x30
+
+/* ModMeta (8 B each, 4-byte aligned) */
+#define ITBC_MOD_OFF_ENTRY_IP       0x00        /* byte offset into code */
+#define ITBC_MOD_OFF_VAR_COUNT      0x04        /* module-scope var slots */
+#define ITBC_MOD_SIZE               0x08
+
+/* FnMeta (8 B each, 4-byte aligned) */
+#define ITBC_FN_OFF_ENTRY_IP        0x00        /* byte offset into code */
+#define ITBC_FN_OFF_PARAM_COUNT     0x04        /* u16 */
+#define ITBC_FN_OFF_VAR_COUNT       0x06        /* u16 */
+#define ITBC_FN_SIZE                0x08
+
+/* StrMeta (8 B each, 4-byte aligned) */
+#define ITBC_STR_OFF_DATA_OFF       0x00        /* byte offset from blob_base */
+#define ITBC_STR_OFF_LEN            0x04        /* raw byte length */
+#define ITBC_STR_SIZE               0x08
+
+/* ----------------------------------------------------------------------------
+ * Compact Byte-Stream Bytecode Opcodes (1..3 bytes per instruction)
+ * ---------------------------------------------------------------------------- */
+#define OP_NOP                      0x00        /* 1B: no-op */
+#define OP_POP                      0x01        /* 1B: discard vstack top */
+#define OP_POP_ENV                  0x02        /* 1B: cur_env = cur_env.parent */
+#define OP_RET                      0x03        /* 1B: return vstack top */
+#define OP_FALLOFF                  0x04        /* 1B: fatal ERR_CALL */
+#define OP_HALT_MOD                 0x05        /* 1B: end of module top-level */
+
+#define OP_CONST_I8                 0x06        /* 2B: s8 -> push (s8 << 1) */
+#define OP_CONST_INT                0x07        /* 3B: u16 -> push cints[u16] */
+#define OP_CONST_STR                0x08        /* 3B: u16 -> fresh Str cstrs[u16] */
+#define OP_CONST_BUILTIN            0x09        /* 2B: u8 -> push VAL_BUILTIN(u8) */
+#define OP_MAKE_CLOSURE             0x0A        /* 3B: u16 -> Closure(env, fn_id) */
+
+#define OP_INIT_LOCAL               0x0B        /* 2B: u8 -> cur_env.slot[u8]=pop */
+#define OP_GET_LOCAL                0x0C        /* 2B: u8 -> push cur_env.slot[u8] */
+#define OP_SET_LOCAL                0x0D        /* 2B: u8 -> cur_env.slot[u8]=pop */
+#define OP_GET_UPVAL                0x0E        /* 3B: d8, s8 */
+#define OP_SET_UPVAL                0x0F        /* 3B: d8, s8 */
+#define OP_GET_MOD                  0x10        /* 3B: m8, s8 */
+
+#define OP_PUSH_ENV                 0x11        /* 2B: u8 -> push Env(u8 slots) */
+#define OP_JMP                      0x12        /* 3B: s16 -> ip += s16 */
+#define OP_JMP_IF_FALSE             0x13        /* 3B: s16 -> pop cond; if 0 jmp */
+#define OP_CALL                     0x14        /* 2B: u8 -> call with argc=u8 */
+
+/* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
+#define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
+#define OP_UNRES_SET                0xFF        /* 3B: placeholder for id assign */
+
+/* ----------------------------------------------------------------------------
+ * Standard Library Builtin IDs (encoded in VAL_BUILTIN: (id << 8) | 0x15)
+ * ---------------------------------------------------------------------------- */
+/* sys module (0..2) */
+#define ITTY_BI_ARGV                0
+#define ITTY_BI_EXIT                1
+#define ITTY_BI_PRINT               2
+/* val module (3..43) */
+#define ITTY_BI_EQ                  3
+#define ITTY_BI_NE                  4
+#define ITTY_BI_ISINT               5
+#define ITTY_BI_ISSTR               6
+#define ITTY_BI_ISVEC               7
+#define ITTY_BI_ISFUN               8
+#define ITTY_BI_AND                 9
+#define ITTY_BI_OR                  10
+#define ITTY_BI_NOT                 11
+#define ITTY_BI_ADD                 12
+#define ITTY_BI_SUB                 13
+#define ITTY_BI_MUL                 14
+#define ITTY_BI_DIV                 15
+#define ITTY_BI_MOD                 16
+#define ITTY_BI_NEG                 17
+#define ITTY_BI_MULDIV              18
+#define ITTY_BI_LT                  19
+#define ITTY_BI_LE                  20
+#define ITTY_BI_GT                  21
+#define ITTY_BI_GE                  22
+#define ITTY_BI_BAND                23
+#define ITTY_BI_BOR                 24
+#define ITTY_BI_BXOR                25
+#define ITTY_BI_BNOT                26
+#define ITTY_BI_SHL                 27
+#define ITTY_BI_SHR_S               28
+#define ITTY_BI_SHR_U               29
+#define ITTY_BI_STR                 30
+#define ITTY_BI_SLEN                31
+#define ITTY_BI_SGET                32
+#define ITTY_BI_SSET                33
+#define ITTY_BI_SPUSH               34
+#define ITTY_BI_SPOP                35
+#define ITTY_BI_SCAT                36
+#define ITTY_BI_FMT                 37
+#define ITTY_BI_VEC                 38
+#define ITTY_BI_VLEN                39
+#define ITTY_BI_VGET                40
+#define ITTY_BI_VSET                41
+#define ITTY_BI_VPUSH               42
+#define ITTY_BI_VPOP                43
+#define ITTY_BI_COUNT               44
+
+/* ----------------------------------------------------------------------------
+ * Lexer Token Kinds
+ * ---------------------------------------------------------------------------- */
+#define TOK_EOF                     0
+#define TOK_ID                      1
+#define TOK_INT                     2
+#define TOK_STR                     3
+#define TOK_LPAREN                  4           /* ( */
+#define TOK_RPAREN                  5           /* ) */
+#define TOK_LCURLY                  6           /* { */
+#define TOK_RCURLY                  7           /* } */
+#define TOK_COMMA                   8           /* , */
+#define TOK_SEMI                    9           /* ; */
+#define TOK_EQUAL                   10          /* = */
+#define TOK_KW_IMP                  11          /* imp */
+#define TOK_KW_FUN                  12          /* fun */
+#define TOK_KW_VAR                  13          /* var */
+#define TOK_KW_RET                  14          /* ret */
+#define TOK_KW_IF                   15          /* if */
+#define TOK_KW_ELSE                 16          /* else */
+#define TOK_KW_WHILE                17          /* while */
+
+/* ----------------------------------------------------------------------------
+ * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)
+ * ---------------------------------------------------------------------------- */
+#define ITTY_LEX_OFF_SRC_PTR        0x00
+#define ITTY_LEX_OFF_SRC_END        0x04
+#define ITTY_LEX_OFF_CUR_PTR        0x08
+#define ITTY_LEX_OFF_LINE           0x0C
+#define ITTY_LEX_OFF_COL            0x10
+#define ITTY_LEX_OFF_STR_BUF        0x14
+#define ITTY_LEX_OFF_STR_CAP        0x18
+#define ITTY_LEX_CTX_SIZE           0x20
+
+#define ITTY_TOK_OFF_KIND           0x00        /* TOK_* */
+#define ITTY_TOK_OFF_VAL            0x04        /* ptr (ID/STR) or tagged fixnum (INT) */
+#define ITTY_TOK_OFF_LEN            0x08        /* byte length (ID/STR) */
+#define ITTY_TOK_OFF_LINE           0x0C        /* 1-based start line */
+#define ITTY_TOK_OFF_COL            0x10        /* 1-based start col */
+#define ITTY_TOK_SIZE               0x18
+
+#endif /* ITTY_BC_H */
