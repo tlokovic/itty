@@ -267,16 +267,10 @@ _start:
     li      a7, DOS_CONSOLE_PUTS
     ecall
 
-    /* Look up human-readable ERR_* name for code 1..8 */
-    li      t0, 1
-    blt     s2, t0, .Lc_err_num
-    li      t0, 8
-    bgt     s2, t0, .Lc_err_num
-    la      t1, _err_name_tbl
-    addi    t2, s2, -1
-    slli    t2, t2, 2
-    add     t1, t1, t2
-    lw      a0, 0(t1)
+    /* Print human-readable ERR_* name via shared itty_err_name */
+    mv      a0, s2
+    call    itty_err_name
+    beqz    a0, .Lc_err_num
     li      a7, DOS_CONSOLE_PUTS
     ecall
     j       .Lc_err_loc_chk
@@ -291,7 +285,7 @@ _start:
     ecall
 
 .Lc_err_loc_chk:
-    /* Print " at line:col" for ERR_LEX (2) or ERR_SYNTAX (3) */
+    /* Print " in <path> at line:col" for ERR_LEX (2) or ERR_SYNTAX (3) */
     li      t0, ITTY_ERR_LEX
     beq     s2, t0, .Lc_err_lex_loc
     li      t0, ITTY_ERR_SYNTAX
@@ -305,6 +299,24 @@ _start:
     lw      s3, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_LINE)(t1)
     lw      s0, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_COL)(t1)
 .Lc_err_print_loc:
+    /* Print " in <mod_path>" if cur_mod < num_mods */
+    la      t1, ittyc_scratch_buf
+    lw      t2, COMP_OFF_CUR_MOD(t1)
+    lw      t3, COMP_OFF_NUM_MODS(t1)
+    bgeu    t2, t3, .Lc_err_at
+    lw      t4, COMP_OFF_MODS(t1)
+    li      t5, CMOD_SIZE
+    mul     t2, t2, t5
+    add     t4, t4, t2
+    lw      s1, CMOD_OFF_PATH_PTR(t4)
+    beqz    s1, .Lc_err_at
+    la      a0, str_in_mod
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    mv      a0, s1
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+.Lc_err_at:
     la      a0, str_at_loc
     li      a7, DOS_CONSOLE_PUTS
     ecall
@@ -567,27 +579,10 @@ str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
 str_load_err:   .asciz "ERROR: cannot open source file or disk\n"
 str_write_err:  .asciz "ERROR: cannot write output executable\n"
 str_err_pfx:    .asciz "ERROR: "
+str_in_mod:     .asciz " in "
 str_at_loc:     .asciz " at "
 str_colon:      .asciz ":"
 str_nl:         .asciz "\n"
-str_err_load:   .asciz "ERR_LOAD"
-str_err_lex:    .asciz "ERR_LEX"
-str_err_syn:    .asciz "ERR_SYNTAX"
-str_err_name:   .asciz "ERR_NAME"
-str_err_type:   .asciz "ERR_TYPE"
-str_err_call:   .asciz "ERR_CALL"
-str_err_dom:    .asciz "ERR_DOMAIN"
-str_err_res:    .asciz "ERR_RESOURCE"
-.balign 4
-_err_name_tbl:
-    .word str_err_load
-    .word str_err_lex
-    .word str_err_syn
-    .word str_err_name
-    .word str_err_type
-    .word str_err_call
-    .word str_err_dom
-    .word str_err_res
 str_ok_pfx:     .asciz "Compiled "
 str_ok_mid:     .asciz " ("
 str_ok_end:     .asciz " bytes)\n"

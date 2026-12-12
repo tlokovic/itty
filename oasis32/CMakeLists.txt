@@ -34,6 +34,7 @@ add_library(itty_core STATIC
     core/src/itty_compile.S
     core/src/itty_vm.S
     core/src/itty_stdlib.S
+    core/src/itty_err.S
 )
 target_include_directories(itty_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"

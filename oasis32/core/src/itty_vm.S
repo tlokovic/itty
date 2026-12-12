@@ -681,7 +681,26 @@ itty_vm_run:
 .Lvm_oom:
     li      a1, ITTY_ERR_RESOURCE
 .Lvm_fatal_a1:
+    mv      s11, a1                 /* preserve error code */
+    lw      t0, VM_OFF_HOST_OPS(s0)
+    lw      s10, ITTY_HOST_OFF_WRITE_ERROR(t0)
+    beqz    s10, .Lvm_fatal_unwind
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_err_pfx
+    jalr    ra, s10, 0
+    mv      a0, s11
+    call    itty_err_name
+    beqz    a0, .Lvm_fatal_nl
+    mv      a1, a0
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    jalr    ra, s10, 0
+.Lvm_fatal_nl:
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_nl
+    jalr    ra, s10, 0
+.Lvm_fatal_unwind:
     mv      a0, s0
+    mv      a1, s11
     j       itty_vm_unwind
 
 .Lvm_bad_load:
@@ -693,6 +712,8 @@ itty_vm_run:
 .size itty_vm_run, . - itty_vm_run
 
 .section .rodata.itty_vm_jtab, "a", @progbits
+_vm_str_err_pfx:    .asciz "ERROR: "
+_vm_str_nl:         .asciz "\n"
 .balign 4
 _vm_op_jtab:
     .word .Lop_nop                  /* 0x00 OP_NOP */

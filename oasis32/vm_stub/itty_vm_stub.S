@@ -50,6 +50,9 @@ _start:
     j       .Lstub_ret
 
 .Lstub_oom:
+    la      a0, _stub_str_oom
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
     li      a0, ITTY_ERR_RESOURCE
 .Lstub_ret:
     lw      s1, 20(sp)
@@ -105,6 +108,15 @@ _stub_write_stdout:
     ret
 .size _stub_write_stdout, . - _stub_write_stdout
 
+.section .text._stub_write_error, "ax", @progbits
+.type   _stub_write_error, @function
+_stub_write_error:
+    mv      a0, a1                  /* a1 = cstr */
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    ret
+.size _stub_write_error, . - _stub_write_error
+
 .section .text._stub_yield, "ax", @progbits
 .type   _stub_yield, @function
 _stub_yield:
@@ -114,9 +126,10 @@ _stub_yield:
 .size _stub_yield, . - _stub_yield
 
 .section .rodata._stub_host_ops, "a", @progbits
+_stub_str_oom:  .asciz "ERROR: ERR_RESOURCE\n"
 .balign 4
 _stub_host_ops:
     .word   0                       /* read_file (unused) */
     .word   _stub_write_stdout
-    .word   0                       /* write_error */
+    .word   _stub_write_error
     .word   _stub_yield
