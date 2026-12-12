@@ -72,11 +72,13 @@
 #define ITTY_HDR_VALBUF             0xD5        /* sub 2: ValBuf { elem[...] } */
 #define ITTY_HDR_CLOSURE            0xDD        /* sub 3: Closure { env, fn_id } */
 #define ITTY_HDR_ENV                0xE5        /* sub 4: Env { parent, slot[...] } */
+#define ITTY_HDR_MAP                0xED        /* sub 5: Map { buf, len_fix } */
 
 /* Pre-built fixed-size headers */
 #define ITTY_HDR_STR_2W             ((2 << ITTY_HDR_CNT_SHIFT) | ITTY_HDR_STR)
 #define ITTY_HDR_VEC_2W             ((2 << ITTY_HDR_CNT_SHIFT) | ITTY_HDR_VEC)
 #define ITTY_HDR_CLOSURE_2W         ((2 << ITTY_HDR_CNT_SHIFT) | ITTY_HDR_CLOSURE)
+#define ITTY_HDR_MAP_2W             ((2 << ITTY_HDR_CNT_SHIFT) | ITTY_HDR_MAP)
 
 /* ----------------------------------------------------------------------------
  * Tag-Cancelled Byte Offsets from Tagged Heap Pointer (`p = raw_ptr | 3`)
@@ -95,6 +97,11 @@
 #define ITTY_VEC_OFF_BUF            1
 #define ITTY_VEC_OFF_LEN            5
 #define ITTY_VEC_SIZE               16
+
+#define ITTY_MAP_OFF_BUF            1
+#define ITTY_MAP_OFF_LEN            5
+#define ITTY_MAP_SIZE               16
+#define ITTY_MAP_INIT_CAP           4
 
 #define ITTY_CLO_OFF_ENV            1
 #define ITTY_CLO_OFF_FNID           5

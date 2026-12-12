@@ -1342,3 +1342,124 @@ var x = !"a";
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
+
+# ---------------------------------------------------------------------------
+# 13. Maps
+# ---------------------------------------------------------------------------
+
+@TEST map_basic_and_literal
+imp "sys";
+imp "val";
+var m = map("x", 10, "y", 20, "x", 30, 1, "one", "1", "str_one");
+print(ismap(m), ismap(1), ismap(vec()), ismap("a"), ",");
+print(mlen(m), ",", mget(m, "x"), ",", mget(m, "y"), ",", mget(m, 1), ",", mget(m, "1"), ",");
+print(mhas(m, "x"), mhas(m, "z"), ",", mget(m, "z", -99), ",", mget(m, "x", -99), ",");
+print(m, ",", fmt(m), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1000,4,30,20,one,str_one,10,-99,30,<map>,<map>
+@END_TEST
+
+@TEST map_mutation_delete_and_rehash
+imp "sys";
+imp "val";
+var m = map();
+var i = 0;
+while (i < 25) {
+  mset(m, i, i * 10);
+  mset(m, fmt("k", i), i * 100);
+  i = i + 1;
+}
+print(mlen(m), ",");
+var d1 = mdel(m, 5);
+var d2 = mdel(m, 5);
+var d3 = mdel(m, "k12");
+var d4 = mdel(m, "missing");
+print(d1, d2, d3, d4, ",", mlen(m), ",", mhas(m, 5), mhas(m, "k12"), ",");
+// Verify remaining entries survived backward-shift delete & rehash
+var sum = 0;
+var j = 0;
+while (j < 25) {
+  sum = sum + mget(m, j, 0) + mget(m, fmt("k", j), 0);
+  j = j + 1;
+}
+print(sum, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+50,1010,48,00,31750
+@END_TEST
+
+@TEST map_string_key_snapshot_and_mkeys
+imp "sys";
+imp "val";
+var k = "abc";
+var m = map();
+mset(m, k, 42);
+sset(k, 0, 90);
+print(mhas(m, "abc"), mhas(m, "Zbc"), ",", mget(m, "abc"), ",");
+var ks = mkeys(m);
+print(vlen(ks), ",", vget(ks, 0), ",");
+sset(vget(ks, 0), 0, 88);
+print(mhas(m, "abc"), mhas(m, "Xbc"), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,42,1,abc,10
+@END_TEST
+
+@TEST map_equality_and_cycle
+imp "sys";
+imp "val";
+var m1 = map("a", 1);
+var m2 = map("a", 1);
+mset(m1, "self", m1);
+print(eq(m1, m1), eq(m1, m2), m1 == m1, m1 == m2, m1 != m2, ",", mget(m1, "self") == m1, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10101,1
+@END_TEST
+
+@TEST map_err_odd_args
+imp "val";
+var m = map("a", 1, "b");
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_missing_key
+imp "val";
+var m = map("a", 1);
+mget(m, "b");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_vec
+imp "val";
+var m = map();
+mset(m, vec(), 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_map
+imp "val";
+var m = map();
+mhas(m, m);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_fun
+imp "val";
+var m = map();
+mdel(m, fun() { ret 0; });
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_mget_arity
+imp "val";
+mget(map());
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST

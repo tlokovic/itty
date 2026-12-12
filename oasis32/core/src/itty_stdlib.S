@@ -61,7 +61,9 @@ _eq_vals:
     bne     t0, t1, .Leq_no
 
     li      t2, ITTY_HDR_VEC
-    beq     t0, t2, .Leq_vec
+    beq     t0, t2, .Leq_ref
+    li      t2, ITTY_HDR_MAP
+    beq     t0, t2, .Leq_ref
     li      t2, ITTY_HDR_STR
     bne     t0, t2, .Leq_no         /* Closure never compares equal */
 
@@ -85,7 +87,7 @@ _eq_vals:
     addi    t2, t2, 1
     j       .Leq_scmp
 
-.Leq_vec:
+.Leq_ref:
     beq     a0, a1, .Leq_yes
 .Leq_no:
     li      a0, 0
@@ -165,12 +167,18 @@ _fmt_val_slice:
     beq     t0, t1, .Lfvs_str
     li      t1, ITTY_HDR_VEC
     beq     t0, t1, .Lfvs_vec
+    li      t1, ITTY_HDR_MAP
+    beq     t0, t1, .Lfvs_map
 .Lfvs_fun:
     la      a0, _str_fun_lit
     li      a1, 5
     ret
 .Lfvs_vec:
     la      a0, _str_vec_lit
+    li      a1, 5
+    ret
+.Lfvs_map:
+    la      a0, _str_map_lit
     li      a1, 5
     ret
 .Lfvs_str:
@@ -788,6 +796,102 @@ itty_call_builtin:
     call    itty_vec_pop
     j       .Lbi_ret
 
+.Lbi_ismap:
+    li      t0, 1; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type
+    slli    a0, a0, 1
+    j       .Lbi_ok
+
+.Lbi_map:
+    andi    t0, s2, 1
+    bnez    t0, .Lbi_err_call       /* odd arg count */
+    mv      a0, s0
+    call    itty_map_new
+    bnez    a1, .Lbi_err_a1
+    mv      s3, a0                  /* s3 = map (refreshed by each itty_map_set) */
+    li      s4, 0                   /* s4 = arg index */
+.Lbm_loop:
+    bgeu    s4, s2, .Lbm_done
+    slli    t0, s4, 2
+    add     t0, s1, t0
+    mv      a0, s0
+    mv      a1, s3
+    lw      a2, 0(t0)               /* key */
+    lw      a3, 4(t0)               /* val */
+    call    itty_map_set
+    bnez    a1, .Lbi_err_a1
+    mv      s3, a0
+    addi    s4, s4, 2
+    j       .Lbm_loop
+.Lbm_done:
+    mv      a0, s3
+    j       .Lbi_ok
+
+.Lbi_mlen:
+    li      t0, 1; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      t0, 0(s1)
+    lw      a0, ITTY_MAP_OFF_LEN(t0)
+    j       .Lbi_ok
+
+.Lbi_mhas:
+    li      t0, 2; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      a0, 0(s1)
+    lw      a1, 4(s1)
+    call    itty_map_get            /* a1 = 1 found, 0 missing, >1 ERR_* */
+    li      t0, 1
+    bgtu    a1, t0, .Lbi_err_a1
+    slli    a0, a1, 1
+    j       .Lbi_ok
+
+.Lbi_mget:
+    li      t0, 2
+    beq     s2, t0, .Lbmg_argc_ok
+    li      t0, 3
+    bne     s2, t0, .Lbi_err_call
+.Lbmg_argc_ok:
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      a0, 0(s1)
+    lw      a1, 4(s1)
+    call    itty_map_get            /* a0 = val, a1 = 1 found, 0 missing, >1 ERR_* */
+    li      t0, 1
+    beq     a1, t0, .Lbi_ok
+    bnez    a1, .Lbi_err_a1
+    li      t0, 3
+    bne     s2, t0, .Lbi_err_domain
+    lw      a0, 8(s1)               /* default value */
+    j       .Lbi_ok
+
+.Lbi_mset:
+    li      t0, 3; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    mv      a0, s0
+    lw      a1, 0(s1)
+    lw      a2, 4(s1)
+    lw      a3, 8(s1)
+    call    itty_map_set
+    bnez    a1, .Lbi_err_a1
+    j       .Lbi_ret_zero
+
+.Lbi_mdel:
+    li      t0, 2; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      a0, 0(s1)
+    lw      a1, 4(s1)
+    call    itty_map_del
+    bnez    a1, .Lbi_err_a1
+    slli    a0, a0, 1
+    j       .Lbi_ok
+
+.Lbi_mkeys:
+    li      t0, 1; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_MAP; call _is_obj_type; beqz a0, .Lbi_err_type
+    mv      a0, s0
+    lw      a1, 0(s1)
+    call    itty_map_keys
+    j       .Lbi_ret
+
 /* === Shared return tails === */
 .Lbi_ret_zero:
     li      a0, ITTY_FIX_ZERO
@@ -821,6 +925,7 @@ itty_call_builtin:
 .section .rodata.itty_stdlib, "a", @progbits
 _str_fun_lit:   .ascii "<fun>"
 _str_vec_lit:   .ascii "<vec>"
+_str_map_lit:   .ascii "<map>"
 
 .balign 4
 _bi_jtab:
@@ -868,3 +973,11 @@ _bi_jtab:
     .word .Lbi_vset     /* 41 */
     .word .Lbi_vpush    /* 42 */
     .word .Lbi_vpop     /* 43 */
+    .word .Lbi_ismap    /* 44 */
+    .word .Lbi_map      /* 45 */
+    .word .Lbi_mlen     /* 46 */
+    .word .Lbi_mhas     /* 47 */
+    .word .Lbi_mget     /* 48 */
+    .word .Lbi_mset     /* 49 */
+    .word .Lbi_mdel     /* 50 */
+    .word .Lbi_mkeys    /* 51 */

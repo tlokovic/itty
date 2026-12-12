@@ -27,6 +27,7 @@ add_subdirectory("${OASIS32_DIR}/lib" oasis32_lib EXCLUDE_FROM_ALL)
 # Pure RAM-testable Itty core library (zero BIOS/DOS/OAFS dependencies)
 add_library(itty_core STATIC
     core/src/itty_gc.S
+    core/src/itty_map.S
     core/src/itty_arith.S
     core/src/itty_lex.S
     core/src/itty_comp_tbl.S

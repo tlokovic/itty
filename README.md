@@ -17,7 +17,7 @@ var make_summer = fun(step) {
   ret fun(items) {
     var i = 0;
     while (i < vlen(items)) {
-      var val = vget(items, i);
+      var val = items[i];
       if (val > 0) {
         total = total + val * step;
       } else {
@@ -43,14 +43,15 @@ print(scat(label, fmt(res), "\n")); // Prints "Result: 50"
 
 ## Value Types
 
-Itty has four value types, all of which reside on the garbage-collected heap:
+Itty has five value types, all of which reside on the garbage-collected heap:
 
 * **31-bit signed integers**, represented in two's complement (range `-1,073,741,824` to `1,073,741,823`). Signed arithmetic overflow and division or modulo by zero produce `ERR_DOMAIN`. Signed division and modulo (including `muldiv`) truncate toward zero, so the remainder has the same sign as the dividend. Bitwise operations operate directly on the 31-bit two's-complement bit pattern and do not overflow; shift counts must be in `0..30` (any value outside `0..30` produces `ERR_DOMAIN`).
 * **Mutable heterogeneous vectors** containing arbitrary values, indexed from `0`. Accessing a negative index or an index greater than or equal to the vector's length produces `ERR_DOMAIN`.
 * **Mutable strings**, which are raw byte arrays supporting all byte values (`0x00..0xFF`), including `0x00` as ordinary data, and interpreted as CP437 when used as text. Strings are indexed from `0`; accessing a negative index or an index greater than or equal to the string's length produces `ERR_DOMAIN`. An implementation may internally append a hidden trailing `0x00` byte to simplify interoperability with its host environment, but any such terminator is not part of the language specification or visible to Itty programs.
+* **Mutable heterogeneous maps** associating **integer or string keys** with arbitrary values. Supplying any non-integer, non-string value (such as a vector, map, or function) as a map key produces `ERR_TYPE`. Map keys are matched by value equality (an integer key and a string key are never equal, e.g., `1` and `"1"` are distinct keys). Because strings are mutable, inserting a string key stores a snapshot of its byte contents at insertion time, so mutating the original string afterward does not affect the map's key; likewise, `mkeys()` returns newly allocated copies of string keys.
 * **Function objects**, including user-defined closures and standard library functions.
 
-Value equality (`eq`) compares integers by value, strings byte-for-byte by value, and vectors by reference identity. Comparing values of different types, or comparing any function object (including two function objects), always returns `0`.
+Value equality (`eq`, `==`) compares integers by value, strings byte-for-byte by value, and vectors and maps by reference identity. Comparing values of different types, or comparing any function object (including two function objects), always returns `0`.
 
 Evaluating a string literal behaves as if it allocates a fresh mutable string on each evaluation, so mutating the resulting string does not affect subsequent evaluations of the same literal. Implementations are free to use optimizations such as copy-on-write or static analysis provided they preserve this observable behavior.
 
@@ -68,7 +69,7 @@ All language-level errors—as well as runtime resource exhaustion such as out-o
 | `4` | `ERR_NAME` | Undeclared identifier, reading or assigning an uninitialized variable, duplicate declaration or parameter in the same scope, module-scope collision with an imported binding, assigning to a read-only imported binding. |
 | `5` | `ERR_TYPE` | Wrong argument type, non-integer condition in `if`/`while`, calling a non-function. |
 | `6` | `ERR_CALL` | Wrong argument count, `ret` outside a function, falling off the end of a function without `ret`. |
-| `7` | `ERR_DOMAIN` | 31-bit signed integer overflow, division or modulo by zero, shift count outside `0..30`, negative string length, out-of-bounds string or vector index, `spop`/`vpop` on an empty string or vector. |
+| `7` | `ERR_DOMAIN` | 31-bit signed integer overflow, division or modulo by zero, shift count outside `0..30`, negative string length, out-of-bounds string or vector index, missing key in `m[k]` or 2-argument `mget`, `spop`/`vpop` on an empty string or vector. |
 | `8` | `ERR_RESOURCE` | Out of memory, call-stack overflow, or exceeding implementation limits. |
 
 Lexical and syntax errors (`ERR_LEX` and `ERR_SYNTAX`) in any reachable module must be rejected before execution of any module begins. For all other errors, an implementation must report the error no later than the point at which the erroneous condition is reached during execution, and is permitted to detect and report it earlier (for example, statically). A program containing a semantic error in unexecuted code is invalid, and implementations may either reject it statically or only if the code is reached. No guarantees are made about program behavior or side effects if the program eventually encounters an error.
@@ -94,7 +95,13 @@ Operator precedence from lowest to highest (all binary operators are left-associ
 | 5 | `+`, `-` | Signed 31-bit integer add / subtract (overflow → `ERR_DOMAIN`) |
 | 6 | `*`, `/`, `%` | Signed 31-bit integer mul / truncating div / rem (overflow or div0 → `ERR_DOMAIN`) |
 | 7 | unary `-`, `!` | Signed 31-bit negation (`-(-1073741824)` → `ERR_DOMAIN`), logical NOT |
-| 8 (highest) | `expr(...)`, `(expr)` | Function call, parenthesized grouping |
+| 8 (highest) | `expr(...)`, `expr[expr]`, `(expr)` | Function call, indexing, parenthesized grouping |
+
+Indexing (`a[b]`) and indexed assignment (`a[b] = val;`) work on vectors, strings, and maps, evaluating strictly left-to-right (`a`, then `b`, then `val` for assignment):
+* **Vectors:** `v[i]` behaves identically to `vget(v, i)`, and `v[i] = val;` behaves identically to `vset(v, i, val)` (`ERR_TYPE` if `i` is not an integer, `ERR_DOMAIN` if out of bounds).
+* **Strings:** `s[i]` behaves identically to `sget(s, i)` (returning `0..255`), and `s[i] = byte;` behaves identically to `sset(s, i, byte)` (`ERR_TYPE` if `i` or `byte` is not an integer, `ERR_DOMAIN` if out of bounds).
+* **Maps:** `m[k]` behaves identically to 2-argument `mget(m, k)` (`ERR_DOMAIN` if `k` is missing), and `m[k] = val;` behaves identically to `mset(m, k, val)` (`ERR_TYPE` if `k` is not an integer or string).
+* Indexing any non-container value (such as an integer or function) produces `ERR_TYPE`. Indexed assignment is a statement form (like `id = expr;`), not an expression, and requires the left-hand side to be an unparenthesized index expression `a[b]`.
 
 ## Lexical Scoping and Environments
 
@@ -188,6 +195,8 @@ lparen         = "(" ;
 rparen         = ")" ;
 lcurly         = "{" ;
 rcurly         = "}" ;
+lbrack         = "[" ;
+rbrack         = "]" ;
 comma          = "," ;
 semi           = ";" ;
 equal          = "=" ;
@@ -224,9 +233,10 @@ escape_seq     = backslash ( dquote | backslash | "n" | "r" | "t" | "b" | "x" he
 file           = { import } stmts ;
 import         = imp string_literal semi | imp id string_literal semi;
 stmts          = { stmt } ;
-stmt           = varstmt | assignstmt | retstmt | ifstmt | whilestmt | exprstmt ;
+stmt           = varstmt | assignstmt | idxassignstmt | retstmt | ifstmt | whilestmt | exprstmt ;
 varstmt        = var id equal expr semi ;
 assignstmt     = id equal expr semi ;
+idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
 retstmt        = ret expr semi ;
 ifstmt         = if lparen expr rparen lcurly stmts rcurly [ else lcurly stmts rcurly ] ;
 whilestmt      = while lparen expr rparen lcurly stmts rcurly ;
@@ -239,7 +249,7 @@ cmp_expr       = add_expr { ( lt | le | gt | ge ) add_expr } ;
 add_expr       = mul_expr { ( plus | minus ) mul_expr } ;
 mul_expr       = unary_expr { ( star | slash | percent ) unary_expr } ;
 unary_expr     = ( minus | bang ) unary_expr | postfix_expr ;
-postfix_expr   = primary { lparen [ expr { comma expr } ] rparen } ;
+postfix_expr   = primary { lparen [ expr { comma expr } ] rparen | lbrack expr rbrack } ;
 primary        = id | int_literal | string_literal | funexpr | lparen expr rparen ;
 funexpr        = fun lparen [ id { comma id } ] rparen lcurly stmts rcurly ;
 ```
@@ -254,22 +264,22 @@ Additional lexical rules:
 
 Itty exposes no global builtin functions without an explicit import. Standard library modules prefer short function names (relying on import prefixing when disambiguation is needed), while avoiding blatant cross-module collisions where practical. Certain standard library functions support variadic arguments even though user-defined functions do not.
 
-By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, and `vpush`) return `0`. Passing an argument of the wrong type produces `ERR_TYPE`; passing an invalid number of arguments produces `ERR_CALL`.
+By convention, mutating and side-effecting standard library functions that do not produce a meaningful result (such as `print`, `sset`, `spush`, `vset`, `vpush`, and `mset`) return `0`. Passing an argument of the wrong type produces `ERR_TYPE`; passing an invalid number of arguments produces `ERR_CALL`.
 
 ### `sys` module
 
 * `argv()`: returns a shared vector of shared strings containing the program's command-line arguments, where element `0` is the entry program's path resolved to an absolute path in a form appropriate for the host filesystem.
 * `exit(code)`: takes an integer and terminates the process with that exit code. Behavior for exit codes outside `0..255` is host-defined.
-* `print(...)`: accepts one or more values of any type (minimum 1 argument) and prints them in order with no separator between arguments and no trailing newline, returning `0`. Integers are formatted in base 10 (with a leading `-` for negative values), strings are written as raw bytes (assuming a CP437 console), functions and closures print as `<fun>`, and vectors print as `<vec>`.
+* `print(...)`: accepts one or more values of any type (minimum 1 argument) and prints them in order with no separator between arguments and no trailing newline, returning `0`. Integers are formatted in base 10 (with a leading `-` for negative values), strings are written as raw bytes (assuming a CP437 console), functions and closures print as `<fun>`, vectors print as `<vec>`, and maps print as `<map>`.
 
 ### `val` module
 
-The `val` module provides the core primitive operations for all four value types.
+The `val` module provides the core primitive operations for all five value types.
 
 * **Identity and type predicates:**
-  * `eq(a, b)`: returns `1` if `a` and `b` are equal according to value equality rules (integers by value, strings byte-for-byte, vectors by identity), and `0` otherwise (including when `a` and `b` have different types, or when either or both arguments are function objects).
+  * `eq(a, b)`: returns `1` if `a` and `b` are equal according to value equality rules (integers by value, strings byte-for-byte, vectors and maps by identity), and `0` otherwise (including when `a` and `b` have different types, or when either or both arguments are function objects).
   * `ne(a, b)`: returns `1` if `eq(a, b)` is `0`, and `0` otherwise.
-  * `isint(x)`, `isstr(x)`, `isvec(x)`, `isfun(x)`: return `1` if `x` has the corresponding value type, and `0` otherwise.
+  * `isint(x)`, `isstr(x)`, `isvec(x)`, `ismap(x)`, `isfun(x)`: return `1` if `x` has the corresponding value type, and `0` otherwise.
 * **Boolean logic** (all arguments must be integers; evaluated eagerly; return `1` or `0`):
   * `and(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if all arguments are non-zero, and `0` otherwise.
   * `or(a, b, ...)`: variadic (minimum 2 arguments); returns `1` if any argument is non-zero, and `0` otherwise.
@@ -306,6 +316,14 @@ The `val` module provides the core primitive operations for all four value types
   * `vset(v, i, val)`: sets the element at index `i` to `val`, returning `0`.
   * `vpush(v, val)`: appends `val` to the end of `v`, returning `0`.
   * `vpop(v)`: removes and returns the last element of `v`; produces `ERR_DOMAIN` if `v` is empty.
+* **Maps** (keys must be integers or strings; any other key type produces `ERR_TYPE`):
+  * `map(...)`: returns a new map initialized from zero or an even number of alternating `key, val` arguments (e.g., `map("x", 10, "y", 20)`). Passing an odd number of arguments produces `ERR_CALL`. Duplicate keys are processed left-to-right, with later values overwriting earlier ones.
+  * `mlen(m)`: returns the number of entries in `m`.
+  * `mhas(m, k)`: returns `1` if `m` contains key `k`, and `0` otherwise.
+  * `mget(m, k)` / `mget(m, k, default)`: returns the value associated with `k` in `m`. If `k` is not present, returns `default` when given 3 arguments, or produces `ERR_DOMAIN` when given 2 arguments. Passing fewer than 2 or more than 3 arguments produces `ERR_CALL`.
+  * `mset(m, k, val)`: associates `k` with `val` in `m` (inserting or overwriting), returning `0`.
+  * `mdel(m, k)`: removes `k` from `m` if present; returns `1` if an entry was removed, and `0` if `k` was not present.
+  * `mkeys(m)`: returns a new vector containing all keys currently in `m` (in unspecified order), with string keys returned as newly allocated mutable copies.
 
 ## Open Questions
 

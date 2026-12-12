@@ -263,6 +263,14 @@ _tbl_val_names:
     .byte 4; .ascii "vset"
     .byte 5; .ascii "vpush"
     .byte 4; .ascii "vpop"
+    .byte 5; .ascii "ismap"
+    .byte 3; .ascii "map"
+    .byte 4; .ascii "mlen"
+    .byte 4; .ascii "mhas"
+    .byte 4; .ascii "mget"
+    .byte 4; .ascii "mset"
+    .byte 4; .ascii "mdel"
+    .byte 5; .ascii "mkeys"
 
 
 /* ----------------------------------------------------------------------------

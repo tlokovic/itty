@@ -807,6 +807,21 @@ def _expect_vec(name: str, val: Any) -> list[Any]:
     return val
 
 
+def _expect_map(name: str, val: Any) -> dict[Any, Any]:
+    if type(val) is not dict:
+        raise IttyError(f"{name}() expects a map argument", ERR_TYPE)
+    return val
+
+
+def _map_key(name: str, val: Any) -> tuple[int, Any]:
+    t = type(val)
+    if t is int:
+        return (0, val)
+    if t is bytearray:
+        return (1, bytes(val))
+    raise IttyError(f"{name}() expects an integer or string key", ERR_TYPE)
+
+
 def _check_i31(val: int, op: str) -> int:
     if val < INT31_MIN or val > INT31_MAX:
         raise IttyError(f"31-bit signed integer overflow in {op}()", ERR_DOMAIN)
@@ -833,6 +848,8 @@ def _format_value(val: Any) -> bytes:
         return bytes(val)
     if t is list:
         return b"<vec>"
+    if t is dict:
+        return b"<map>"
     return b"<fun>"
 
 
@@ -844,7 +861,7 @@ def _eq_values(a: Any, b: Any) -> int:
         return 1 if a == b else 0
     if ta is bytearray:
         return 1 if a == b else 0
-    if ta is list:
+    if ta is list or ta is dict:
         return 1 if a is b else 0
     # Function objects (Closure or BuiltinFun) never compare equal
     return 0
@@ -899,6 +916,10 @@ def build_val_module() -> Env:
     def fn_isvec(args: list[Any]) -> Any:
         _check_arity("isvec", args, 1)
         return 1 if type(args[0]) is list else 0
+
+    def fn_ismap(args: list[Any]) -> Any:
+        _check_arity("ismap", args, 1)
+        return 1 if type(args[0]) is dict else 0
 
     def fn_isfun(args: list[Any]) -> Any:
         _check_arity("isfun", args, 1)
@@ -1167,12 +1188,78 @@ def build_val_module() -> Env:
             raise IttyError("vpop() on empty vector", ERR_DOMAIN)
         return v.pop()
 
+    # Maps
+    def fn_map(args: list[Any]) -> Any:
+        if len(args) % 2 != 0:
+            raise IttyError(
+                f"map() expects an even number of arguments, got {len(args)}", ERR_CALL
+            )
+        m: dict[Any, Any] = {}
+        for idx in range(0, len(args), 2):
+            k = _map_key("map", args[idx])
+            m[k] = args[idx + 1]
+        return m
+
+    def fn_mlen(args: list[Any]) -> Any:
+        _check_arity("mlen", args, 1)
+        m = _expect_map("mlen", args[0])
+        if len(m) > INT31_MAX:
+            raise IttyError("map length exceeds 31-bit signed integer limit", ERR_RESOURCE)
+        return len(m)
+
+    def fn_mhas(args: list[Any]) -> Any:
+        _check_arity("mhas", args, 2)
+        m = _expect_map("mhas", args[0])
+        k = _map_key("mhas", args[1])
+        return 1 if k in m else 0
+
+    def fn_mget(args: list[Any]) -> Any:
+        if len(args) != 2 and len(args) != 3:
+            raise IttyError(
+                f"mget() expects 2 or 3 arguments, got {len(args)}", ERR_CALL
+            )
+        m = _expect_map("mget", args[0])
+        k = _map_key("mget", args[1])
+        if k in m:
+            return m[k]
+        if len(args) == 3:
+            return args[2]
+        raise IttyError("key not found in mget()", ERR_DOMAIN)
+
+    def fn_mset(args: list[Any]) -> Any:
+        _check_arity("mset", args, 3)
+        m = _expect_map("mset", args[0])
+        k = _map_key("mset", args[1])
+        m[k] = args[2]
+        return 0
+
+    def fn_mdel(args: list[Any]) -> Any:
+        _check_arity("mdel", args, 2)
+        m = _expect_map("mdel", args[0])
+        k = _map_key("mdel", args[1])
+        if k in m:
+            del m[k]
+            return 1
+        return 0
+
+    def fn_mkeys(args: list[Any]) -> Any:
+        _check_arity("mkeys", args, 1)
+        m = _expect_map("mkeys", args[0])
+        out: list[Any] = []
+        for kind, raw in m.keys():
+            if kind == 0:
+                out.append(raw)
+            else:
+                out.append(bytearray(raw))
+        return out
+
     fns = {
         "eq": fn_eq,
         "ne": fn_ne,
         "isint": fn_isint,
         "isstr": fn_isstr,
         "isvec": fn_isvec,
+        "ismap": fn_ismap,
         "isfun": fn_isfun,
         "and": fn_and,
         "or": fn_or,
@@ -1209,6 +1296,13 @@ def build_val_module() -> Env:
         "vset": fn_vset,
         "vpush": fn_vpush,
         "vpop": fn_vpop,
+        "map": fn_map,
+        "mlen": fn_mlen,
+        "mhas": fn_mhas,
+        "mget": fn_mget,
+        "mset": fn_mset,
+        "mdel": fn_mdel,
+        "mkeys": fn_mkeys,
     }
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 

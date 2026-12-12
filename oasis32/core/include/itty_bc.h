@@ -130,7 +130,15 @@
 #define ITTY_BI_VSET                41
 #define ITTY_BI_VPUSH               42
 #define ITTY_BI_VPOP                43
-#define ITTY_BI_COUNT               44
+#define ITTY_BI_ISMAP               44
+#define ITTY_BI_MAP                 45
+#define ITTY_BI_MLEN                46
+#define ITTY_BI_MHAS                47
+#define ITTY_BI_MGET                48
+#define ITTY_BI_MSET                49
+#define ITTY_BI_MDEL                50
+#define ITTY_BI_MKEYS               51
+#define ITTY_BI_COUNT               52
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds
