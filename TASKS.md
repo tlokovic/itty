@@ -55,6 +55,38 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **Build `itty_vm_stub` (`vm_stub/itty_vm_stub.S`):** Pre-linked `OAEX` runtime stub (5,988 B `.text`, 288 B `.rodata`, 0 B `.bss`, 395,132 B slack) with dynamic VM context/stack/heap carving right after the appended `"ITBC"` blob.
 - [x] **Complete `ittyc` DOS executable (`ittyc/ittyc.S`):** Embeds `itty_vm_stub.oasis32-exe` via `.incbin`, supports `ittyc <src.ity> [output_exe]` (auto-stripping `.ity`), compiles via `oafs`, stamps `payload_sz` + chained IEEE 802.3 `crc32` into the 32-byte `OAEX` header, and writes a standalone DOS executable to OasisFS.
 
+### Language Evolution — Unified Dot Notation (Pseudo-Structs & Module Namespaces)
+
+**Agreed Semantics:**
+- **Dot operator (`.`):** Postfix operator at Precedence 8 (same level as `(...)` and `[...]`, left-associative). Right-hand operand is `id` (keywords disallowed). Supports chaining (`a.b.c`, `a[0].b`, `obj.fn(x)`, `foo.cfg.port = 8080;`).
+- **Map pseudo-structs:** When the LHS is not a static module namespace, `a.b` reads string key `"b"` from map `a` (`ERR_TYPE` if `a` is not a map, `ERR_DOMAIN` if missing) and `a.b = rhs;` inserts/overwrites `"b"` in map `a` (left-to-right evaluation; unparenthesized LHS required, so `(a.b) = 1;` is `ERR_SYNTAX`). No implicit `this`/`self`.
+- **Module namespaces (replaces import prefixing):**
+  - `imp "foo.ity";` unchanged (imports public symbols into module scope).
+  - `imp foo "foo.ity";` introduces a single static namespace alias `foo` at module scope; public symbols are accessed via `foo.sym` (resolved statically at compile time — no heap module objects, no upgrading).
+  - Parentheses: `(foo).bar` and bare `foo` in any value context produce `ERR_NAME`; `(foo.bar)` is valid (parenthesizes the resolved value).
+  - Read-only enforcement: `foo.bar = rhs;` produces `ERR_NAME`, while mutating a container held in `foo.bar` (e.g. `foo.bar.baz = 1;`, `foo.bar[0] = 1;`) remains valid. `foo._priv` produces `ERR_NAME`.
+  - Collisions & shadowing: duplicate aliases (`imp foo "a"; imp foo "b";`), module-level `var foo`, or collision between alias `foo` and an unqualified import exporting `foo` all produce `ERR_NAME`. Nested scopes (`fun` params, `var` in `fun`/`if`/`while`, including hoisted `var`) may shadow a module alias, turning `foo.bar` in that scope into a normal map field access.
+
+**Implementation Steps:**
+- [ ] **Update language specification (`helpfiles/`):**
+  - `helpfiles/itty-grammar.txt`: add `dot = "." ;` token, `dot id` to `postfix_expr`, and `dotassignstmt = postfix_expr dot id equal expr semi ;` to `stmt`.
+  - `helpfiles/itty-lang.txt`: document `.` precedence, map pseudo-struct read/write semantics, and module namespace imports (replacing prefixing), including collision, shadowing, and parenthesization rules.
+- [ ] **Update conformance test suite (`itty_tests.txt`):**
+  - Migrate existing prefix-import tests to module namespace dot syntax.
+  - Add tests covering map dot read/write/chaining, `ERR_TYPE`/`ERR_DOMAIN`/`ERR_SYNTAX` (including `(a.b) = 1;` and keyword fields), module dot access, `(mod.x)` valid vs `(mod).x` / bare `mod` `ERR_NAME`, `mod.x = 1;` `ERR_NAME`, `mod.map.k = 1;` valid, `mod._priv` `ERR_NAME`, alias collisions, and nested-scope shadowing (including hoisted `var`).
+- [ ] **Update Python reference implementation (`python/itty.py`):**
+  - Lex `.`, parse `DotExpr` and `DotAssignStmt`, update Phase 2 name resolution for static module namespaces vs. map field access, and verify `python python/itty_test.py` passes 100%.
+- [ ] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
+  - `itty_bc.h`: add `TOK_DOT`, `OP_GET_FIELD u16` (3 B), and `OP_SET_FIELD u16` (3 B).
+  - `itty_lex.S`: lex `.` token.
+  - `itty_map.S`: add raw `(ptr, len)` key lookup/update helpers so field reads and overwrites avoid allocating temporary `Str` objects (only allocating a `Str` key on new-key insert).
+  - `itty_vm.S`: implement `OP_GET_FIELD` and `OP_SET_FIELD` against constant-pool strings.
+  - `itty_parse.S` & `itty_compile.S`: parse `.id` postfix and dot-assignment; emit `OP_GET_FIELD`/`OP_SET_FIELD` for map access; resolve static module namespaces in Phase 2 (including 6-byte patchable `[3B fixup][3B OP_GET_FIELD]` for potentially-shadowed aliases in nested scopes); enforce alias collision and read-only rules.
+  - Update unit tests (`itty_lex_test.S`, `itty_compile_test.S`, `itty_vm_test.S`) and `oasis32/README.md`, then confirm `ittytest` passes 100% of `itty_tests.txt`.
+
+### Language Evolution — Standard Library Cleanup & Consolidation (Queued)
+- [ ] **Review and consolidate standard library (`helpfiles/itty-stdlib.txt`, `itty_tests.txt`, `python/`, `oasis32/`):** *(Deferred until unified dot notation & module namespaces are complete.)* Explore consolidating `sys` and `val` into fewer modules and pruning functions made redundant by operators and indexing.
+
 ---
 
 ## CLEANUPS: Drift, Hygiene & Minor Polish
