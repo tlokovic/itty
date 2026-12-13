@@ -114,6 +114,8 @@ test_itty_lex_unit:
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_COMMA, lbl_cm
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_DOT, lbl_dot
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_SEMI, lbl_sm
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_EQUAL, lbl_eq
@@ -215,7 +217,7 @@ test_itty_lex_unit:
 
 .section .rodata
 src_tokens:
-    .ascii "imp fun var ret if else while // comment \x80\xff\n  (){},;= ifx _var while1"
+    .ascii "imp fun var ret if else while // comment \x80\xff\n  (){},.;= ifx _var while1"
 src_tokens_end:
 
 src_ints:
@@ -275,6 +277,7 @@ lbl_rp:         .asciz "lex_rp"
 lbl_lc:         .asciz "lex_lc"
 lbl_rc:         .asciz "lex_rc"
 lbl_cm:         .asciz "lex_cm"
+lbl_dot:        .asciz "lex_dot"
 lbl_sm:         .asciz "lex_sm"
 lbl_eq:         .asciz "lex_eq"
 lbl_id1:        .asciz "lex_id1"

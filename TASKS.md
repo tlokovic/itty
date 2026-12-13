@@ -68,13 +68,14 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Collisions & shadowing: duplicate aliases (`imp foo "a"; imp foo "b";`), module-level `var foo`, or collision between alias `foo` and an unqualified import exporting `foo` all produce `ERR_NAME`. Nested scopes (`fun` params, `var` in `fun`/`if`/`while`, including hoisted `var`) may shadow a module alias, turning `foo.bar` in that scope into a normal map field access.
 
 **Implementation Steps:**
-- [ ] **Update language specification (`helpfiles/`):**
+- [x] **Update language specification (`helpfiles/`):**
   - `helpfiles/itty-grammar.txt`: add `dot = "." ;` token, `dot id` to `postfix_expr`, and `dotassignstmt = postfix_expr dot id equal expr semi ;` to `stmt`.
   - `helpfiles/itty-lang.txt`: document `.` precedence, map pseudo-struct read/write semantics, and module namespace imports (replacing prefixing), including collision, shadowing, and parenthesization rules.
-- [ ] **Update conformance test suite (`itty_tests.txt`):**
+  - `helpfiles/itty.txt`: update example import to namespace alias syntax and update `ERR_NAME`/`ERR_TYPE`/`ERR_DOMAIN` descriptions for dot access and module namespaces.
+- [x] **Update conformance test suite (`itty_tests.txt`):**
   - Migrate existing prefix-import tests to module namespace dot syntax.
   - Add tests covering map dot read/write/chaining, `ERR_TYPE`/`ERR_DOMAIN`/`ERR_SYNTAX` (including `(a.b) = 1;` and keyword fields), module dot access, `(mod.x)` valid vs `(mod).x` / bare `mod` `ERR_NAME`, `mod.x = 1;` `ERR_NAME`, `mod.map.k = 1;` valid, `mod._priv` `ERR_NAME`, alias collisions, and nested-scope shadowing (including hoisted `var`).
-- [ ] **Update Python reference implementation (`python/itty.py`):**
+- [x] **Update Python reference implementation (`python/itty.py`):**
   - Lex `.`, parse `DotExpr` and `DotAssignStmt`, update Phase 2 name resolution for static module namespaces vs. map field access, and verify `python python/itty_test.py` passes 100%.
 - [ ] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
   - `itty_bc.h`: add `TOK_DOT`, `OP_GET_FIELD u16` (3 B), and `OP_SET_FIELD u16` (3 B).

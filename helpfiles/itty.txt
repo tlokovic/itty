@@ -20,7 +20,7 @@ The following example illustrates the main syntactic constructs:
 
   imp "sys";
   imp "val";
-  imp f_ "../foo.ity";
+  imp foo "../foo.ity";
 
   // Returns a closure that accumulates a running total
   var make_summer = fun(step) {
@@ -108,17 +108,19 @@ implementation begin with `ERROR:`.
                       unexpected tokens, missing `;`, invalid LHS of `=`).
   4     ERR_NAME      Undeclared identifier, reading/assigning uninitialized
                       variable, duplicate declaration or parameter in same
-                      scope, module-scope collision with imported binding,
-                      assigning to a read-only imported binding.
+                      scope, module-scope/alias collision, bare module alias,
+                      unknown/private module export, or assigning to a
+                      read-only imported binding.
   5     ERR_TYPE      Wrong argument type, non-integer condition in
-                      `if`/`while`, calling a non-function, bad map key or
-                      indexing a non-container.
+                      `if`/`while`, calling a non-function, bad map key,
+                      indexing a non-container, or field access on a non-map.
   6     ERR_CALL      Wrong argument count, `ret` outside a function,
                       falling off the end of a function without `ret`.
   7     ERR_DOMAIN    31-bit signed overflow, division or modulo by zero,
                       shift count outside 0..30, negative string length,
                       out-of-bounds string or vector index, missing key in
-                      `m[k]` or 2-arg `mget`, `spop`/`vpop` on empty value.
+                      `m[k]`, `m.k`, or 2-arg `mget`, `spop`/`vpop` on empty
+                      value.
   8     ERR_RESOURCE  Out of memory, call-stack overflow, or exceeding
                       implementation limits.
 

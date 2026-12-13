@@ -208,6 +208,17 @@ test_itty_vm_unit:
     la      a2, lbl_vm4_out
     call    test_assert_streq
 
+    /* 4b. Dot notation: map pseudo-structs + module namespace + shadowing */
+    la      a0, vm_vfs_dot
+    li      a1, 1
+    la      a2, vm_argv_default
+    call    _compile_and_run
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_vm_dot_rc
+    la      a0, vm_test_stdout
+    la      a1, exp_vm_dot
+    la      a2, lbl_vm_dot_out
+    call    test_assert_streq
+
     /* 5. Runtime errors: falloff (ERR_CALL), non-int if (ERR_TYPE), uninit read (ERR_NAME) */
     la      a0, vm_vfs_falloff
     li      a1, 1
@@ -273,6 +284,11 @@ src_vm4:
 src_vm4_end:
 exp_vm4:        .asciz "3:Xello-world"
 
+src_vm_dot:
+    .ascii "imp s \"sys\"; imp v \"val\"; var m = v.map(\"a\", 1); m.b = 2; m.a = 10; if (1) { var v = m; v.a = 30; s.print(v.a, \",\"); } s.print(m.a, \",\", m.b);"
+src_vm_dot_end:
+exp_vm_dot:     .asciz "30,30,2"
+
 src_vm_falloff: .ascii "var f = fun() { var x = 1; }; f();"
 src_vm_falloff_end:
 src_vm_iftype:  .ascii "if (\"\") {}"
@@ -285,6 +301,7 @@ vm_vfs_1:       .word vm_path_main, src_vm1, (src_vm1_end - src_vm1), 0
 vm_vfs_2:       .word vm_path_main, src_vm2, (src_vm2_end - src_vm2), 0
 vm_vfs_3:       .word vm_path_main, src_vm3, (src_vm3_end - src_vm3), 0
 vm_vfs_4:       .word vm_path_main, src_vm4, (src_vm4_end - src_vm4), 0
+vm_vfs_dot:     .word vm_path_main, src_vm_dot, (src_vm_dot_end - src_vm_dot), 0
 vm_vfs_falloff: .word vm_path_main, src_vm_falloff, (src_vm_falloff_end - src_vm_falloff), 0
 vm_vfs_iftype:  .word vm_path_main, src_vm_iftype, (src_vm_iftype_end - src_vm_iftype), 0
 vm_vfs_uninit:  .word vm_path_main, src_vm_uninit, (src_vm_uninit_end - src_vm_uninit), 0
@@ -298,6 +315,8 @@ lbl_vm3_rc:     .asciz "vm3_rc"
 lbl_vm3_out:    .asciz "vm3_out"
 lbl_vm4_rc:     .asciz "vm4_rc"
 lbl_vm4_out:    .asciz "vm4_out"
+lbl_vm_dot_rc:  .asciz "vm_dot_rc"
+lbl_vm_dot_out: .asciz "vm_dot_out"
 lbl_vm_falloff: .asciz "vm_falloff"
 lbl_vm_iftype:  .asciz "vm_iftype"
 lbl_vm_uninit:  .asciz "vm_uninit"

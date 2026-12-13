@@ -1,7 +1,7 @@
 ITTY LANGUAGE SEMANTICS
 =======================
 
-Control flow, operators, indexing, lexical scoping, functions, and modules.
+Control flow, operators, indexing, dot access, scoping, functions, modules.
 See `help itty` for value types and error codes, and `help itty-grammar` for
 the formal EBNF grammar.
 
@@ -34,8 +34,8 @@ left-associative and evaluate operands left-to-right:
   5     +  -                      Signed 31-bit add/sub (overflow -> DOMAIN)
   6     *  /  %                   Signed 31-bit mul/div/rem (div0 -> DOMAIN)
   7     unary -  !                Signed 31-bit negation, logical NOT
-  8     expr(...)  expr[expr]     Function call, indexing, grouping
-        (expr)
+  8     expr(...)  expr[expr]     Function call, indexing, dot access,
+        expr.id  (expr)           grouping
 
 Indexing (`a[b]`) and indexed assignment (`a[b] = val;`) work on vectors,
 strings, and maps, evaluating strictly left-to-right (`a`, `b`, then `val`):
@@ -49,6 +49,21 @@ strings, and maps, evaluating strictly left-to-right (`a`, `b`, then `val`):
 - Indexing any other value produces ERR_TYPE. Indexed assignment is a
   statement form, not an expression, and requires an unparenthesized
   `a[b]` on the left-hand side (`(a[0]) = 1;` is ERR_SYNTAX).
+
+Dot notation (`a.b`) and dot assignment (`a.b = val;`) are postfix forms at
+precedence 8, left-associative, and chainable with calls and indexing (e.g.
+`a.b.c`, `a[0].b`, `obj.fn(x)`, `foo.cfg.port = 8080;`). The field name must
+be an `id` (keywords are disallowed).
+- Map field access: when `a` is not an unshadowed module alias (see
+  Section 5), `a.b` reads string key `"b"` from map `a` (`mget(a, "b")`;
+  ERR_TYPE if `a` is not a map, ERR_DOMAIN if `"b"` is missing). `a.b =
+  val;` evaluates `a` then `val` and inserts or overwrites `"b"` in map `a`
+  (`mset(a, "b", val)`; ERR_TYPE if `a` is not a map). Dot assignment is a
+  statement form requiring an unparenthesized `a.b` on the LHS (`(a.b) = 1;`
+  is ERR_SYNTAX). Calling `obj.fn(x)` passes no implicit `this`/`self`.
+- Module namespace access: when `a` is an unshadowed static module alias,
+  `a.b` resolves statically to exported symbol `b` of that module (see
+  Section 5).
 
 
 2. LEXICAL SCOPING AND ENVIRONMENTS
@@ -86,16 +101,17 @@ variables.
 
 - Redeclaring a variable in the same scope produces ERR_NAME.
 - Nested scopes (`fun`, `if`/`else`, `while`) may shadow outer, module, and
-  imported bindings.
+  imported bindings (including module aliases; see Section 5).
 - Assignments (`id = expr;`) must resolve to an existing, initialized local
   or enclosing declaration (else ERR_NAME).
-- Imported bindings are live, read-only references to the exporting module's
-  variables. Assigning to an imported identifier produces ERR_NAME, though
-  the exporting module can reassign its own variables and mutable values
-  (vectors, strings, maps) can still be mutated through them.
-- Declaring a module-level `var` with the same name as a binding exposed
-  (under its effective, possibly prefixed name) by a direct import produces
-  ERR_NAME.
+- Imported bindings (both unqualified and accessed via `alias.sym`) are
+  live, read-only references to the exporting module's variables. Assigning
+  to an imported binding or module alias produces ERR_NAME, though the
+  exporting module can reassign its own variables and mutable values
+  (vectors, strings, maps) can still be mutated through them (e.g.
+  `mod.cfg.port = 8080;`, `mod.arr[0] = 1;`).
+- Declaring a module-level `var` with the same name as a binding exposed by
+  an unqualified direct import or a module alias produces ERR_NAME.
 - Function parameters count as declarations in the function body's scope;
   duplicate parameter names or a body-level `var` with the same name as a
   parameter produce ERR_NAME.
@@ -134,10 +150,30 @@ statements (ERR_SYNTAX otherwise).
   to importers.
 - Non-transitive: if A imports B and B imports C, A sees B's public
   declarations but not C's (B may re-export by declaring a public `var`).
-- Prefixing: `imp p_ "mod.ity";` prepends `p_` to all public names from that
-  module within the importing file (works for both user and stdlib modules).
+- Unqualified import: `imp "mod.ity";` brings all public names from that
+  module directly into module scope (works for both user and stdlib
+  modules).
+- Module namespace: `imp alias "mod.ity";` introduces a single static
+  namespace alias `alias` at module scope (no heap module object is
+  created). Public names are accessed as `alias.sym`, resolved statically at
+  compile time. Private names (`alias._priv`) and unknown names produce
+  ERR_NAME.
+- Alias rules: a module alias is not a runtime value. Using bare `alias` in
+  any expression or assignment (`alias`, `alias = 1;`, `(alias).sym`)
+  produces ERR_NAME; `(alias.sym)` is valid because it parenthesizes the
+  resolved value. Assigning to a module export (`alias.sym = 1;`) produces
+  ERR_NAME, though mutating a container held in `alias.sym` (e.g.
+  `alias.cfg.port = 8080;`, `alias.arr[0] = 1;`) is valid.
+- Collisions and shadowing: duplicate module aliases (`imp m "a"; imp m
+  "b";`), a module-level `var` with the same name as a module alias, or a
+  collision between a module alias and an unqualified import exporting the
+  same name (in either order) all produce ERR_NAME. Nested scopes (`fun`
+  parameters, or `var` in `fun`/`if`/`while`, including hoisted `var`) may
+  shadow a module alias, turning `alias.sym` in that scope into a normal map
+  field access.
 - Multiple imports: a file may import the same module multiple times (e.g.
-  prefixed and unprefixed). Module-scope lookup searches direct imports in
-  `imp` order; the first matching import wins.
+  unqualified and under one or more distinct aliases). For unqualified
+  imports, module-scope lookup searches direct unqualified imports in `imp`
+  order; the first matching import wins.
 
 See also: `help itty`, `help itty-grammar`, `help itty-stdlib`.

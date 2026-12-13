@@ -313,154 +313,168 @@ _load_module:
 
 
 /* ----------------------------------------------------------------------------
- * _match_import(a0 = comp, a1 = mod_idx, a2 = sym_id)
+ * _lookup_mod_export(a0 = comp, a1 = imp_ptr, a2 = sym_id)
  *   -> (a0 = IMP_KIND_* or -1, a1 = target_post_idx, a2 = slot_or_bi_id)
- *   Searches direct imports of `mod_idx` in order (first match wins).
+ *   Looks up public export `sym_id` on a single `CompImp`. Rejects '_' privates.
  * ---------------------------------------------------------------------------- */
-.type   _match_import, @function
-_match_import:
-    addi    sp, sp, -48
-    sw      ra, 44(sp)
-    sw      s0, 40(sp)
-    sw      s1, 36(sp)
-    sw      s2, 32(sp)
-    sw      s3, 28(sp)
-    sw      s4, 24(sp)
-    sw      s5, 20(sp)
-    sw      s6, 16(sp)
+.type   _lookup_mod_export, @function
+_lookup_mod_export:
+    /* Load sym (ptr in t1, len in t2) and reject '_' private names */
+    lw      t0, COMP_OFF_SYMS(a0)
+    slli    t3, a2, 3
+    add     t0, t0, t3
+    lw      t1, SYM_OFF_PTR(t0)
+    lhu     t2, SYM_OFF_LEN(t0)
+    beqz    t2, .Llme_none
+    lbu     t3, 0(t1)
+    li      t4, '_'
+    beq     t3, t4, .Llme_none
 
-    mv      s0, a0                  /* comp */
-    /* Load target sym (ptr in s1, len in s2) */
-    lw      t0, COMP_OFF_SYMS(s0)
-    slli    t1, a2, 3
-    add     t0, t0, t1
-    lw      s1, SYM_OFF_PTR(t0)
-    lhu     s2, SYM_OFF_LEN(t0)
-
-    /* Head of mod_idx's imp list */
-    lw      t0, COMP_OFF_MODS(s0)
-    li      t1, CMOD_SIZE
-    mul     t1, a1, t1
-    add     t0, t0, t1
-    lhu     s3, CMOD_OFF_IMP_HEAD(t0)
-
-.Lmi_loop:
-    li      t0, COMP_NONE
-    beq     s3, t0, .Lmi_none
-
-    lw      t0, COMP_OFF_IMPS(s0)
-    slli    t1, s3, 4
-    add     s4, t0, t1              /* s4 = &imps[s3] */
-
-    /* Apply optional prefix match */
-    mv      s5, s1                  /* orig_ptr */
-    mv      s6, s2                  /* orig_len */
-    lhu     t0, CIMP_OFF_PREFIX_SYM(s4)
-    li      t1, COMP_NONE
-    beq     t0, t1, .Lmi_priv_chk
-
-    lw      t2, COMP_OFF_SYMS(s0)
-    slli    t3, t0, 3
-    add     t2, t2, t3
-    lw      t3, SYM_OFF_PTR(t2)     /* pfx_ptr */
-    lhu     t4, SYM_OFF_LEN(t2)     /* pfx_len */
-    bleu    s2, t4, .Lmi_next       /* must have at least 1 char after prefix */
-
-    mv      a0, s1
-    mv      a1, t4
-    mv      a2, t3
-    mv      a3, t4
-    call    _bytes_eq
-    beqz    a0, .Lmi_next
-
-    add     s5, s1, t4              /* stripped orig_ptr */
-    sub     s6, s2, t4              /* stripped orig_len */
-
-.Lmi_priv_chk:
-    /* Private symbols starting with '_' are never exported */
-    beqz    s6, .Lmi_next
-    lbu     t0, 0(s5)
-    li      t1, '_'
-    beq     t0, t1, .Lmi_next
-
-    lhu     t0, CIMP_OFF_TARGET_KIND(s4)
-    beqz    t0, .Lmi_user
+    lhu     t3, CIMP_OFF_TARGET_KIND(a1)
+    beqz    t3, .Llme_user
 
     /* Stdlib ("sys" or "val") */
-    mv      a0, t0
-    mv      a1, s5
-    mv      a2, s6
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    mv      s0, t3                  /* target_kind */
+    mv      a0, t3
+    mv      a1, t1
+    mv      a2, t2
     call    comp_lookup_stdlib
-    bltz    a0, .Lmi_next
+    bltz    a0, .Llme_std_none
     mv      a2, a0                  /* bi_id */
-    lhu     a0, CIMP_OFF_TARGET_KIND(s4)
+    mv      a0, s0
     li      a1, 0
-    j       .Lmi_ret
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.Llme_std_none:
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    j       .Llme_none
 
-.Lmi_user:
-    /* Search target user module's root_scope vars */
-    lhu     t0, CIMP_OFF_TARGET_ID(s4)
-    lw      t1, COMP_OFF_MODS(s0)
+.Llme_user:
+    lhu     t0, CIMP_OFF_TARGET_ID(a1)
+    lw      t1, COMP_OFF_MODS(a0)
     li      t2, CMOD_SIZE
     mul     t2, t0, t2
-    add     t1, t1, t2              /* &target_mod */
+    add     t1, t1, t2              /* t1 = &target_mod */
     lhu     t2, CMOD_OFF_ROOT_SCOPE(t1)
-    lw      t3, COMP_OFF_SCOPES(s0)
+    lw      t3, COMP_OFF_SCOPES(a0)
     li      t4, CSCOPE_SIZE
     mul     t4, t2, t4
     add     t3, t3, t4
     lhu     t4, CSCOPE_OFF_VAR_HEAD(t3)
-
-.Lmi_uvar_loop:
-    li      t5, COMP_NONE
-    beq     t4, t5, .Lmi_next
-    lw      t5, COMP_OFF_VARS(s0)
-    slli    t6, t4, 3
-    add     t5, t5, t6              /* &vars[t4] */
-    lhu     a0, CVAR_OFF_SYM_ID(t5)
-    lw      a2, COMP_OFF_SYMS(s0)
-    slli    a0, a0, 3
-    add     a2, a2, a0
-    lw      a0, SYM_OFF_PTR(a2)
-    lhu     a1, SYM_OFF_LEN(a2)
-    mv      a2, s5
-    mv      a3, s6
-    /* Save t1, t4, t5 across leaf _bytes_eq? _bytes_eq only clobbers t0-t2! */
-    /* Move t1 (&target_mod) into a4 (untouched by _bytes_eq) */
-    mv      a4, t1
-    call    _bytes_eq
-    mv      t1, a4
-    bnez    a0, .Lmi_uhit
+    lw      t0, COMP_OFF_VARS(a0)
+    li      t3, COMP_NONE
+.Llme_uvar:
+    beq     t4, t3, .Llme_none
+    slli    t5, t4, 3
+    add     t5, t0, t5              /* &vars[t4] */
+    lhu     t6, CVAR_OFF_SYM_ID(t5)
+    beq     t6, a2, .Llme_uhit
     lhu     t4, CVAR_OFF_NEXT(t5)
-    j       .Lmi_uvar_loop
-
-.Lmi_uhit:
+    j       .Llme_uvar
+.Llme_uhit:
     li      a0, IMP_KIND_USER
     lhu     a1, CMOD_OFF_POST_IDX(t1)
     lhu     a2, CVAR_OFF_SLOT_IDX(t5)
-    j       .Lmi_ret
-
-.Lmi_next:
-    lhu     s3, CIMP_OFF_NEXT(s4)
-    j       .Lmi_loop
-
-.Lmi_none:
+    ret
+.Llme_none:
     li      a0, -1
     li      a1, 0
     li      a2, 0
-
-.Lmi_ret:
-    lw      s6, 16(sp)
-    lw      s5, 20(sp)
-    lw      s4, 24(sp)
-    lw      s3, 28(sp)
-    lw      s2, 32(sp)
-    lw      s1, 36(sp)
-    lw      s0, 40(sp)
-    lw      ra, 44(sp)
-    addi    sp, sp, 48
     ret
-.size _match_import, . - _match_import
+.size _lookup_mod_export, . - _lookup_mod_export
+
+
+/* ----------------------------------------------------------------------------
+ * _find_alias(a0 = comp, a1 = mod_idx, a2 = alias_sym_id) -> a0 = imp_ptr or 0
+ *   Leaf helper: finds the CompImp in `mod_idx` with alias == `alias_sym_id`.
+ * ---------------------------------------------------------------------------- */
+.type   _find_alias, @function
+_find_alias:
+    lw      t0, COMP_OFF_MODS(a0)
+    li      t1, CMOD_SIZE
+    mul     t1, a1, t1
+    add     t0, t0, t1
+    lhu     t1, CMOD_OFF_IMP_HEAD(t0)
+    lw      t2, COMP_OFF_IMPS(a0)
+    li      t3, COMP_NONE
+.Lfa_loop:
+    beq     t1, t3, .Lfa_none
+    slli    t4, t1, 4
+    add     t4, t2, t4
+    lhu     t5, CIMP_OFF_PREFIX_SYM(t4)
+    beq     t5, a2, .Lfa_hit
+    lhu     t1, CIMP_OFF_NEXT(t4)
+    j       .Lfa_loop
+.Lfa_hit:
+    mv      a0, t4
+    ret
+.Lfa_none:
+    li      a0, 0
+    ret
+.size _find_alias, . - _find_alias
+
+
+/* ----------------------------------------------------------------------------
+ * _match_unqual_import(a0 = comp, a1 = mod_idx, a2 = sym_id)
+ *   -> (a0 = IMP_KIND_* or -1, a1 = target_post_idx, a2 = slot_or_bi_id)
+ *   Searches direct unqualified imports of `mod_idx` in order (first match wins).
+ * ---------------------------------------------------------------------------- */
+.type   _match_unqual_import, @function
+_match_unqual_import:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a2                  /* sym_id */
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, a1, t1
+    add     t0, t0, t1
+    lhu     s2, CMOD_OFF_IMP_HEAD(t0)
+
+.Lmui_loop:
+    li      t0, COMP_NONE
+    beq     s2, t0, .Lmui_none
+    lw      t1, COMP_OFF_IMPS(s0)
+    slli    t2, s2, 4
+    add     s3, t1, t2              /* s3 = &imps[s2] */
+    lhu     t1, CIMP_OFF_PREFIX_SYM(s3)
+    bne     t1, t0, .Lmui_next      /* skip aliased imports */
+
+    mv      a0, s0
+    mv      a1, s3
+    mv      a2, s1
+    call    _lookup_mod_export
+    bgez    a0, .Lmui_ret
+
+.Lmui_next:
+    lhu     s2, CIMP_OFF_NEXT(s3)
+    j       .Lmui_loop
+
+.Lmui_none:
+    li      a0, -1
+    li      a1, 0
+    li      a2, 0
+.Lmui_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _match_unqual_import, . - _match_unqual_import
 
 
 /* ----------------------------------------------------------------------------
@@ -483,7 +497,7 @@ _resolve_all:
     lw      a0, COMP_OFF_DEFERRED_ERR(s0)
     bnez    a0, .Lra_ret
 
-    /* 2. Check module-scope var vs. direct-import collisions */
+    /* 2. Check module-scope var & alias collisions per module */
     lw      s1, COMP_OFF_NUM_MODS(s0)
     li      s2, 0
 .Lra_mod_loop:
@@ -499,19 +513,67 @@ _resolve_all:
     add     t3, t3, t4
     lhu     s3, CSCOPE_OFF_VAR_HEAD(t3)
 
+    /* 2a. Module-level var vs. unqualified imports & module aliases */
 .Lra_mvar_loop:
     li      t0, COMP_NONE
-    beq     s3, t0, .Lra_mod_next
+    beq     s3, t0, .Lra_alias_chk
     lw      t0, COMP_OFF_VARS(s0)
     slli    t1, s3, 3
     add     s4, t0, t1
+    lhu     s5, CVAR_OFF_SYM_ID(s4)
+
     mv      a0, s0
     mv      a1, s2
-    lhu     a2, CVAR_OFF_SYM_ID(s4)
-    call    _match_import
-    bgez    a0, .Lra_err_name       /* module var collides with imported name! */
+    mv      a2, s5
+    call    _match_unqual_import
+    bgez    a0, .Lra_err_name       /* module var collides with unqualified import */
+
+    mv      a0, s0
+    mv      a1, s2
+    mv      a2, s5
+    call    _find_alias
+    bnez    a0, .Lra_err_name       /* module var collides with module alias */
+
     lhu     s3, CVAR_OFF_NEXT(s4)
     j       .Lra_mvar_loop
+
+    /* 2b. Duplicate module aliases & alias vs. unqualified imports (order-independent) */
+.Lra_alias_chk:
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s2, t1
+    add     t0, t0, t1
+    lhu     s3, CMOD_OFF_IMP_HEAD(t0)
+.Lra_al_loop:
+    li      t0, COMP_NONE
+    beq     s3, t0, .Lra_mod_next
+    lw      t1, COMP_OFF_IMPS(s0)
+    slli    t2, s3, 4
+    add     s4, t1, t2              /* s4 = &imps[s3] */
+    lhu     s5, CIMP_OFF_PREFIX_SYM(s4)
+    beq     s5, t0, .Lra_al_next    /* unqualified import */
+
+    /* Check duplicate alias in remaining imports of this module */
+    lhu     t2, CIMP_OFF_NEXT(s4)
+.Lra_al_dup:
+    beq     t2, t0, .Lra_al_unqual
+    slli    t3, t2, 4
+    add     t3, t1, t3
+    lhu     t4, CIMP_OFF_PREFIX_SYM(t3)
+    beq     t4, s5, .Lra_err_name   /* duplicate module alias */
+    lhu     t2, CIMP_OFF_NEXT(t3)
+    j       .Lra_al_dup
+
+.Lra_al_unqual:
+    mv      a0, s0
+    mv      a1, s2
+    mv      a2, s5
+    call    _match_unqual_import
+    bgez    a0, .Lra_err_name       /* alias collides with unqualified import */
+
+.Lra_al_next:
+    lhu     s3, CIMP_OFF_NEXT(s4)
+    j       .Lra_al_loop
 
 .Lra_mod_next:
     addi    s2, s2, 1
@@ -571,11 +633,12 @@ _resolve_all:
     lw      a0, COMP_OFF_CODE_BUF(s0)
     add     t6, a0, t6              /* patch ptr */
     lbu     a1, CFIX_OFF_IS_ASSIGN(s3)
+    li      a3, FIX_SET
     bnez    t2, .Lra_patch_upval
 
-    /* Local (depth == 0) */
+    /* Local (depth == 0): FIX_SET -> SET_LOCAL; GET/DOT_GET/DOT_SET -> GET_LOCAL */
     li      a2, OP_GET_LOCAL
-    beqz    a1, .Lra_pl_emit
+    bne     a1, a3, .Lra_pl_emit
     li      a2, OP_SET_LOCAL
 .Lra_pl_emit:
     sb      a2, 0(t6)
@@ -587,7 +650,7 @@ _resolve_all:
     li      a2, 255
     bgtu    t2, a2, .Lra_err_res
     li      a2, OP_GET_UPVAL
-    beqz    a1, .Lra_pu_emit
+    bne     a1, a3, .Lra_pu_emit
     li      a2, OP_SET_UPVAL
 .Lra_pu_emit:
     sb      a2, 0(t6)
@@ -596,20 +659,62 @@ _resolve_all:
     j       .Lra_fix_next
 
 .Lra_try_imp:
-    /* Not in lexical scopes -> search owning module's direct imports */
-    lhu     a1, CSCOPE_OFF_MOD_IDX(t0)
+    /* Not in lexical scopes -> check module alias (for FIX_DOT_*) then unqualified imports */
+    lhu     s4, CSCOPE_OFF_MOD_IDX(t0)
+    lbu     t1, CFIX_OFF_IS_ASSIGN(s3)
+    li      t2, FIX_DOT_GET
+    beq     t1, t2, .Lra_try_alias
+    li      t2, FIX_DOT_SET
+    bne     t1, t2, .Lra_try_unqual
+
+.Lra_try_alias:
     mv      a0, s0
+    mv      a1, s4
     mv      a2, s5
-    call    _match_import
-    bltz    a0, .Lra_err_name       /* undeclared identifier */
+    call    _find_alias
+    beqz    a0, .Lra_try_unqual
+
+    /* Matched static module alias! */
+    lbu     t1, CFIX_OFF_IS_ASSIGN(s3)
+    li      t2, FIX_DOT_SET
+    beq     t1, t2, .Lra_err_name   /* cannot assign to module export */
+
+    /* FIX_DOT_GET: look up field_sym in aliased module */
+    mv      a1, a0                  /* imp_ptr */
+    mv      a0, s0
+    lhu     a2, CFIX_OFF_FIELD_SYM(s3)
+    call    _lookup_mod_export
+    bltz    a0, .Lra_err_name       /* private or unknown export */
+
+    /* Patch 6-byte [3B id][3B OP_GET_FIELD] -> [3B mod/builtin][3B NOP] */
+    lw      t1, CFIX_OFF_BC_OFF(s3)
+    lw      t2, COMP_OFF_CODE_BUF(s0)
+    add     t1, t2, t1
+    sb      zero, 3(t1)             /* NOP out OP_GET_FIELD */
+    sb      zero, 4(t1)
+    sb      zero, 5(t1)
+    beqz    a0, .Lra_patch_mod_t1
+    li      t0, OP_CONST_BUILTIN
+    sb      t0, 0(t1)
+    sb      a2, 1(t1)
+    sb      zero, 2(t1)
+    j       .Lra_fix_next
+
+.Lra_try_unqual:
+    mv      a0, s0
+    mv      a1, s4
+    mv      a2, s5
+    call    _match_unqual_import
+    bltz    a0, .Lra_err_name       /* undeclared identifier or bare module alias */
 
     lbu     t0, CFIX_OFF_IS_ASSIGN(s3)
-    bnez    t0, .Lra_err_name       /* read-only imported binding */
+    li      t1, FIX_SET
+    beq     t0, t1, .Lra_err_name   /* read-only unqualified imported binding */
 
     lw      t1, CFIX_OFF_BC_OFF(s3)
     lw      t2, COMP_OFF_CODE_BUF(s0)
     add     t1, t2, t1
-    beqz    a0, .Lra_patch_mod
+    beqz    a0, .Lra_patch_mod_t1
 
     /* Stdlib builtin */
     li      t0, OP_CONST_BUILTIN
@@ -618,7 +723,7 @@ _resolve_all:
     sb      zero, 2(t1)             /* OP_NOP */
     j       .Lra_fix_next
 
-.Lra_patch_mod:
+.Lra_patch_mod_t1:
     li      t0, OP_GET_MOD
     sb      t0, 0(t1)
     sb      a1, 1(t1)               /* target post_idx */

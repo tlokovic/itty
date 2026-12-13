@@ -50,12 +50,13 @@ Phase 1: Load, Lex, Parse & Emit (ittyc — DFS over import graph)
         |
         v
 Phase 2: Static Name Resolution & OAEX Packaging (ittyc)
-  - Wires direct imports per module (filtering `_` privates, applying
-    optional prefix, first-matching-import-wins).
-  - Checks duplicate decls/params, module-vs-import collisions, read-only
-    import assignments (ERR_NAME), and top-level `ret` (ERR_CALL).
-  - Patches every 3-byte fixup slot in-place to GET/SET_LOCAL,
-    GET/SET_UPVAL, GET_MOD, or CONST_BUILTIN.
+  - Wires direct unqualified imports (first-matching-import-wins) and static
+    module namespace aliases (`imp alias "mod.ity";`), filtering `_` privates.
+  - Checks duplicate decls/params, module-vs-import & alias collisions,
+    read-only import/export assignments (ERR_NAME), and top-level `ret` (ERR_CALL).
+  - Patches every 3-byte fixup slot in-place to GET/SET_LOCAL, GET/SET_UPVAL,
+    GET_MOD, or CONST_BUILTIN (and NOPs trailing OP_GET_FIELD for static
+    module namespace accesses).
   - Streams `itty_vm.stub` + bytecode blob + patched OAEX header/CRC32
     (or hands the bytecode blob directly to the VM in `ittytest`).
         |
@@ -209,6 +210,12 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_JMP` | 3 B | `s16` | `ip += s16` (signed byte offset). |
 | `OP_JMP_IF_FALSE` | 3 B | `s16` | Pop cond; check `(cond & 1) == 0` (`ERR_TYPE`); if `cond == 0`, `ip += s16`. |
 | `OP_CALL` | 2 B | `u8` | Call with `argc = u8` args above `callee` on `vstack`. |
+| `OP_UNOP` | 2 B | `u8` | Unary operator (`bi_id`). |
+| `OP_BINOP` | 2 B | `u8` | Binary operator (`bi_id`). |
+| `OP_INDEX_GET` | 1 B | — | Pop `key`, `obj`; push `obj[key]` (Vec/Str/Map). |
+| `OP_INDEX_SET` | 1 B | — | Pop `val`, `key`, `obj`; store `obj[key] = val`. |
+| `OP_GET_FIELD` | 3 B | `u16` | Pop `map`; push `map[cstrs[u16]]` (zero-alloc raw-slice lookup). |
+| `OP_SET_FIELD` | 3 B | `u16` | Pop `val`, `map`; set `map[cstrs[u16]] = val` (allocs `Str` key only on new insert). |
 
 ---
 

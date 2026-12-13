@@ -183,6 +183,7 @@ itty_lex_next:
     li      t1, '{'; li t2, TOK_LCURLY;  beq t0, t1, .Llex_punct
     li      t1, '}'; li t2, TOK_RCURLY;  beq t0, t1, .Llex_punct
     li      t1, ','; li t2, TOK_COMMA;   beq t0, t1, .Llex_punct
+    li      t1, '.'; li t2, TOK_DOT;     beq t0, t1, .Llex_punct
     li      t1, ';'; li t2, TOK_SEMI;    beq t0, t1, .Llex_punct
     li      t1, '+'; li t2, TOK_PLUS;    beq t0, t1, .Llex_punct
     li      t1, '-'; li t2, TOK_MINUS;   beq t0, t1, .Llex_punct

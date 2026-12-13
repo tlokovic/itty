@@ -78,6 +78,8 @@
 #define OP_BINOP                    0x16        /* 2B: u8 bi_id -> 2-arg op */
 #define OP_INDEX_GET                0x17        /* 1B: pop key, obj -> push obj[key] */
 #define OP_INDEX_SET                0x18        /* 1B: pop val, key, obj -> obj[key]=val */
+#define OP_GET_FIELD                0x19        /* 3B: u16 cstr_idx -> pop map, push map[field] */
+#define OP_SET_FIELD                0x1A        /* 3B: u16 cstr_idx -> pop val, map -> map[field]=val */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -179,6 +181,7 @@
 #define TOK_OROR                    31          /* || */
 #define TOK_LBRACK                  32          /* [ */
 #define TOK_RBRACK                  33          /* ] */
+#define TOK_DOT                     34          /* . */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)

@@ -100,7 +100,7 @@ _emit_u8:
     sb      a1, 0(t2)
     addi    t0, t0, 1
     sw      t0, COMP_OFF_CODE_LEN(a0)
-    sw      zero, COMP_OFF_LAST_WAS_INDEX(a0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(a0)
     li      a0, ITTY_ERR_OK
     ret
 .Leu8_oom:
@@ -145,6 +145,7 @@ _emit_jmp:
     sb      zero, 2(t2)
     addi    t3, t0, 3
     sw      t3, COMP_OFF_CODE_LEN(a0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(a0)
     mv      a0, t0
     li      a1, ITTY_ERR_OK
     ret
@@ -302,7 +303,7 @@ _emit_unres:
     sb      zero, 2(t4)
     addi    t5, t2, 3
     sw      t5, COMP_OFF_CODE_LEN(a0)
-    sw      zero, COMP_OFF_LAST_WAS_INDEX(a0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(a0)
 
     /* Record CompFixup */
     lw      t4, COMP_OFF_FIXUPS(a0)
@@ -314,6 +315,7 @@ _emit_unres:
     sh      t5, CFIX_OFF_SCOPE_ID(t4)
     sh      a1, CFIX_OFF_SYM_ID(t4)
     sb      a2, CFIX_OFF_IS_ASSIGN(t4)
+    sh      zero, CFIX_OFF_FIELD_SYM(t4)
 
     addi    t0, t0, 1
     sw      t0, COMP_OFF_NUM_FIXUPS(a0)
@@ -740,14 +742,57 @@ _parse_stmt:
     j       .Lpst_done
 
 .Lpst_idx_assign:
-    /* Valid only if LHS ended with unparenthesized OP_INDEX_GET */
-    lw      t0, COMP_OFF_LAST_WAS_INDEX(s0)
-    beqz    t0, .Lpst_syn
+    /* Valid only if LHS ended with unparenthesized OP_INDEX_GET or OP_GET_FIELD */
+    lw      t0, COMP_OFF_LAST_EXPR_KIND(s0)
+    li      t1, EXPR_KIND_INDEX
+    beq     t0, t1, .Lpst_do_idx_assign
+    li      t1, EXPR_KIND_DOT
+    beq     t0, t1, .Lpst_do_dot_assign
+    li      t1, EXPR_KIND_DOT_ID
+    bne     t0, t1, .Lpst_syn
+
+    /* Bare-id dot assign (id.field = rhs): upgrade fixup to FIX_DOT_SET */
+    lhu     t1, COMP_OFF_LAST_FIXUP_IDX(s0)
+    lw      t2, COMP_OFF_FIXUPS(s0)
+    li      t3, CFIX_SIZE
+    mul     t1, t1, t3
+    add     t2, t2, t1
+    li      t3, FIX_DOT_SET
+    sb      t3, CFIX_OFF_IS_ASSIGN(t2)
+
+.Lpst_do_dot_assign:
+    /* Rewind trailing 3-byte OP_GET_FIELD u16 (leaves map on vstack) */
+    lhu     s1, COMP_OFF_LAST_FIELD_CSTR(s0)
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    addi    t0, t0, -3
+    sw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(s0)
+
+    mv      a0, s0
+    call    _p_advance              /* consume '=' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr             /* push rhs val */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_SET_FIELD
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u16
+    j       .Lpst_done
+
+.Lpst_do_idx_assign:
     /* Rewind trailing OP_INDEX_GET (leaves [container, key] on vstack) */
     lw      t0, COMP_OFF_CODE_LEN(s0)
     addi    t0, t0, -1
     sw      t0, COMP_OFF_CODE_LEN(s0)
-    sw      zero, COMP_OFF_LAST_WAS_INDEX(s0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(s0)
 
     mv      a0, s0
     call    _p_advance              /* consume '=' */
@@ -1156,6 +1201,79 @@ _parse_unary:
 .size _parse_unary, . - _parse_unary
 
 
+/* _add_cstr(a0 = comp, a1 = ptr, a2 = len) -> (a0 = cstr_idx, a1 = err)
+ *   Deduplicates against existing constant-pool strings before appending.
+ */
+.type   _add_cstr, @function
+_add_cstr:
+    lw      t0, COMP_OFF_NUM_CSTRS(a0)
+    lw      t1, COMP_OFF_CSTRS(a0)
+    lw      t2, COMP_OFF_STR_DATA(a0)
+    li      t3, 0                   /* i = 0 */
+.Lacs_dedup:
+    bgeu    t3, t0, .Lacs_new
+    slli    t4, t3, 3
+    add     t4, t1, t4              /* &cstrs[i] */
+    lw      t5, ITBC_STR_OFF_LEN(t4)
+    bne     t5, a2, .Lacs_next
+    lw      t5, ITBC_STR_OFF_DATA_OFF(t4)
+    add     t5, t2, t5              /* existing ptr */
+    mv      t6, a1                  /* new ptr */
+    add     a3, a1, a2              /* new end */
+.Lacs_cmp:
+    bgeu    t6, a3, .Lacs_hit
+    lbu     a4, 0(t5)
+    lbu     a5, 0(t6)
+    bne     a4, a5, .Lacs_next
+    addi    t5, t5, 1
+    addi    t6, t6, 1
+    j       .Lacs_cmp
+.Lacs_next:
+    addi    t3, t3, 1
+    j       .Lacs_dedup
+.Lacs_hit:
+    mv      a0, t3
+    li      a1, ITTY_ERR_OK
+    ret
+
+.Lacs_new:
+    li      t4, COMP_MAX_CSTRS
+    bgeu    t0, t4, .Lacs_oom
+    lw      t3, COMP_OFF_STR_DATA_LEN(a0)
+    lw      t4, COMP_OFF_STR_DATA_CAP(a0)
+    sub     t5, t4, t3
+    bltu    t5, a2, .Lacs_oom
+
+    add     t4, t2, t3              /* dst */
+    mv      t5, a1                  /* src */
+    add     t6, a1, a2              /* src_end */
+.Lacs_cpy:
+    bgeu    t5, t6, .Lacs_cpy_done
+    lbu     a3, 0(t5)
+    sb      a3, 0(t4)
+    addi    t5, t5, 1
+    addi    t4, t4, 1
+    j       .Lacs_cpy
+.Lacs_cpy_done:
+    add     t4, t3, a2
+    sw      t4, COMP_OFF_STR_DATA_LEN(a0)
+
+    slli    t5, t0, 3
+    add     t4, t1, t5              /* &cstrs[t0] */
+    sw      t3, ITBC_STR_OFF_DATA_OFF(t4)
+    sw      a2, ITBC_STR_OFF_LEN(t4)
+    addi    t5, t0, 1
+    sw      t5, COMP_OFF_NUM_CSTRS(a0)
+    mv      a0, t0
+    li      a1, ITTY_ERR_OK
+    ret
+.Lacs_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size _add_cstr, . - _add_cstr
+
+
 /* _parse_postfix(a0 = comp) -> a0 = err */
 .type   _parse_postfix, @function
 _parse_postfix:
@@ -1187,7 +1305,7 @@ _parse_postfix:
     mv      a0, s0; call _p_advance; bnez a0, .Lpex_ret
     mv      a0, s0; call _parse_expr; bnez a0, .Lpex_ret
     mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpex_ret
-    sw      zero, COMP_OFF_LAST_WAS_INDEX(s0)
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(s0)
     j       .Lpex_calls
 
 .Lpex_id:
@@ -1196,14 +1314,18 @@ _parse_postfix:
     lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
     call    comp_intern_sym
     bnez    a1, .Lpex_err_a1
+    lw      s1, COMP_OFF_NUM_FIXUPS(s0) /* fixup idx to be created */
     mv      a1, a0
     mv      a0, s0
-    li      a2, 0                   /* is_assign = 0 */
+    li      a2, FIX_GET
     call    _emit_unres
     bnez    a0, .Lpex_ret
     mv      a0, s0
     call    _p_advance
     bnez    a0, .Lpex_ret
+    li      t0, EXPR_KIND_ID
+    sw      t0, COMP_OFF_LAST_EXPR_KIND(s0)
+    sh      s1, COMP_OFF_LAST_FIXUP_IDX(s0)
     j       .Lpex_calls
 
 .Lpex_int:
@@ -1221,40 +1343,12 @@ _parse_postfix:
     j       .Lpex_calls
 
 .Lpex_str:
-    lw      t0, COMP_OFF_NUM_CSTRS(s0)
-    li      t1, COMP_MAX_CSTRS
-    bgeu    t0, t1, .Lpex_oom
-    lw      t2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
-    lw      t3, COMP_OFF_STR_DATA_LEN(s0)
-    lw      t4, COMP_OFF_STR_DATA_CAP(s0)
-    sub     t5, t4, t3
-    bltu    t5, t2, .Lpex_oom
-
-    /* Copy decoded string bytes into str_data pool */
-    lw      t4, COMP_OFF_STR_DATA(s0)
-    add     t4, t4, t3              /* dst */
-    lw      t5, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0) /* src */
-    add     t6, t5, t2
-.Lpex_scpy:
-    bgeu    t5, t6, .Lpex_scpy_done
-    lbu     a0, 0(t5)
-    sb      a0, 0(t4)
-    addi    t5, t5, 1
-    addi    t4, t4, 1
-    j       .Lpex_scpy
-.Lpex_scpy_done:
-    add     t4, t3, t2
-    sw      t4, COMP_OFF_STR_DATA_LEN(s0)
-
-    /* Record StrMeta */
-    lw      t4, COMP_OFF_CSTRS(s0)
-    slli    t5, t0, 3
-    add     t4, t4, t5
-    sw      t3, ITBC_STR_OFF_DATA_OFF(t4)
-    sw      t2, ITBC_STR_OFF_LEN(t4)
-    addi    t5, t0, 1
-    sw      t5, COMP_OFF_NUM_CSTRS(s0)
-    mv      s1, t0                  /* cstr idx */
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    _add_cstr
+    bnez    a1, .Lpex_err_a1
+    mv      s1, a0                  /* cstr idx */
 
     mv      a0, s0
     call    _p_advance
@@ -1397,14 +1491,75 @@ _parse_postfix:
     call    _emit_u16
     bnez    a0, .Lpex_done
 
-/* --- Postfix loop: { '(' [expr {',' expr}] ')' | '[' expr ']' } --- */
+/* --- Postfix loop: { '(' [expr {',' expr}] ')' | '[' expr ']' | '.' id } --- */
 .Lpex_calls:
     lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
     li      t1, TOK_LPAREN
     beq     t0, t1, .Lpex_call
     li      t1, TOK_LBRACK
     beq     t0, t1, .Lpex_index
+    li      t1, TOK_DOT
+    beq     t0, t1, .Lpex_dot
     j       .Lpex_ok
+
+.Lpex_dot:
+    lw      s1, COMP_OFF_LAST_EXPR_KIND(s0)
+    lhu     s2, COMP_OFF_LAST_FIXUP_IDX(s0)
+    mv      a0, s0
+    call    _p_advance              /* consume '.' */
+    bnez    a0, .Lpex_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpex_syn
+
+    /* Intern field sym_id & add field name to cstr pool */
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpex_err_a1
+    mv      s3, a0                  /* field_sym_id */
+
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    _add_cstr
+    bnez    a1, .Lpex_err_a1
+    sh      a0, COMP_OFF_LAST_FIELD_CSTR(s0)
+
+    mv      a0, s0
+    call    _p_advance              /* consume field id */
+    bnez    a0, .Lpex_done
+
+    mv      a0, s0
+    li      a1, OP_GET_FIELD
+    call    _emit_u8
+    bnez    a0, .Lpex_done
+    mv      a0, s0
+    lhu     a1, COMP_OFF_LAST_FIELD_CSTR(s0)
+    call    _emit_u16
+    bnez    a0, .Lpex_done
+
+    li      t0, EXPR_KIND_ID
+    bne     s1, t0, .Lpex_dot_gen
+
+    /* Base was unparenthesized bare id -> upgrade fixup to FIX_DOT_GET */
+    lw      t1, COMP_OFF_FIXUPS(s0)
+    li      t2, CFIX_SIZE
+    mul     t2, s2, t2
+    add     t1, t1, t2
+    li      t3, FIX_DOT_GET
+    sb      t3, CFIX_OFF_IS_ASSIGN(t1)
+    sh      s3, CFIX_OFF_FIELD_SYM(t1)
+    li      t0, EXPR_KIND_DOT_ID
+    sw      t0, COMP_OFF_LAST_EXPR_KIND(s0)
+    sh      s2, COMP_OFF_LAST_FIXUP_IDX(s0)
+    j       .Lpex_calls
+
+.Lpex_dot_gen:
+    li      t0, EXPR_KIND_DOT
+    sw      t0, COMP_OFF_LAST_EXPR_KIND(s0)
+    j       .Lpex_calls
 
 .Lpex_index:
     mv      a0, s0
@@ -1421,8 +1576,8 @@ _parse_postfix:
     li      a1, OP_INDEX_GET
     call    _emit_u8
     bnez    a0, .Lpex_done
-    li      t0, 1
-    sw      t0, COMP_OFF_LAST_WAS_INDEX(s0)
+    li      t0, EXPR_KIND_INDEX
+    sw      t0, COMP_OFF_LAST_EXPR_KIND(s0)
     j       .Lpex_calls
 
 .Lpex_call:

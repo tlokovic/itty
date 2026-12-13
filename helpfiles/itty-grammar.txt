@@ -34,6 +34,7 @@ Notation:
   lbrack         = "[" ;
   rbrack         = "]" ;
   comma          = "," ;
+  dot            = "." ;
   semi           = ";" ;
   equal          = "=" ;
 
@@ -76,11 +77,12 @@ Lexical helpers (not standalone tokens):
   import         = imp string_literal semi
                  | imp id string_literal semi ;
   stmts          = { stmt } ;
-  stmt           = varstmt | assignstmt | idxassignstmt
+  stmt           = varstmt | assignstmt | idxassignstmt | dotassignstmt
                  | retstmt | ifstmt | whilestmt | exprstmt ;
   varstmt        = var id equal expr semi ;
   assignstmt     = id equal expr semi ;
   idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
+  dotassignstmt  = postfix_expr dot id equal expr semi ;
   retstmt        = ret expr semi ;
   ifstmt         = if lparen expr rparen lcurly stmts rcurly
                    [ else lcurly stmts rcurly ] ;
@@ -97,7 +99,8 @@ Lexical helpers (not standalone tokens):
   unary_expr     = ( minus | bang ) unary_expr | postfix_expr ;
   postfix_expr   = primary
                    { lparen [ expr { comma expr } ] rparen
-                   | lbrack expr rbrack } ;
+                   | lbrack expr rbrack
+                   | dot id } ;
   primary        = id | int_literal | string_literal | funexpr
                  | lparen expr rparen ;
   funexpr        = fun lparen [ id { comma id } ] rparen

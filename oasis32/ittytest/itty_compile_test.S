@@ -182,6 +182,27 @@ test_itty_compile_unit:
     call    _run_compile
     TEST_ASSERT_EQ_IMM a1, ITTY_ERR_CALL, lbl_top_ret
 
+    /* 10b. Module namespace errors: bare alias, export assign, dup alias, paren dot LHS */
+    la      a0, vfs_bare_alias
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_bare_alias
+
+    la      a0, vfs_mod_assign
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_mod_assign
+
+    la      a0, vfs_dup_alias
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_dup_alias
+
+    la      a0, vfs_paren_dot
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_SYNTAX, lbl_paren_dot
+
     /* 11. Check buffer canaries */
     la      a0, comp_test_out
     li      a1, 8192
@@ -206,9 +227,9 @@ path_main:      .asciz "/main.ity"
 path_a:         .asciz "/a.ity"
 path_b:         .asciz "/b.ity"
 
-/* Test 1: multi-module + dedup + hoisted var + closure + prefixed stdlib */
+/* Test 1: multi-module + dedup + hoisted var + closure + module namespace */
 src_m1_main:
-    .ascii "imp s_ \"sys\"; imp \"a.ity\"; imp a2_ \"./sub/../a.ity\"; var f = fun(n) { if (n) { ret x; } else { ret a2_x; } }; var k = f(1); s_print(k, late); var late = 42;"
+    .ascii "imp s \"sys\"; imp \"a.ity\"; imp a2 \"./sub/../a.ity\"; var f = fun(n) { if (n) { ret x; } else { ret a2.x; } }; var k = f(1); s.print(k, late); var late = 42;"
 src_m1_main_end:
 src_m1_a:
     .ascii "imp \"b.ity\"; var x = y;"
@@ -246,12 +267,20 @@ src_m8_main:    .ascii "imp \"a.ity\"; x = 2;"
 src_m8_main_end:
 src_m8_a:       .ascii "var x = 1;"
 src_m8_a_end:
-src_m9_main:    .ascii "imp p_ \"a.ity\"; var z = p__priv;"
+src_m9_main:    .ascii "imp p \"a.ity\"; var z = p._priv;"
 src_m9_main_end:
 src_m9_a:       .ascii "var _priv = 1;"
 src_m9_a_end:
 src_m10_main:   .ascii "if (1) { ret 0; }"
 src_m10_main_end:
+src_m11_main:   .ascii "imp p \"a.ity\"; var z = p;"
+src_m11_main_end:
+src_m12_main:   .ascii "imp p \"a.ity\"; p.x = 2;"
+src_m12_main_end:
+src_m13_main:   .ascii "imp p \"a.ity\"; imp p \"b.ity\";"
+src_m13_main_end:
+src_m14_main:   .ascii "imp \"val\"; var m = map(); (m.a) = 1;"
+src_m14_main_end:
 
 .balign 4
 vfs_multi:
@@ -291,6 +320,22 @@ vfs_priv_hide:
 vfs_top_ret:
     .word path_main, src_m10_main, (src_m10_main_end - src_m10_main)
     .word 0
+vfs_bare_alias:
+    .word path_main, src_m11_main, (src_m11_main_end - src_m11_main)
+    .word path_a,    src_m8_a,     (src_m8_a_end - src_m8_a)
+    .word 0
+vfs_mod_assign:
+    .word path_main, src_m12_main, (src_m12_main_end - src_m12_main)
+    .word path_a,    src_m8_a,     (src_m8_a_end - src_m8_a)
+    .word 0
+vfs_dup_alias:
+    .word path_main, src_m13_main, (src_m13_main_end - src_m13_main)
+    .word path_a,    src_m8_a,     (src_m8_a_end - src_m8_a)
+    .word path_b,    src_m1_b,     (src_m1_b_end - src_m1_b)
+    .word 0
+vfs_paren_dot:
+    .word path_main, src_m14_main, (src_m14_main_end - src_m14_main)
+    .word 0
 
 lbl_comp_suite:     .asciz "itty_compile"
 lbl_multi_ok:       .asciz "comp_multi_ok"
@@ -307,5 +352,9 @@ lbl_imp_collide:    .asciz "comp_imp_collide"
 lbl_imp_assign:     .asciz "comp_imp_assign"
 lbl_priv_hide:      .asciz "comp_priv_hide"
 lbl_top_ret:        .asciz "comp_top_ret"
+lbl_bare_alias:     .asciz "comp_bare_alias"
+lbl_mod_assign:     .asciz "comp_mod_assign"
+lbl_dup_alias:      .asciz "comp_dup_alias"
+lbl_paren_dot:      .asciz "comp_paren_dot"
 lbl_out_canary:     .asciz "comp_out_canary"
 lbl_scr_canary:     .asciz "comp_scr_canary"

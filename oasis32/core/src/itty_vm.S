@@ -735,6 +735,62 @@ itty_vm_run:
     addi    s2, s2, -12             /* pop container, key, val */
     j       .Lvm_next
 
+.Lop_get_field:
+    lbu     t0, 0(s1)
+    lbu     t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1
+    slli    t0, t0, 3               /* * ITBC_STR_SIZE (8) */
+    lw      t1, VM_OFF_CSTRS_BASE(s0)
+    add     t1, t1, t0
+    lw      a1, ITBC_STR_OFF_DATA_OFF(t1)
+    lw      t2, VM_OFF_BLOB_BASE(s0)
+    add     a1, a1, t2              /* str_ptr */
+    lw      a2, ITBC_STR_OFF_LEN(t1) /* str_len */
+    lw      a0, -4(s2)              /* map_val */
+    andi    t2, a0, ITTY_TAG_MASK
+    li      t3, ITTY_TAG_OBJ
+    bne     t2, t3, .Lvm_err_type
+    lw      t2, ITTY_OBJ_OFF_HDR(a0)
+    andi    t2, t2, ITTY_HDR_TYPE_MASK
+    li      t3, ITTY_HDR_MAP
+    bne     t2, t3, .Lvm_err_type
+    call    itty_map_get_raw_str
+    beqz    a1, .Lvm_err_domain
+    sw      a0, -4(s2)
+    j       .Lvm_next
+
+.Lop_set_field:
+    lbu     t0, 0(s1)
+    lbu     t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1
+    slli    t0, t0, 3               /* * ITBC_STR_SIZE (8) */
+    lw      t1, VM_OFF_CSTRS_BASE(s0)
+    add     t1, t1, t0
+    lw      a2, ITBC_STR_OFF_DATA_OFF(t1)
+    lw      t2, VM_OFF_BLOB_BASE(s0)
+    add     a2, a2, t2              /* str_ptr */
+    lw      a3, ITBC_STR_OFF_LEN(t1) /* str_len */
+    lw      a1, -8(s2)              /* map_val */
+    lw      a4, -4(s2)              /* val */
+    andi    t2, a1, ITTY_TAG_MASK
+    li      t3, ITTY_TAG_OBJ
+    bne     t2, t3, .Lvm_err_type
+    lw      t2, ITTY_OBJ_OFF_HDR(a1)
+    andi    t2, t2, ITTY_HDR_TYPE_MASK
+    li      t3, ITTY_HDR_MAP
+    bne     t2, t3, .Lvm_err_type
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    call    itty_map_set_raw_str
+    bnez    a1, .Lvm_fatal_a1
+    addi    s2, s2, -8              /* pop map, val */
+    j       .Lvm_next
+
 /* --- Normal & Error Exits --- */
 .Lvm_done_ok:
     mv      a0, s0
@@ -749,6 +805,9 @@ itty_vm_run:
     j       .Lvm_fatal_a1
 .Lvm_err_call:
     li      a1, ITTY_ERR_CALL
+    j       .Lvm_fatal_a1
+.Lvm_err_domain:
+    li      a1, ITTY_ERR_DOMAIN
     j       .Lvm_fatal_a1
 .Lvm_oom:
     li      a1, ITTY_ERR_RESOURCE
@@ -813,3 +872,5 @@ _vm_op_jtab:
     .word .Lop_binop                /* 0x16 OP_BINOP */
     .word .Lop_index_get            /* 0x17 OP_INDEX_GET */
     .word .Lop_index_set            /* 0x18 OP_INDEX_SET */
+    .word .Lop_get_field            /* 0x19 OP_GET_FIELD */
+    .word .Lop_set_field            /* 0x1A OP_SET_FIELD */

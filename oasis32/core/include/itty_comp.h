@@ -100,8 +100,22 @@
 #define CFIX_OFF_BC_OFF             0x00    /* u32 */
 #define CFIX_OFF_SCOPE_ID           0x04    /* u16 */
 #define CFIX_OFF_SYM_ID             0x06    /* u16 */
-#define CFIX_OFF_IS_ASSIGN          0x08    /* u8 */
+#define CFIX_OFF_IS_ASSIGN          0x08    /* u8: FIX_* kind */
+#define CFIX_OFF_FIELD_SYM          0x0A    /* u16: field sym_id (for FIX_DOT_*) */
 #define CFIX_SIZE                   0x0C
+
+/* Fixup kinds stored in CFIX_OFF_IS_ASSIGN */
+#define FIX_GET                     0       /* 3B id read */
+#define FIX_SET                     1       /* 3B id assign */
+#define FIX_DOT_GET                 2       /* 6B [3B id][3B OP_GET_FIELD] */
+#define FIX_DOT_SET                 3       /* 3B id base of id.field = rhs */
+
+/* Last expression kinds stored in COMP_OFF_LAST_EXPR_KIND */
+#define EXPR_KIND_NONE              0
+#define EXPR_KIND_INDEX             1       /* ended with unparen OP_INDEX_GET */
+#define EXPR_KIND_ID                2       /* ended with unparen bare id */
+#define EXPR_KIND_DOT               3       /* ended with unparen OP_GET_FIELD (non-id base) */
+#define EXPR_KIND_DOT_ID            4       /* ended with unparen OP_GET_FIELD on bare id */
 
 /* ----------------------------------------------------------------------------
  * Compiler Context (`CompCtx`, 256 bytes at base of scratch_buf)
@@ -157,7 +171,9 @@
 #define COMP_OFF_CUR_TOK            0xC4    /* 24 B: 0xC4..0xDB */
 #define COMP_OFF_PEEK_TOK           0xDC    /* 24 B: 0xDC..0xF3 */
 #define COMP_OFF_HAS_PEEK           0xF4    /* u32: 0 or 1 */
-#define COMP_OFF_LAST_WAS_INDEX     0xF8    /* u32: 1 if last expr ended with unparenthesized OP_INDEX_GET */
+#define COMP_OFF_LAST_EXPR_KIND     0xF8    /* u32: EXPR_KIND_* */
+#define COMP_OFF_LAST_FIXUP_IDX     0xFC    /* u16: fixup idx for EXPR_KIND_ID/DOT_ID */
+#define COMP_OFF_LAST_FIELD_CSTR    0xFE    /* u16: cstr idx for EXPR_KIND_DOT/DOT_ID */
 #define COMP_CTX_SIZE               0x100   /* 256 B */
 
 #endif /* ITTY_COMP_H */

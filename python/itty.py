@@ -75,6 +75,7 @@ _PUNCT = {
     ord("{"): "{",
     ord("}"): "}",
     ord(","): ",",
+    ord("."): ".",
     ord(";"): ";",
     ord("+"): "+",
     ord("-"): "-",
@@ -321,7 +322,7 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
 
 @dataclass(slots=True)
 class ImportNode:
-    prefix: str | None
+    alias: str | None
     path_bytes: bytes
     line: int
     col: int
@@ -366,6 +367,15 @@ class IndexAssignStmt:
 
 
 @dataclass(slots=True)
+class DotAssignStmt:
+    target: Any
+    field: str
+    expr: Any
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
 class RetStmt:
     expr: Any
     line: int
@@ -399,6 +409,7 @@ class IdExpr:
     name: str
     line: int
     col: int
+    parenthesized: bool = False
 
 
 @dataclass(slots=True)
@@ -423,6 +434,15 @@ class CallExpr:
 class IndexExpr:
     target: Any
     index: Any
+    line: int
+    col: int
+    parenthesized: bool = False
+
+
+@dataclass(slots=True)
+class DotExpr:
+    target: Any
+    field: str
     line: int
     col: int
     parenthesized: bool = False
@@ -490,12 +510,12 @@ class Parser:
 
     def parse_import(self) -> ImportNode:
         imp_tok = self.expect("imp")
-        prefix: str | None = None
+        alias: str | None = None
         if self.peek().kind == "id":
-            prefix = self.advance().value
+            alias = self.advance().value
         path_tok = self.expect("str")
         self.expect(";")
-        return ImportNode(prefix, path_tok.value, imp_tok.line, imp_tok.col)
+        return ImportNode(alias, path_tok.value, imp_tok.line, imp_tok.col)
 
     def parse_stmts(
         self,
@@ -577,18 +597,22 @@ class Parser:
             expr = self.parse_expr()
             self.expect(";")
             return AssignStmt(name_tok.value, expr, name_tok.line, name_tok.col)
-        # Expression statement or indexed assignment (`postfix_expr '[' expr ']' '=' expr ';'`)
+        # Expression statement, indexed assignment, or dot assignment
         expr = self.parse_expr()
         if self.peek().kind == "=":
             eq_tok = self.advance()
-            if not (isinstance(expr, IndexExpr) and not expr.parenthesized):
-                raise IttyError(
-                    f"{self.filename}:{eq_tok.line}:{eq_tok.col}: invalid assignment target",
-                    ERR_SYNTAX,
-                )
-            rhs = self.parse_expr()
-            self.expect(";")
-            return IndexAssignStmt(expr.target, expr.index, rhs, eq_tok.line, eq_tok.col)
+            if isinstance(expr, IndexExpr) and not expr.parenthesized:
+                rhs = self.parse_expr()
+                self.expect(";")
+                return IndexAssignStmt(expr.target, expr.index, rhs, eq_tok.line, eq_tok.col)
+            if isinstance(expr, DotExpr) and not expr.parenthesized:
+                rhs = self.parse_expr()
+                self.expect(";")
+                return DotAssignStmt(expr.target, expr.field, rhs, eq_tok.line, eq_tok.col)
+            raise IttyError(
+                f"{self.filename}:{eq_tok.line}:{eq_tok.col}: invalid assignment target",
+                ERR_SYNTAX,
+            )
         self.expect(";")
         return ExprStmt(expr)
 
@@ -676,6 +700,10 @@ class Parser:
                 idx = self.parse_expr()
                 self.expect("]")
                 expr = IndexExpr(expr, idx, lbrack.line, lbrack.col)
+            elif tok.kind == ".":
+                dot_tok = self.advance()
+                field_tok = self.expect("id")
+                expr = DotExpr(expr, field_tok.value, dot_tok.line, dot_tok.col)
             else:
                 break
         return expr
@@ -686,7 +714,7 @@ class Parser:
             self.advance()
             expr = self.parse_expr()
             self.expect(")")
-            if isinstance(expr, IndexExpr):
+            if isinstance(expr, (IndexExpr, DotExpr, IdExpr)):
                 expr.parenthesized = True
             return expr
         if tok.kind == "id":
@@ -741,17 +769,29 @@ class Parser:
 
 
 class Env:
-    __slots__ = ("slots", "parent", "imports")
+    __slots__ = ("slots", "parent", "imports", "aliases")
 
     def __init__(
         self,
         slots: dict[str, Any],
         parent: Env | None,
         imports: dict[str, tuple[Env, str]] | None = None,
+        aliases: dict[str, Env] | None = None,
     ) -> None:
         self.slots = slots
         self.parent = parent
         self.imports = imports
+        self.aliases = aliases
+
+    def lookup_alias(self, name: str) -> Env | None:
+        e: Env | None = self
+        while e is not None:
+            if name in e.slots:
+                return None
+            if e.aliases is not None and name in e.aliases:
+                return e.aliases[name]
+            e = e.parent
+        return None
 
     def get(self, name: str) -> Any:
         e: Env | None = self
@@ -769,6 +809,10 @@ class Env:
                         f"use of uninitialized imported variable '{name}'", ERR_NAME
                     )
                 return val
+            if e.aliases is not None and name in e.aliases:
+                raise IttyError(
+                    f"module alias '{name}' cannot be used as a value", ERR_NAME
+                )
             e = e.parent
         raise IttyError(f"undeclared identifier '{name}'", ERR_NAME)
 
@@ -785,6 +829,10 @@ class Env:
             if e.imports is not None and name in e.imports:
                 raise IttyError(
                     f"cannot assign to imported binding '{name}'", ERR_NAME
+                )
+            if e.aliases is not None and name in e.aliases:
+                raise IttyError(
+                    f"cannot assign to module alias '{name}'", ERR_NAME
                 )
             e = e.parent
         raise IttyError(f"undeclared identifier '{name}'", ERR_NAME)
@@ -1408,11 +1456,11 @@ def load_module_graph(
             if imp.path_bytes in (b"sys", b"val"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
-                    resolved_imports.append((imp.prefix, mod_name))
+                    resolved_imports.append((imp.alias, mod_name))
                     continue
             target_abs = _resolve_import_path(abs_path, imp.path_bytes)
             target_key = visit(target_abs)
-            resolved_imports.append((imp.prefix, target_key))
+            resolved_imports.append((imp.alias, target_key))
 
         mod = LoadedModule(key, abs_path, ast, resolved_imports)
         state[key] = "visited"
@@ -1517,6 +1565,30 @@ def eval_expr(node: Any, env: Env) -> Any:
                 raise IttyError("key not found in map", ERR_DOMAIN)
             return container[k]
         raise IttyError("attempted to index a non-indexable value", ERR_TYPE)
+    if t is DotExpr:
+        if type(node.target) is IdExpr and not node.target.parenthesized:
+            target_env = env.lookup_alias(node.target.name)
+            if target_env is not None:
+                field = node.field
+                if field.startswith("_") or field not in target_env.slots:
+                    raise IttyError(
+                        f"module '{node.target.name}' has no public export '{field}'",
+                        ERR_NAME,
+                    )
+                val = target_env.slots[field]
+                if val is _UNINIT:
+                    raise IttyError(
+                        f"use of uninitialized exported variable '{node.target.name}.{field}'",
+                        ERR_NAME,
+                    )
+                return val
+        obj = eval_expr(node.target, env)
+        if type(obj) is not dict:
+            raise IttyError("attempted field access on a non-map value", ERR_TYPE)
+        k = (1, node.field.encode("ascii"))
+        if k not in obj:
+            raise IttyError(f"field '{node.field}' not found in map", ERR_DOMAIN)
+        return obj[k]
     if t is CallExpr:
         callee = eval_expr(node.callee, env)
         args = [eval_expr(a, env) for a in node.args]
@@ -1585,6 +1657,20 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
                 container[k] = val
             else:
                 raise IttyError("attempted to index-assign a non-indexable value", ERR_TYPE)
+        elif t is DotAssignStmt:
+            if type(stmt.target) is IdExpr and not stmt.target.parenthesized:
+                if env.lookup_alias(stmt.target.name) is not None:
+                    raise IttyError(
+                        f"cannot assign to module export '{stmt.target.name}.{stmt.field}'",
+                        ERR_NAME,
+                    )
+            obj = eval_expr(stmt.target, env)
+            val = eval_expr(stmt.expr, env)
+            if type(obj) is not dict:
+                raise IttyError(
+                    "attempted field assignment on a non-map value", ERR_TYPE
+                )
+            obj[(1, stmt.field.encode("ascii"))] = val
         elif t is ExprStmt:
             eval_expr(stmt.expr, env)
         elif t is RetStmt:
@@ -1640,26 +1726,45 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
     # Pre-create user module environments with uninitialized slots
     for mod in modules:
         slots = {name: _UNINIT for name in mod.ast.body.var_names}
-        module_envs[mod.key] = Env(slots, None, imports={})
+        module_envs[mod.key] = Env(slots, None, imports={}, aliases={})
 
-    # Wire up direct imports (first matching import wins) and check collisions
+    # Wire up direct imports (first matching unqualified import wins) and check collisions
     for mod in modules:
         mod_env = module_envs[mod.key]
         assert mod_env.imports is not None
+        assert mod_env.aliases is not None
         local_vars = set(mod.ast.body.var_names)
-        for prefix, target_id in mod.resolved_imports:
+        for alias, target_id in mod.resolved_imports:
             target_env = module_envs[target_id]
-            for orig_name in target_env.slots:
-                if orig_name.startswith("_"):
-                    continue
-                eff_name = f"{prefix}{orig_name}" if prefix is not None else orig_name
-                if eff_name in local_vars:
+            if alias is not None:
+                if alias in mod_env.aliases:
                     raise IttyError(
-                        f"{mod.host_path}: module-level variable '{eff_name}' conflicts with imported binding",
+                        f"{mod.host_path}: duplicate module alias '{alias}'",
                         ERR_NAME,
                     )
-                if eff_name not in mod_env.imports:
-                    mod_env.imports[eff_name] = (target_env, orig_name)
+                if alias in local_vars:
+                    raise IttyError(
+                        f"{mod.host_path}: module-level variable '{alias}' conflicts with module alias",
+                        ERR_NAME,
+                    )
+                mod_env.aliases[alias] = target_env
+            else:
+                for orig_name in target_env.slots:
+                    if orig_name.startswith("_"):
+                        continue
+                    if orig_name in local_vars:
+                        raise IttyError(
+                            f"{mod.host_path}: module-level variable '{orig_name}' conflicts with imported binding",
+                            ERR_NAME,
+                        )
+                    if orig_name not in mod_env.imports:
+                        mod_env.imports[orig_name] = (target_env, orig_name)
+        for alias in mod_env.aliases:
+            if alias in mod_env.imports:
+                raise IttyError(
+                    f"{mod.host_path}: module alias '{alias}' conflicts with imported binding",
+                    ERR_NAME,
+                )
 
     # Phase 3: Execute modules in DFS post-order
     for mod in modules:
