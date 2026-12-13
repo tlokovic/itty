@@ -136,15 +136,15 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - **On Oasis32 (`itty_vm_stub` and `ittyc`):** In addition to printing to `DOS_CONSOLE_PUTS`, capture error text into a small crash buffer (e.g. 1 KB) and, on fatal error after unwind, best-effort ensure `/tmp` exists and write/overwrite `/tmp/ittycrash` via `oasis32_oafs` (reusing the post-unwind VM arena for `oafs_disk`/`oafs_file` so normal execution pays zero extra RAM; never masking the original exit code if the write fails).
 
 **Implementation Steps:**
-- [ ] **Extend `"ITBC"` format & emit line table (`itty_bc.h`, `itty_comp.h`, `itty_parse.S`, `itty_comp_tbl.S`):**
+- [x] **Extend `"ITBC"` format & emit line table (`itty_bc.h`, `itty_comp.h`, `itty_parse.S`, `itty_comp_tbl.S`):**
   - Update `ITBC_HDR_*` (56 B) and `ITBC_MOD_*` (16 B, recording `code_end_ip` and `path_cstr_off` in `str_data`).
   - Carve a line-table staging buffer in compiler scratch, emit 2-byte delta / 5-byte escape records as bytecode is emitted, and serialize the line table into `"ITBC"`.
-- [ ] **Add runtime `file:line` lookup, backtrace printer & `/tmp/ittycrash` logging (`itty_vm.S`, `vm_stub/itty_vm_stub.S`, `itty_vm_test.S`):**
+- [x] **Add runtime `file:line` lookup, backtrace printer & `/tmp/ittycrash` logging (`itty_vm.S`, `vm_stub/itty_vm_stub.S`, `itty_vm_test.S`):**
   - Add `_vm_lookup_loc(vm, ip_off) -> (path_cstr, line)` scanning `ModMeta` ranges and the delta line table.
   - On fatal runtime errors, emit `ERROR: <ERR_*> at <file>:<line>\n` and walk `cstack` top-down to print `  at <file>:<line>\n` frames (capped at 16).
   - Link `oasis32_oafs` into `itty_vm_stub` (also prepares for future `fs` module), tee `write_error` to both console and a small buffer, and flush to `/tmp/ittycrash` after unwind on non-zero `ERR_*` exit (creating `/tmp` if missing).
   - Add unit tests in `itty_vm_test.S` capturing `write_error` to assert exact `file:line` and multi-module backtrace output.
-- [ ] **Add compile-time `file:line` diagnostics & `/tmp/ittycrash` logging (`itty_compile.S`, `itty_parse.S`, `ittyc.S`, `itty_compile_test.S`, `oasis32/README.md`):**
+- [x] **Add compile-time `file:line` diagnostics & `/tmp/ittycrash` logging (`itty_compile.S`, `itty_parse.S`, `ittyc.S`, `itty_compile_test.S`, `oasis32/README.md`):**
   - Track source line on `CompFixup`, `CompVar`, `CompImp`, and deferred Phase 1 errors (0 B runtime cost), and emit `ERROR: <ERR_*> at <file>:<line>\n` via `host_ops->write_error` in `itty_compile`.
   - Wire `ittyc.S`'s `host_ops->write_error` to `DOS_CONSOLE_PUTS` + `/tmp/ittycrash`, update unit tests & `oasis32/README.md`, and verify `ittytest`, `ittyc`, and `/tmp/ittycrash` on Oasis32.
 
