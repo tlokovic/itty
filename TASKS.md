@@ -148,6 +148,31 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Track source line on `CompFixup`, `CompVar`, `CompImp`, and deferred Phase 1 errors (0 B runtime cost), and emit `ERROR: <ERR_*> at <file>:<line>\n` via `host_ops->write_error` in `itty_compile`.
   - Wire `ittyc.S`'s `host_ops->write_error` to `DOS_CONSOLE_PUTS` + `/tmp/ittycrash`, update unit tests & `oasis32/README.md`, and verify `ittytest`, `ittyc`, and `/tmp/ittycrash` on Oasis32.
 
+### Language Evolution — Ergonomics & Control Flow (Queued)
+
+*(Follow the standard 4-stage workflow per feature: align/spec in `helpfiles/` → conformance tests in `itty_tests.txt` → Python reference in `python/itty.py` → Oasis32 RV32 asm in `oasis32/` + hardware `ittytest` confirmation.)*
+
+- [ ] **Add `else if` chaining:**
+  - Allow `if (c1) { ... } else if (c2) { ... } else { ... }` (arbitrary chaining; desugars to `else { if (c2) { ... } }`, keeping `{ ... }` mandatory on bodies).
+  - Note: existing test `syntax_err_else_if` in `itty_tests.txt` must be replaced with valid `else if` tests (and verify `else` without `{` or `if` is still `ERR_SYNTAX`).
+- [ ] **Add `break` and `continue`:**
+  - New keywords `break` and `continue` (`break;` / `continue;` statements inside loops).
+  - **Confirm before coding:** error code when used outside a loop (or across a `fun` boundary inside a loop) — `ERR_SYNTAX` vs. `ERR_CALL`.
+  - **Oasis32 note:** must emit the right number of `OP_POP_ENV`s for any enclosing `if`/`else` block frames that have `has_env` (bit 1 of `CSCOPE_OFF_IS_FUN`) before jumping to the loop exit / loop header, and patch forward `break` jumps cleanly (compile-time loop stack in `CompCtx` scratch).
+- [ ] **Add `null` literal & value type (with implicit `ret null`):**
+  - New keyword/literal `null` (6th value type), `isnull(x)` in `std` (33rd `std` builtin), `print`/`fmt` formats as `null`, `null == null` is `1` and `null == <other>` is `0`, `if (null)` / `while (null)` / `!null` remain `ERR_TYPE` (strict int-only booleans).
+  - **Agreed return semantics:** falling off the end of a function implicitly returns `null` (replaces `OP_FALLOFF` `ERR_CALL` — update existing `call_err_fall_off_end` / `src_vm_falloff` tests!), and bare `ret;` is allowed as shorthand for `ret null;`.
+  - **Confirm before coding:** whether side-effecting stdlib functions (`print`, `vpush`, `spush`, `sset`, `vset`, `mset`) keep returning `0` (backwards-compatible) or switch to `null`.
+  - **Oasis32 note:** encode as a new immediate sentinel `ITTY_VAL_NULL` (`0x1D`, tag `101`, bit 7 = `0`, 0 heap bytes) in `itty_val.h`, plus `OP_CONST_NULL` (1 B) or immediate load.
+- [ ] **Add unified `for (... in ...)` loop** *(depends on `null` & `break`/`continue`)*:
+  - New keywords `for` and `in` (plus `..` token `TOK_DOTDOT` in lexer, syntax-only inside `for` header so no Range heap object is needed).
+  - Four agreed forms (all give each iteration a fresh lexical scope frame for closures, and `continue` safely advances the loop):
+    1. `for (i in start..end) { ... }` — half-open integer range `[start, end)` (`ERR_TYPE` if `start`/`end` not ints; 0 iterations if `start >= end`; zero heap allocation).
+    2. `for (x in container) { ... }` — iterates `vec` elements, `str` bytes, and `map` **values** (`ERR_TYPE` on non-container/non-fun).
+    3. `for (k, v in container) { ... }` — iterates `vec`/`str` `(index, elem)` and `map` `(key, val)` directly without allocating `mkeys()`.
+    4. `for (x in fn) { ... }` — calls 0-arg function/closure `fn()` each iteration, stopping when it returns `null` (single-var form only; `for (k, v in fn)` → `ERR_TYPE` or `ERR_SYNTAX`).
+  - **Confirm before coding:** behavior if a container is mutated during `for` iteration (e.g. `vpush`/`mdel`), whether `for (i in start..end)` supports an optional step (`by step`), and whether `str` is supported in single- and two-var forms.
+
 ### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
 - [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/ittycrash`) before printing.
 
