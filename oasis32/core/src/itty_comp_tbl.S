@@ -163,23 +163,23 @@ comp_intern_sym:
 
 
 /* ----------------------------------------------------------------------------
- * comp_lookup_stdlib(a0 = imp_kind (SYS=1|VAL=2), a1 = ptr, a2 = len)
- *   -> a0 = builtin_id (0..43) or -1 if not found
+ * comp_lookup_stdlib(a0 = imp_kind (STD=1|OPFUNCS=2), a1 = ptr, a2 = len)
+ *   -> a0 = builtin_id (0..52) or -1 if not found
  * ---------------------------------------------------------------------------- */
 .section .text.comp_lookup_stdlib, "ax", @progbits
 .global comp_lookup_stdlib
 .type   comp_lookup_stdlib, @function
 comp_lookup_stdlib:
-    li      t0, IMP_KIND_SYS
-    beq     a0, t0, .Lls_sys
-    la      t0, _tbl_val_names
-    li      t1, ITTY_BI_EQ          /* start id = 3 */
-    li      t2, ITTY_BI_COUNT       /* end id = 44 */
+    li      t0, IMP_KIND_STD
+    beq     a0, t0, .Lls_std
+    la      t0, _tbl_opfuncs_names
+    li      t1, ITTY_BI_EQ          /* start id = 32 */
+    li      t2, ITTY_BI_COUNT       /* end id = 53 */
     j       .Lls_loop
-.Lls_sys:
-    la      t0, _tbl_sys_names
+.Lls_std:
+    la      t0, _tbl_std_names
     li      t1, ITTY_BI_ARGV        /* start id = 0 */
-    li      t2, ITTY_BI_EQ          /* end id = 3 */
+    li      t2, ITTY_BI_EQ          /* end id = 32 */
 
 .Lls_loop:
     bgeu    t1, t2, .Lls_not_found
@@ -216,32 +216,16 @@ comp_lookup_stdlib:
 
 /* Packed length-prefixed name tables matching ITTY_BI_* order in itty_bc.h */
 .section .rodata.comp_stdlib_names, "a", @progbits
-_tbl_sys_names:
+_tbl_std_names:
     .byte 4; .ascii "argv"
     .byte 4; .ascii "exit"
     .byte 5; .ascii "print"
-
-_tbl_val_names:
-    .byte 2; .ascii "eq"
-    .byte 2; .ascii "ne"
     .byte 5; .ascii "isint"
     .byte 5; .ascii "isstr"
     .byte 5; .ascii "isvec"
+    .byte 5; .ascii "ismap"
     .byte 5; .ascii "isfun"
-    .byte 3; .ascii "and"
-    .byte 2; .ascii "or"
-    .byte 3; .ascii "not"
-    .byte 3; .ascii "add"
-    .byte 3; .ascii "sub"
-    .byte 3; .ascii "mul"
-    .byte 3; .ascii "div"
-    .byte 3; .ascii "mod"
-    .byte 3; .ascii "neg"
     .byte 6; .ascii "muldiv"
-    .byte 2; .ascii "lt"
-    .byte 2; .ascii "le"
-    .byte 2; .ascii "gt"
-    .byte 2; .ascii "ge"
     .byte 4; .ascii "band"
     .byte 3; .ascii "bor"
     .byte 4; .ascii "bxor"
@@ -251,26 +235,43 @@ _tbl_val_names:
     .byte 5; .ascii "shr_u"
     .byte 3; .ascii "str"
     .byte 4; .ascii "slen"
-    .byte 4; .ascii "sget"
-    .byte 4; .ascii "sset"
     .byte 5; .ascii "spush"
     .byte 4; .ascii "spop"
     .byte 4; .ascii "scat"
     .byte 3; .ascii "fmt"
     .byte 3; .ascii "vec"
     .byte 4; .ascii "vlen"
-    .byte 4; .ascii "vget"
-    .byte 4; .ascii "vset"
     .byte 5; .ascii "vpush"
     .byte 4; .ascii "vpop"
-    .byte 5; .ascii "ismap"
     .byte 3; .ascii "map"
     .byte 4; .ascii "mlen"
     .byte 4; .ascii "mhas"
-    .byte 4; .ascii "mget"
-    .byte 4; .ascii "mset"
+    .byte 7; .ascii "mgetdef"
     .byte 4; .ascii "mdel"
     .byte 5; .ascii "mkeys"
+
+_tbl_opfuncs_names:
+    .byte 2; .ascii "eq"
+    .byte 2; .ascii "ne"
+    .byte 3; .ascii "and"
+    .byte 2; .ascii "or"
+    .byte 3; .ascii "not"
+    .byte 3; .ascii "add"
+    .byte 3; .ascii "sub"
+    .byte 3; .ascii "mul"
+    .byte 3; .ascii "div"
+    .byte 3; .ascii "mod"
+    .byte 3; .ascii "neg"
+    .byte 2; .ascii "lt"
+    .byte 2; .ascii "le"
+    .byte 2; .ascii "gt"
+    .byte 2; .ascii "ge"
+    .byte 4; .ascii "sget"
+    .byte 4; .ascii "sset"
+    .byte 4; .ascii "vget"
+    .byte 4; .ascii "vset"
+    .byte 4; .ascii "mget"
+    .byte 4; .ascii "mset"
 
 
 /* ----------------------------------------------------------------------------

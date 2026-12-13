@@ -27,8 +27,8 @@
 
 @TEST readme_example
 @FILE sub/main.ity
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 imp foo "../foo.ity";
 
 // Returns a closure that accumulates a running total
@@ -81,8 +81,8 @@ Result: 50
 @END_TEST
 
 @TEST left_to_right_evaluation_order
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var log = fun(tag, v) { print(tag); ret v; };
 var f = fun(a, b, c) { print("call"); ret add(a, b, c); };
 var r = log("callee,", f)(log("a1,", 1), log("a2,", 2), log("a3,", 3));
@@ -93,8 +93,8 @@ callee,a1,a2,a3,call,6
 @END_TEST
 
 @TEST chained_calls_and_iife
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var r = fun(a) {
   ret fun(b) {
     ret fun(c) {
@@ -113,8 +113,8 @@ print(r, "\n");
 # ---------------------------------------------------------------------------
 
 @TEST string_escapes_and_raw_bytes
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var s = "\"\\\n\r\t\b\x00\x0a\x7f\x80\xaB\xFf";
 print(slen(s), ":");
 var i = 0;
@@ -129,7 +129,7 @@ print("\n");
 @END_TEST
 
 @TEST integer_literals_edge_values
-imp "sys";
+imp "std";
 print(0, ",", -0, ",", 007, ",", -007, ",", 1073741823, ",", -1073741824, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
@@ -137,7 +137,7 @@ print(0, ",", -0, ",", 007, ",", -007, ",", 1073741823, ",", -1073741824, "\n");
 @END_TEST
 
 @TEST lex_err_int_overflow_pos
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1073741824;
 @EXPECT_RC ERR_LEX
@@ -145,7 +145,7 @@ var x = 1073741824;
 @END_TEST
 
 @TEST lex_err_int_overflow_neg
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = -1073741825;
 @EXPECT_RC ERR_LEX
@@ -153,7 +153,7 @@ var x = -1073741825;
 @END_TEST
 
 @TEST lex_err_int_huge
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 99999999999999999999;
 @EXPECT_RC ERR_LEX
@@ -161,7 +161,7 @@ var x = 99999999999999999999;
 @END_TEST
 
 @TEST lex_err_stray_amp
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 & 2;
 @EXPECT_RC ERR_LEX
@@ -169,7 +169,7 @@ var x = 1 & 2;
 @END_TEST
 
 @TEST lex_err_stray_pipe
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 | 2;
 @EXPECT_RC ERR_LEX
@@ -177,7 +177,7 @@ var x = 1 | 2;
 @END_TEST
 
 @TEST lex_err_escape_zero
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "\0";
 @EXPECT_RC ERR_LEX
@@ -185,7 +185,7 @@ var s = "\0";
 @END_TEST
 
 @TEST lex_err_escape_a
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "\a";
 @EXPECT_RC ERR_LEX
@@ -193,7 +193,7 @@ var s = "\a";
 @END_TEST
 
 @TEST lex_err_escape_upper_X
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "\X41";
 @EXPECT_RC ERR_LEX
@@ -201,7 +201,7 @@ var s = "\X41";
 @END_TEST
 
 @TEST lex_err_escape_short_hex
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "\x4";
 @EXPECT_RC ERR_LEX
@@ -209,7 +209,7 @@ var s = "\x4";
 @END_TEST
 
 @TEST lex_err_escape_bad_hex
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "\xGG";
 @EXPECT_RC ERR_LEX
@@ -217,7 +217,7 @@ var s = "\xGG";
 @END_TEST
 
 @TEST lex_err_unescaped_newline_in_string
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "line1
 line2";
@@ -226,7 +226,7 @@ line2";
 @END_TEST
 
 @TEST lex_err_unterminated_string
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var s = "unterminated
 @EXPECT_RC ERR_LEX
@@ -234,7 +234,7 @@ var s = "unterminated
 @END_TEST
 
 @TEST lex_err_stray_at
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 @ 2;
 @EXPECT_RC ERR_LEX
@@ -242,7 +242,7 @@ var x = 1 @ 2;
 @END_TEST
 
 @TEST lex_err_stray_caret
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1 ^ 2;
 @EXPECT_RC ERR_LEX
@@ -250,21 +250,21 @@ var x = 1 ^ 2;
 @END_TEST
 
 @TEST syntax_err_imp_after_stmt
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
-imp "val";
+imp "opfuncs";
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST syntax_err_imp_keyword_prefix
-imp if "sys";
+imp if "std";
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST syntax_err_unclosed_paren
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = (1;
 @EXPECT_RC ERR_SYNTAX
@@ -272,7 +272,7 @@ var x = (1;
 @END_TEST
 
 @TEST syntax_err_else_if
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 if (1) {} else if (1) {}
 @EXPECT_RC ERR_SYNTAX
@@ -280,7 +280,7 @@ if (1) {} else if (1) {}
 @END_TEST
 
 @TEST syntax_err_empty_stmt
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 ;
 @EXPECT_RC ERR_SYNTAX
@@ -288,7 +288,7 @@ print("SHOULD_NOT_PRINT\n");
 @END_TEST
 
 @TEST syntax_err_standalone_block
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 { var x = 1; }
 @EXPECT_RC ERR_SYNTAX
@@ -296,7 +296,7 @@ print("SHOULD_NOT_PRINT\n");
 @END_TEST
 
 @TEST syntax_err_trailing_comma_params
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var f = fun(a,) { ret a; };
 @EXPECT_RC ERR_SYNTAX
@@ -304,7 +304,7 @@ var f = fun(a,) { ret a; };
 @END_TEST
 
 @TEST syntax_err_trailing_comma_args
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 print(1,);
 @EXPECT_RC ERR_SYNTAX
@@ -312,7 +312,7 @@ print(1,);
 @END_TEST
 
 @TEST syntax_err_missing_semi
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 1
 @EXPECT_RC ERR_SYNTAX
@@ -320,7 +320,7 @@ var x = 1
 @END_TEST
 
 @TEST syntax_err_adjacent_int_id
-imp "sys";
+imp "std";
 print("SHOULD_NOT_PRINT\n");
 var x = 123abc;
 @EXPECT_RC ERR_SYNTAX
@@ -331,7 +331,7 @@ var x = 123abc;
 imp "a.ity";
 imp "b.ity";
 @FILE a.ity
-imp "sys";
+imp "std";
 print("A_RAN\n");
 @FILE b.ity
 var x = ;
@@ -344,8 +344,8 @@ var x = ;
 # ---------------------------------------------------------------------------
 
 @TEST arith_add_sub_mul_neg
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 print(add(1, 2), ",", add(1, 2, 3, -10), ";");
 print(sub(10, 3), ",", sub(10, 3, 2, 1), ";");
 print(mul(2, 3), ",", mul(2, -3, 4), ";");
@@ -356,8 +356,8 @@ print(neg(0), ",", neg(42), ",", neg(-42), ",", neg(1073741823), "\n");
 @END_TEST
 
 @TEST arith_div_mod_truncation
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 print(div(7, 2), ",", mod(7, 2), ";");
 print(div(-7, 2), ",", mod(-7, 2), ";");
 print(div(7, -2), ",", mod(7, -2), ";");
@@ -370,8 +370,7 @@ print(div(-1073741824, 2), ",", mod(-1073741824, 2), "\n");
 @END_TEST
 
 @TEST arith_muldiv_64bit
-imp "sys";
-imp "val";
+imp "std";
 print(muldiv(1073741823, 2, 2), ",");
 print(muldiv(-1073741824, -1073741824, -1073741824), ",");
 print(muldiv(-7, 3, 2), ",");
@@ -384,8 +383,8 @@ print(muldiv(7, 3, -2), "\n");
 @END_TEST
 
 @TEST arith_comparisons
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 print(lt(-1073741824, 1073741823), lt(2, 2), lt(3, 2), ",");
 print(le(2, 2), le(1, 2), le(3, 2), ",");
 print(gt(1073741823, -1073741824), gt(2, 2), gt(1, 2), ",");
@@ -396,77 +395,77 @@ print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 @END_TEST
 
 @TEST arith_err_add_overflow
-imp "val";
+imp "opfuncs";
 add(1073741823, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_add_intermediate_overflow
-imp "val";
+imp "opfuncs";
 add(1073741823, 1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_overflow
-imp "val";
+imp "opfuncs";
 sub(-1073741824, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_sub_intermediate_overflow
-imp "val";
+imp "opfuncs";
 sub(-1073741824, 1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mul_intermediate_overflow
-imp "val";
+imp "opfuncs";
 mul(1073741823, 2, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_neg_min
-imp "val";
+imp "opfuncs";
 neg(-1073741824);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_min_neg1
-imp "val";
+imp "opfuncs";
 div(-1073741824, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_div_zero
-imp "val";
+imp "opfuncs";
 div(1, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_mod_zero
-imp "val";
+imp "opfuncs";
 mod(1, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_zero
-imp "val";
+imp "std";
 muldiv(1, 1, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST arith_err_muldiv_overflow
-imp "val";
+imp "std";
 muldiv(-1073741824, -1, 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
@@ -477,8 +476,7 @@ muldiv(-1073741824, -1, 1);
 # ---------------------------------------------------------------------------
 
 @TEST bitwise_ops
-imp "sys";
-imp "val";
+imp "std";
 print(band(15, 7, 3), ",");
 print(bor(1, 2, 4), ",");
 print(bxor(15, 3, 5), ",");
@@ -492,28 +490,28 @@ print(shr_u(-1073741824, 30), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-
 @END_TEST
 
 @TEST bitwise_err_shl_neg
-imp "val";
+imp "std";
 shl(1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shl_31
-imp "val";
+imp "std";
 shl(1, 31);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_s_31
-imp "val";
+imp "std";
 shr_s(1, 31);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST bitwise_err_shr_u_neg
-imp "val";
+imp "std";
 shr_u(1, -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
@@ -524,8 +522,8 @@ shr_u(1, -1);
 # ---------------------------------------------------------------------------
 
 @TEST booleans_and_control_flow
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 if (-5) { print("T"); } else { print("F"); }
 if (0) { print("T"); } else { print("F"); }
 print(and(2, -3, 1), and(2, 0, 1), or(0, 0, -9), or(0, 0), not(0), not(-9), "\n");
@@ -535,8 +533,8 @@ TF101010
 @END_TEST
 
 @TEST booleans_eager_evaluation
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var side = fun(tag, v) { print(tag); ret v; };
 print(and(side("a", 0), side("b", 1)), ",");
 print(or(side("c", 1), side("d", 0)), "\n");
@@ -546,35 +544,36 @@ ab0,cd1
 @END_TEST
 
 @TEST ctrl_err_if_non_int
-imp "val";
+imp "std";
 if ("") {}
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_while_non_int
-imp "val";
+imp "std";
 while (vec()) {}
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_and_non_int_second_arg
-imp "val";
+imp "opfuncs";
 and(0, "x");
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_or_non_int_second_arg
-imp "val";
+imp "std";
+imp "opfuncs";
 or(1, vec());
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST ctrl_err_not_non_int
-imp "val";
+imp "opfuncs";
 not("");
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
@@ -585,8 +584,8 @@ not("");
 # ---------------------------------------------------------------------------
 
 @TEST string_operations
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var s = str(3, 65);
 print(s, ",", slen(s), ";");
 var r1 = sset(s, 1, 0);
@@ -601,8 +600,8 @@ AAA,3;0,0,4;65,0,65,255;255,3
 @END_TEST
 
 @TEST string_literal_freshness
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var get_lit = fun() { ret "abc"; };
 var a = get_lit();
 sset(a, 0, 90);
@@ -622,8 +621,8 @@ Zbc,abc,xyxy
 @END_TEST
 
 @TEST string_scat_and_fmt
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var a = "hi";
 var b = scat(a);
 sset(b, 0, 72);
@@ -640,49 +639,49 @@ hi,Hi;hi,Xi;-42|ok|<vec>|<fun>|<fun>
 @END_TEST
 
 @TEST string_err_neg_len
-imp "val";
+imp "std";
 str(-1, 0);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_neg
-imp "val";
+imp "opfuncs";
 sget("a", -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_sget_oob
-imp "val";
+imp "opfuncs";
 sget("a", 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_spop_empty
-imp "val";
+imp "std";
 spop("");
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_scat_no_args
-imp "val";
+imp "std";
 scat();
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_scat_non_str
-imp "val";
+imp "std";
 scat(1);
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST string_err_fmt_no_args
-imp "val";
+imp "std";
 fmt();
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
@@ -693,8 +692,8 @@ fmt();
 # ---------------------------------------------------------------------------
 
 @TEST vector_operations
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var v = vec(10, "hi");
 print(vlen(v), ",", vget(v, 0), ",", vget(v, 1), ";");
 var r1 = vset(v, 1, -7);
@@ -708,28 +707,30 @@ print(eq(p, v), ",", vlen(v), "\n");
 @END_TEST
 
 @TEST vector_err_vget_neg
-imp "val";
+imp "std";
+imp "opfuncs";
 vget(vec(1), -1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vget_oob
-imp "val";
+imp "std";
+imp "opfuncs";
 vget(vec(1), 1);
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vpop_empty
-imp "val";
+imp "std";
 vpop(vec());
 @EXPECT_RC ERR_DOMAIN
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST vector_err_vlen_non_vec
-imp "val";
+imp "std";
 vlen("abc");
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
@@ -740,8 +741,7 @@ vlen("abc");
 # ---------------------------------------------------------------------------
 
 @TEST type_predicates
-imp "sys";
-imp "val";
+imp "std";
 var f = fun() { ret 0; };
 var v = vec();
 var s = "a";
@@ -755,8 +755,8 @@ print(isfun(1), isfun(s), isfun(v), isfun(f), isfun(print), "\n");
 @END_TEST
 
 @TEST equality_semantics
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var f = fun() { ret 0; };
 var v1 = vec(1);
 var v2 = vec(1);
@@ -778,7 +778,7 @@ print(eq(0, ""), eq(0, vec()), eq("", vec()), eq(f, 0), "\n");
 # ---------------------------------------------------------------------------
 
 @TEST hoisted_slot_valid_after_init
-imp "sys";
+imp "std";
 var f = fun() { print(j, "\n"); ret 0; };
 var j = 7;
 f();
@@ -788,7 +788,7 @@ f();
 @END_TEST
 
 @TEST scope_err_hoisted_uninit_call
-imp "sys";
+imp "std";
 var f = fun() { print(j, "\n"); ret 0; };
 f();
 var j = 7;
@@ -848,7 +848,7 @@ var f = fun(a) { var a = 1; ret a; };
 @END_TEST
 
 @TEST nested_shadowing_preserves_outer
-imp "sys";
+imp "std";
 var x = 1;
 if (1) {
   var x = 2;
@@ -868,8 +868,8 @@ print(f(3), ",", x, "\n");
 @END_TEST
 
 @TEST while_per_iteration_scope_capture
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var fns = vec();
 var i = 0;
 while (lt(i, 4)) {
@@ -889,8 +889,8 @@ print("\n");
 @END_TEST
 
 @TEST recursion_and_mutual_recursion
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var fact = fun(n) {
   if (le(n, 1)) { ret 1; }
   ret mul(n, fact(sub(n, 1)));
@@ -931,7 +931,7 @@ f(1, 2);
 @END_TEST
 
 @TEST call_err_builtin_arity
-imp "val";
+imp "opfuncs";
 add(1);
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
@@ -961,25 +961,25 @@ if (1) { ret 0; }
 # ---------------------------------------------------------------------------
 
 @TEST modules_dfs_post_order_and_single_exec
-imp "sys";
+imp "std";
 imp a "a.ity";
 imp b "b.ity";
 imp a2 "./sub/../a.ity";
 print("main\n");
 @FILE a.ity
-imp "sys";
+imp "std";
 imp "c.ity";
 imp "d.ity";
 print("a,");
 @FILE b.ity
-imp "sys";
+imp "std";
 imp "./c.ity";
 print("b,");
 @FILE c.ity
-imp "sys";
+imp "std";
 print("c,");
 @FILE d.ity
-imp "sys";
+imp "std";
 print("d,");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
@@ -1011,12 +1011,12 @@ imp "a.ity";
 @END_TEST
 
 @TEST modules_namespace_and_first_wins
-imp s "sys";
-imp _v "val";
+imp s "std";
+imp _o "opfuncs";
 imp "a.ity";
 imp "b.ity";
 imp b "b.ity";
-s.print(x, ",", b.x, ",", _v.add(x, b.x), "\n");
+s.print(x, ",", b.x, ",", _o.add(x, b.x), "\n");
 @FILE a.ity
 var x = 10;
 @FILE b.ity
@@ -1027,7 +1027,7 @@ var x = 25;
 @END_TEST
 
 @TEST modules_non_transitivity_err
-imp "sys";
+imp "std";
 imp "b.ity";
 print(c_val, "\n");
 @FILE b.ity
@@ -1039,7 +1039,7 @@ var c_val = 99;
 @END_TEST
 
 @TEST modules_reexport
-imp "sys";
+imp "std";
 imp "b.ity";
 print(re_c, "\n");
 @FILE b.ity
@@ -1053,12 +1053,12 @@ var c_val = 99;
 @END_TEST
 
 @TEST modules_privacy_and_live_bindings
-imp "sys";
+imp "std";
 imp "counter.ity";
 var _secret = 999;
 print(pub, ",", bump(), ",", pub, ",", _secret, "\n");
 @FILE counter.ity
-imp "val";
+imp "opfuncs";
 var _secret = 10;
 var pub = 1;
 var bump = fun() {
@@ -1072,7 +1072,7 @@ var bump = fun() {
 @END_TEST
 
 @TEST modules_err_private_unprefixed
-imp "sys";
+imp "std";
 imp "m.ity";
 print(_priv, "\n");
 @FILE m.ity
@@ -1082,7 +1082,7 @@ var _priv = 1;
 @END_TEST
 
 @TEST modules_err_private_namespace
-imp "sys";
+imp "std";
 imp p "m.ity";
 print(p._priv, "\n");
 @FILE m.ity
@@ -1101,15 +1101,15 @@ var x = 1;
 @END_TEST
 
 @TEST modules_err_assign_imported_stdlib
-imp "sys";
+imp "std";
 print = 1;
 @EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST modules_mutate_imported_vec_and_shadow
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 imp "m.ity";
 vpush(shared_vec, 42);
 if (1) {
@@ -1119,7 +1119,7 @@ if (1) {
 }
 print(x, ",", vget(shared_vec, 0), "\n");
 @FILE m.ity
-imp "val";
+imp "std";
 var x = 1;
 var shared_vec = vec();
 @EXPECT_RC 0
@@ -1146,7 +1146,7 @@ var x = 1;
 @END_TEST
 
 @TEST modules_err_collision_stdlib
-imp "sys";
+imp "std";
 var print = 1;
 @EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
@@ -1159,11 +1159,11 @@ imp "does_not_exist.ity";
 @END_TEST
 
 # ---------------------------------------------------------------------------
-# 11. sys Module
+# 11. std Process & I/O (argv, exit, print)
 # ---------------------------------------------------------------------------
 
 @TEST sys_print_return_value
-imp "sys";
+imp "std";
 var r = print("a", 1, "b");
 print("|", r, "\n");
 @EXPECT_RC 0
@@ -1172,14 +1172,14 @@ a1b|0
 @END_TEST
 
 @TEST sys_err_print_no_args
-imp "sys";
+imp "std";
 print();
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST sys_exit_code_42
-imp "sys";
+imp "std";
 print("before\n");
 exit(42);
 print("after\n");
@@ -1189,7 +1189,7 @@ before
 @END_TEST
 
 @TEST sys_exit_code_0
-imp "sys";
+imp "std";
 exit(0);
 print("nope\n");
 @EXPECT_RC 0
@@ -1197,7 +1197,7 @@ print("nope\n");
 @END_TEST
 
 @TEST sys_err_exit_non_int
-imp "sys";
+imp "std";
 exit("0");
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
@@ -1205,8 +1205,8 @@ exit("0");
 
 @TEST sys_argv_shared_and_contents
 @ARGS hello world
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var a1 = argv();
 var a2 = argv();
 var p0 = vget(a1, 0);
@@ -1231,7 +1231,7 @@ print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
 @END_TEST
 
 @TEST sys_err_argv_extra_arg
-imp "sys";
+imp "std";
 argv(0);
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
@@ -1242,7 +1242,7 @@ argv(0);
 # ---------------------------------------------------------------------------
 
 @TEST ops_precedence_and_grouping
-imp "sys";
+imp "std";
 print(1 + 2 * 3, ",", (1 + 2) * 3, ",", 10 - 3 - 2, ",", 20 / 3 / 2, ",");
 print(-7 / 2, ",", -7 % 2, ",", 7 % -2, ",", -1073741824 % -1, ",");
 print(-2 * -3, ",", --5, ",", !0, ",", !5, ",", !!5, "\n");
@@ -1252,8 +1252,7 @@ print(-2 * -3, ",", --5, ",", !0, ",", !5, ",", !!5, "\n");
 @END_TEST
 
 @TEST ops_comparisons_and_equality
-imp "sys";
-imp "val";
+imp "std";
 var v1 = vec(1);
 var v2 = vec(1);
 var f = fun() { ret 0; };
@@ -1265,7 +1264,7 @@ print(5 == 5, 5 != 5, "ab" == "ab", "ab" != "ac", v1 == v1, v1 == v2, f == f, 0 
 @END_TEST
 
 @TEST ops_short_circuit_logic
-imp "sys";
+imp "std";
 var log = fun(tag, v) { print(tag); ret v; };
 print(log("a", 0) && log("b", 1), ",");
 print(log("c", 2) && log("d", -3), ",");
@@ -1278,8 +1277,8 @@ a0,cd1,e1,gh0,0,1
 @END_TEST
 
 @TEST ops_readme_style_with_operators
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var make_summer = fun(step) {
   var total = 0;
   ret fun(items) {
@@ -1348,12 +1347,12 @@ var x = !"a";
 # ---------------------------------------------------------------------------
 
 @TEST map_basic_and_literal
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var m = map("x", 10, "y", 20, "x", 30, 1, "one", "1", "str_one");
 print(ismap(m), ismap(1), ismap(vec()), ismap("a"), ",");
 print(mlen(m), ",", mget(m, "x"), ",", mget(m, "y"), ",", mget(m, 1), ",", mget(m, "1"), ",");
-print(mhas(m, "x"), mhas(m, "z"), ",", mget(m, "z", -99), ",", mget(m, "x", -99), ",");
+print(mhas(m, "x"), mhas(m, "z"), ",", mgetdef(m, "z", -99), ",", mgetdef(m, "x", -99), ",");
 print(m, ",", fmt(m), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
@@ -1361,8 +1360,8 @@ print(m, ",", fmt(m), "\n");
 @END_TEST
 
 @TEST map_mutation_delete_and_rehash
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var m = map();
 var i = 0;
 while (i < 25) {
@@ -1380,7 +1379,7 @@ print(d1, d2, d3, d4, ",", mlen(m), ",", mhas(m, 5), mhas(m, "k12"), ",");
 var sum = 0;
 var j = 0;
 while (j < 25) {
-  sum = sum + mget(m, j, 0) + mget(m, fmt("k", j), 0);
+  sum = sum + mgetdef(m, j, 0) + mgetdef(m, fmt("k", j), 0);
   j = j + 1;
 }
 print(sum, "\n");
@@ -1390,8 +1389,8 @@ print(sum, "\n");
 @END_TEST
 
 @TEST map_string_key_snapshot_and_mkeys
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var k = "abc";
 var m = map();
 mset(m, k, 42);
@@ -1407,8 +1406,8 @@ print(mhas(m, "abc"), mhas(m, "Xbc"), "\n");
 @END_TEST
 
 @TEST map_equality_and_cycle
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var m1 = map("a", 1);
 var m2 = map("a", 1);
 mset(m1, "self", m1);
@@ -1419,14 +1418,15 @@ print(eq(m1, m1), eq(m1, m2), m1 == m1, m1 == m2, m1 != m2, ",", mget(m1, "self"
 @END_TEST
 
 @TEST map_err_odd_args
-imp "val";
+imp "std";
 var m = map("a", 1, "b");
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST map_err_missing_key
-imp "val";
+imp "std";
+imp "opfuncs";
 var m = map("a", 1);
 mget(m, "b");
 @EXPECT_RC ERR_DOMAIN
@@ -1434,7 +1434,8 @@ mget(m, "b");
 @END_TEST
 
 @TEST map_err_bad_key_vec
-imp "val";
+imp "std";
+imp "opfuncs";
 var m = map();
 mset(m, vec(), 1);
 @EXPECT_RC ERR_TYPE
@@ -1442,7 +1443,7 @@ mset(m, vec(), 1);
 @END_TEST
 
 @TEST map_err_bad_key_map
-imp "val";
+imp "std";
 var m = map();
 mhas(m, m);
 @EXPECT_RC ERR_TYPE
@@ -1450,7 +1451,7 @@ mhas(m, m);
 @END_TEST
 
 @TEST map_err_bad_key_fun
-imp "val";
+imp "std";
 var m = map();
 mdel(m, fun() { ret 0; });
 @EXPECT_RC ERR_TYPE
@@ -1458,15 +1459,15 @@ mdel(m, fun() { ret 0; });
 @END_TEST
 
 @TEST map_err_mget_arity
-imp "val";
+imp "std";
+imp "opfuncs";
 mget(map());
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
 
 @TEST index_vec_str_map
-imp "sys";
-imp "val";
+imp "std";
 var v = vec(10, 20, 30);
 v[1] = 25;
 print(v[0], ",", v[1], ",", v[2], "\n");
@@ -1486,8 +1487,7 @@ print(m["x"], ",", m["y"], ",", m[3], "\n");
 @END_TEST
 
 @TEST index_chained_and_calls
-imp "sys";
-imp "val";
+imp "std";
 var grid = vec(vec(1, 2), vec(3, 4));
 grid[1][0] = 30;
 (grid[0])[1] = 20;
@@ -1506,8 +1506,7 @@ print(m["k"], ",", -grid[0][0], ",", !0, ",", !grid[0][0], "\n");
 @END_TEST
 
 @TEST index_eval_order
-imp "sys";
-imp "val";
+imp "std";
 var v = vec(10, 20);
 var step = fun(tag, r) { print(tag); ret r; };
 var x = step("a", v)[step("b", 1)];
@@ -1521,7 +1520,7 @@ cde:99
 @END_TEST
 
 @TEST index_err_vec_oob
-imp "val";
+imp "std";
 var v = vec(1, 2);
 var x = v[2];
 @EXPECT_RC ERR_DOMAIN
@@ -1536,7 +1535,7 @@ s[-1] = 65;
 @END_TEST
 
 @TEST index_err_map_missing
-imp "val";
+imp "std";
 var m = map("a", 1);
 var x = m["b"];
 @EXPECT_RC ERR_DOMAIN
@@ -1557,7 +1556,7 @@ x[0] = 1;
 @END_TEST
 
 @TEST index_err_bad_vec_idx
-imp "val";
+imp "std";
 var v = vec(1);
 var x = v["a"];
 @EXPECT_RC ERR_TYPE
@@ -1565,7 +1564,7 @@ var x = v["a"];
 @END_TEST
 
 @TEST index_err_bad_map_key
-imp "val";
+imp "std";
 var m = map();
 m[vec()] = 1;
 @EXPECT_RC ERR_TYPE
@@ -1573,7 +1572,7 @@ m[vec()] = 1;
 @END_TEST
 
 @TEST index_err_syntax_paren_lhs
-imp "val";
+imp "std";
 var v = vec(1);
 (v[0]) = 2;
 @EXPECT_RC ERR_SYNTAX
@@ -1592,8 +1591,8 @@ f() = 1;
 # ---------------------------------------------------------------------------
 
 @TEST dot_map_read_write_and_chaining
-imp "sys";
-imp "val";
+imp "std";
+imp "opfuncs";
 var m = map("x", 10);
 m.y = 20;
 m.x = 30;
@@ -1611,8 +1610,7 @@ print(obj.cfg.port, ",", obj.arr[0].v, ",", obj.fn(5), ",", -obj.arr[0].v, ",", 
 @END_TEST
 
 @TEST dot_map_eval_order
-imp "sys";
-imp "val";
+imp "std";
 var m = map("k", 1);
 var step = fun(tag, r) { print(tag); ret r; };
 step("a", m).k = step("b", 42);
@@ -1637,7 +1635,7 @@ x.a = 1;
 @END_TEST
 
 @TEST dot_err_missing_field
-imp "val";
+imp "std";
 var m = map("a", 1);
 var x = m.b;
 @EXPECT_RC ERR_DOMAIN
@@ -1645,7 +1643,7 @@ var x = m.b;
 @END_TEST
 
 @TEST dot_err_syntax_paren_lhs
-imp "val";
+imp "std";
 var m = map("a", 1);
 (m.a) = 2;
 @EXPECT_RC ERR_SYNTAX
@@ -1653,7 +1651,7 @@ var m = map("a", 1);
 @END_TEST
 
 @TEST dot_err_syntax_keyword_field
-imp "val";
+imp "std";
 var m = map();
 var x = m.if;
 @EXPECT_RC ERR_SYNTAX
@@ -1661,7 +1659,7 @@ var x = m.if;
 @END_TEST
 
 @TEST dot_err_syntax_keyword_assign
-imp "val";
+imp "std";
 var m = map();
 m.while = 1;
 @EXPECT_RC ERR_SYNTAX
@@ -1669,7 +1667,7 @@ m.while = 1;
 @END_TEST
 
 @TEST dot_err_syntax_int_field
-imp "val";
+imp "std";
 var m = map();
 var x = m.0;
 @EXPECT_RC ERR_SYNTAX
@@ -1677,7 +1675,7 @@ var x = m.0;
 @END_TEST
 
 @TEST dot_module_access_live_and_containers
-imp "sys";
+imp "std";
 imp m "mod.ity";
 imp m2 "mod.ity";
 var x = 500;
@@ -1686,7 +1684,7 @@ m.cfg.port = 8080;
 m.arr[0] = 99;
 print(m2.cfg.port, ",", m2.arr[0], "\n");
 @FILE mod.ity
-imp "val";
+imp "std";
 var x = 1;
 var cfg = map("port", 80);
 var arr = vec(10);
@@ -1736,7 +1734,7 @@ var v = 1;
 @END_TEST
 
 @TEST dot_module_err_assign_stdlib_export
-imp s "sys";
+imp s "std";
 s.print = 1;
 @EXPECT_RC ERR_NAME
 @EXPECT_OUTPUT
@@ -1785,8 +1783,7 @@ var m = 2;
 @END_TEST
 
 @TEST dot_module_shadow_in_nested_scopes
-imp "sys";
-imp "val";
+imp "std";
 imp m "mod.ity";
 print(m.x, ",");
 if (1) {
@@ -1819,7 +1816,7 @@ var x = 10;
 @END_TEST
 
 @TEST dot_module_err_hoisted_shadow_uninit
-imp "val";
+imp "std";
 imp m "mod.ity";
 if (1) {
   var v = m.x;
@@ -1828,5 +1825,46 @@ if (1) {
 @FILE mod.ity
 var x = 10;
 @EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+# ---------------------------------------------------------------------------
+# 15. Standard Library Split (std & opfuncs)
+# ---------------------------------------------------------------------------
+
+@TEST stdlib_opfuncs_namespace_and_mgetdef
+imp s "std";
+imp op "opfuncs";
+var m = s.map("a", 10);
+op.mset(m, "b", 20);
+s.print(op.add(op.mget(m, "a"), s.mgetdef(m, "b", -1), s.mgetdef(m, "missing", 5)), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+35
+@END_TEST
+
+@TEST map_err_mget_three_args
+imp "std";
+imp "opfuncs";
+mget(map(), "a", 0);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_mgetdef_two_args
+imp "std";
+mgetdef(map(), "a");
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST stdlib_err_removed_sys
+imp "sys";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST stdlib_err_removed_val
+imp "val";
+@EXPECT_RC ERR_LOAD
 @EXPECT_OUTPUT
 @END_TEST

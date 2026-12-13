@@ -9,7 +9,7 @@ The authoritative language specification lives in plain-text, 80-column helpfile
 - [`helpfiles/itty.txt`](helpfiles/itty.txt) — Overview, example, value types, and error codes
 - [`helpfiles/itty-lang.txt`](helpfiles/itty-lang.txt) — Control flow, operators, indexing, scoping, functions, and modules
 - [`helpfiles/itty-grammar.txt`](helpfiles/itty-grammar.txt) — Formal lexical and syntactic grammar (EBNF)
-- [`helpfiles/itty-stdlib.txt`](helpfiles/itty-stdlib.txt) — Standard library reference (`sys` and `val`)
+- [`helpfiles/itty-stdlib.txt`](helpfiles/itty-stdlib.txt) — Standard library reference (`std` and `opfuncs`)
 
 Oasis32-specific documentation lives in [`oasis32/helpfiles/`](oasis32/helpfiles/):
 

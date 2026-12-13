@@ -32,8 +32,8 @@ Because `itty` is statically scoped, requires lexing/parsing all reachable modul
 1. **`ittyc` (DOS Executable — Compiler):**
    - Loads the module graph in DFS order, lexes/parses all reachable modules (`ERR_LOAD`, `ERR_LEX`, `ERR_SYNTAX`), emits compact byte-stream bytecode + constant pool into a code buffer, resolves all hoisted `var` and import fixups (`ERR_NAME`, `ERR_CALL`), and writes a standalone `OAEX` executable by prepending `itty_vm.stub` and patching the `OAEX` header.
    - Uses the full 392 KB TPA during compilation, then exits—zero compiler code remains in RAM when the compiled program runs.
-2. **`itty_vm.stub` (Embedded Runtime Stub — VM + Cheney GC + `val`/`sys`):**
-   - A small (~5–6 KB) pre-linked `OAEX` payload containing the bytecode VM, Cheney semi-space GC, and `val`/`sys` standard library.
+2. **`itty_vm.stub` (Embedded Runtime Stub — VM + Cheney GC + `std`/`opfuncs`):**
+   - A small (~5–9 KB) pre-linked `OAEX` payload containing the bytecode VM, Cheney semi-space GC, and `std`/`opfuncs` standard library.
    - Contains **no fixed-address `.bss` after its payload**; instead, `_start` reads the patched `bc_size` word, locates the end of the appended bytecode blob, aligns to 16 bytes, and carves out the VM context, value stack, call stack, and Cheney semi-spaces dynamically from `[bc_end, __stack_top - STACK_RESERVE)`.
 3. **In-RAM Testing Mode (`ittytest`):**
    - The pure compiler core (`itty_compile_to_buf`) and pure VM core (`itty_vm_run_buf`) are linked directly into `ittytest` so all ~119 conformance tests run in-memory without writing temporary `OAEX` files to SD.
@@ -168,7 +168,7 @@ Operates over a module's raw CP437 byte buffer tracking `(line, col)`:
 ### 5.2 Module Graph Loader (`itty_load`)
 - Normalize entry path via `lib/path:path_resolve`.
 - DFS over `imp` statements keyed by canonical absolute path (`VISITING` -> `ERR_LOAD` cycle; `VISITED` -> reuse `mod_id`).
-- Reject `0x00` bytes in import paths (`ERR_LOAD`). Match single-word language modules (`"sys"`, `"val"`) before filesystem resolution. Resolve relative paths against the importing module's parent directory via `lib/path:path_resolve` (handles lexical `..` like `"./sub/../a.ity"` without requiring `sub/` to exist).
+- Reject `0x00` bytes in import paths (`ERR_LOAD`). Match single-word language modules (`"std"`, `"opfuncs"`) before filesystem resolution. Resolve relative paths against the importing module's parent directory via `lib/path:path_resolve` (handles lexical `..` like `"./sub/../a.ity"` without requiring `sub/` to exist).
 
 ### 5.3 Parser & Deferred Resolution (`itty_parse`, `itty_resolve`)
 Recursive descent matching `../README.md` with explicit `parse_depth <= MAX_PARSE_DEPTH` (`64` -> `ERR_RESOURCE`):
@@ -219,7 +219,7 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 
 ---
 
-## 6. VM Execution & Standard Library (`val`, `sys`)
+## 6. VM Execution & Standard Library (`std`, `opfuncs`)
 
 ### 6.1 VM Loop & GC-Safe Calls
 - **Stacks (carved after bytecode blob):**

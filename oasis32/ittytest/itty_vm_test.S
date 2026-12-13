@@ -265,29 +265,29 @@ vm_argv_args:
     .word vm_arg2
 
 src_vm1:
-    .ascii "imp \"sys\"; imp \"val\"; var fns = vec(); var i = 0; while (lt(i, 4)) { var c = mul(i, 10); vpush(fns, fun() { ret c; }); i = add(i, 1); } var j = 0; while (lt(j, vlen(fns))) { print(vget(fns, j)(), \",\"); j = add(j, 1); }"
+    .ascii "imp \"std\"; imp \"opfuncs\"; var fns = vec(); var i = 0; while (lt(i, 4)) { var c = mul(i, 10); vpush(fns, fun() { ret c; }); i = add(i, 1); } var j = 0; while (lt(j, vlen(fns))) { print(vget(fns, j)(), \",\"); j = add(j, 1); }"
 src_vm1_end:
 exp_vm1:        .asciz "0,10,20,30,"
 
 src_vm2:
-    .ascii "imp \"sys\"; imp \"val\"; var fact = fun(n) { if (le(n, 1)) { ret 1; } ret mul(n, fact(sub(n, 1))); }; var even = fun(n) { if (eq(n, 0)) { ret 1; } ret odd(sub(n, 1)); }; var odd = fun(n) { if (eq(n, 0)) { ret 0; } ret even(sub(n, 1)); }; print(fact(6), \",\", even(10), \",\", odd(11));"
+    .ascii "imp \"std\"; imp \"opfuncs\"; var fact = fun(n) { if (le(n, 1)) { ret 1; } ret mul(n, fact(sub(n, 1))); }; var even = fun(n) { if (eq(n, 0)) { ret 1; } ret odd(sub(n, 1)); }; var odd = fun(n) { if (eq(n, 0)) { ret 0; } ret even(sub(n, 1)); }; print(fact(6), \",\", even(10), \",\", odd(11));"
 src_vm2_end:
 exp_vm2:        .asciz "720,1,1"
 
 src_vm3:
-    .ascii "imp \"sys\"; print(\"before\"); exit(42); print(\"after\");"
+    .ascii "imp \"std\"; print(\"before\"); exit(42); print(\"after\");"
 src_vm3_end:
 exp_vm3:        .asciz "before"
 
 src_vm4:
-    .ascii "imp \"sys\"; imp \"val\"; var a = argv(); sset(vget(a, 1), 0, 88); print(fmt(vlen(a), \":\", scat(vget(argv(), 1), \"-\", vget(argv(), 2))));"
+    .ascii "imp \"std\"; imp \"opfuncs\"; var a = argv(); sset(vget(a, 1), 0, 88); print(fmt(vlen(a), \":\", scat(vget(argv(), 1), \"-\", vget(argv(), 2))));"
 src_vm4_end:
 exp_vm4:        .asciz "3:Xello-world"
 
 src_vm_dot:
-    .ascii "imp s \"sys\"; imp v \"val\"; var m = v.map(\"a\", 1); m.b = 2; m.a = 10; if (1) { var v = m; v.a = 30; s.print(v.a, \",\"); } s.print(m.a, \",\", m.b);"
+    .ascii "imp s \"std\"; imp op \"opfuncs\"; var m = s.map(\"a\", 1); m.b = 2; m.a = 10; if (1) { var op = m; op.a = 30; s.print(op.a, \",\"); } s.print(op.add(m.a, m.b), \",\", s.mgetdef(m, \"z\", 9));"
 src_vm_dot_end:
-exp_vm_dot:     .asciz "30,30,2"
+exp_vm_dot:     .asciz "30,32,9"
 
 src_vm_falloff: .ascii "var f = fun() { var x = 1; }; f();"
 src_vm_falloff_end:

@@ -206,20 +206,20 @@ _load_module:
     j       .Llm_nul_chk
 .Llm_nul_ok:
 
-    /* Check built-in language modules: "sys" and "val" */
+    /* Check built-in language modules: "std" and "opfuncs" */
     mv      a0, t2
     mv      a1, t3
-    la      a2, _str_sys
+    la      a2, _str_std
     li      a3, 3
     call    _bytes_eq
-    bnez    a0, .Llm_imp_sys
+    bnez    a0, .Llm_imp_std
 
     lw      a0, CIMP_OFF_RAW_PATH_PTR(s5)
     lw      a1, CIMP_OFF_RAW_PATH_LEN(s5)
-    la      a2, _str_val
-    li      a3, 3
+    la      a2, _str_opfuncs
+    li      a3, 7
     call    _bytes_eq
-    bnez    a0, .Llm_imp_val
+    bnez    a0, .Llm_imp_opfuncs
 
     /* User module: resolve path via lib/path:path_resolve into 256(sp) */
     mv      a0, sp                  /* base_abs = parent_dir */
@@ -240,13 +240,13 @@ _load_module:
     sh      a0, CIMP_OFF_TARGET_ID(s5)
     j       .Llm_imp_next
 
-.Llm_imp_sys:
-    li      t0, IMP_KIND_SYS
+.Llm_imp_std:
+    li      t0, IMP_KIND_STD
     sh      t0, CIMP_OFF_TARGET_KIND(s5)
     j       .Llm_imp_next
 
-.Llm_imp_val:
-    li      t0, IMP_KIND_VAL
+.Llm_imp_opfuncs:
+    li      t0, IMP_KIND_OPFUNCS
     sh      t0, CIMP_OFF_TARGET_KIND(s5)
 
 .Llm_imp_next:
@@ -865,5 +865,5 @@ itty_compile:
 .size itty_compile, . - itty_compile
 
 .section .rodata.itty_compile, "a", @progbits
-_str_sys:       .ascii "sys"
-_str_val:       .ascii "val"
+_str_std:       .ascii "std"
+_str_opfuncs:   .ascii "opfuncs"

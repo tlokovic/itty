@@ -229,7 +229,7 @@ path_b:         .asciz "/b.ity"
 
 /* Test 1: multi-module + dedup + hoisted var + closure + module namespace */
 src_m1_main:
-    .ascii "imp s \"sys\"; imp \"a.ity\"; imp a2 \"./sub/../a.ity\"; var f = fun(n) { if (n) { ret x; } else { ret a2.x; } }; var k = f(1); s.print(k, late); var late = 42;"
+    .ascii "imp s \"std\"; imp \"a.ity\"; imp a2 \"./sub/../a.ity\"; var f = fun(n) { if (n) { ret x; } else { ret a2.x; } }; var k = f(1); s.print(k, late); var late = 42;"
 src_m1_main_end:
 src_m1_a:
     .ascii "imp \"b.ity\"; var x = y;"
@@ -257,11 +257,11 @@ src_m4_b:       .ascii "var z = ;"
 src_m4_b_end:
 
 /* Test 5..10 */
-src_m5_main:    .ascii "var x = 1; imp \"sys\";"
+src_m5_main:    .ascii "var x = 1; imp \"std\";"
 src_m5_main_end:
 src_m6_main:    .ascii "var x = 1; var x = 2;"
 src_m6_main_end:
-src_m7_main:    .ascii "imp \"sys\"; var print = 1;"
+src_m7_main:    .ascii "imp \"std\"; var print = 1;"
 src_m7_main_end:
 src_m8_main:    .ascii "imp \"a.ity\"; x = 2;"
 src_m8_main_end:
@@ -279,7 +279,7 @@ src_m12_main:   .ascii "imp p \"a.ity\"; p.x = 2;"
 src_m12_main_end:
 src_m13_main:   .ascii "imp p \"a.ity\"; imp p \"b.ity\";"
 src_m13_main_end:
-src_m14_main:   .ascii "imp \"val\"; var m = map(); (m.a) = 1;"
+src_m14_main:   .ascii "imp \"std\"; var m = map(); (m.a) = 1;"
 src_m14_main_end:
 
 .balign 4

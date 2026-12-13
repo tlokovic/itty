@@ -50,8 +50,8 @@
 
 /* Import target kinds */
 #define IMP_KIND_USER               0
-#define IMP_KIND_SYS                1
-#define IMP_KIND_VAL                2
+#define IMP_KIND_STD                1
+#define IMP_KIND_OPFUNCS            2
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts

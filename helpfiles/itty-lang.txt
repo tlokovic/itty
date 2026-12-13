@@ -14,7 +14,7 @@ the formal EBNF grammar.
 true; 0 is false. Supplying a non-integer produces ERR_TYPE. All predicates,
 comparisons, equality checks, and logical operators return strictly 0 or 1.
 
-Unlike eager `and`/`or` in `val`, `&&` and `||` short-circuit:
+Unlike eager `and`/`or` in `opfuncs`, `&&` and `||` short-circuit:
 - `a && b`: evaluates `a` (ERR_TYPE if non-int). If `a == 0`, returns 0
   without evaluating `b`; otherwise evaluates `b` (ERR_TYPE if non-int) and
   returns 1 if `b != 0`, else 0.
@@ -44,8 +44,8 @@ strings, and maps, evaluating strictly left-to-right (`a`, `b`, then `val`):
 - Strings: `s[i]` == `sget(s, i)` (returns 0..255); `s[i] = b;` ==
   `sset(s, i, b)` (stores `b & 0xFF`). ERR_TYPE if `i` or `b` is not an int;
   ERR_DOMAIN if out of bounds.
-- Maps: `m[k]` == 2-arg `mget(m, k)` (ERR_DOMAIN if missing); `m[k] = val;`
-  == `mset(m, k, val)`. ERR_TYPE if `k` is not an int or string.
+- Maps: `m[k]` == `mget(m, k)` (ERR_DOMAIN if missing); `m[k] = val;` ==
+  `mset(m, k, val)`. ERR_TYPE if `k` is not an int or string.
 - Indexing any other value produces ERR_TYPE. Indexed assignment is a
   statement form, not an expression, and requires an unparenthesized
   `a[b]` on the left-hand side (`(a[0]) = 1;` is ERR_SYNTAX).
@@ -138,8 +138,8 @@ status 0.
 All `imp` statements must appear at the top of a file before any other
 statements (ERR_SYNTAX otherwise).
 
-- Standard modules: single-word names with no extension (e.g. `imp "sys";`,
-  `imp "val";`) resolve to language-provided modules.
+- Standard modules: single-word names with no extension (e.g. `imp "std";`,
+  `imp "opfuncs";`) resolve to language-provided modules.
 - User modules: all other import strings are resolved as host file paths
   relative to the importing file's directory (ERR_LOAD if not found).
 - Execution order: each module is loaded and executed once, in depth-first

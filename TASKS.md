@@ -77,7 +77,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Add tests covering map dot read/write/chaining, `ERR_TYPE`/`ERR_DOMAIN`/`ERR_SYNTAX` (including `(a.b) = 1;` and keyword fields), module dot access, `(mod.x)` valid vs `(mod).x` / bare `mod` `ERR_NAME`, `mod.x = 1;` `ERR_NAME`, `mod.map.k = 1;` valid, `mod._priv` `ERR_NAME`, alias collisions, and nested-scope shadowing (including hoisted `var`).
 - [x] **Update Python reference implementation (`python/itty.py`):**
   - Lex `.`, parse `DotExpr` and `DotAssignStmt`, update Phase 2 name resolution for static module namespaces vs. map field access, and verify `python python/itty_test.py` passes 100%.
-- [ ] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
+- [x] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
   - `itty_bc.h`: add `TOK_DOT`, `OP_GET_FIELD u16` (3 B), and `OP_SET_FIELD u16` (3 B).
   - `itty_lex.S`: lex `.` token.
   - `itty_map.S`: add raw `(ptr, len)` key lookup/update helpers so field reads and overwrites avoid allocating temporary `Str` objects (only allocating a `Str` key on new-key insert).
@@ -85,8 +85,39 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - `itty_parse.S` & `itty_compile.S`: parse `.id` postfix and dot-assignment; emit `OP_GET_FIELD`/`OP_SET_FIELD` for map access; resolve static module namespaces in Phase 2 (including 6-byte patchable `[3B fixup][3B OP_GET_FIELD]` for potentially-shadowed aliases in nested scopes); enforce alias collision and read-only rules.
   - Update unit tests (`itty_lex_test.S`, `itty_compile_test.S`, `itty_vm_test.S`) and `oasis32/README.md`, then confirm `ittytest` passes 100% of `itty_tests.txt`.
 
-### Language Evolution — Standard Library Cleanup & Consolidation (Queued)
-- [ ] **Review and consolidate standard library (`helpfiles/itty-stdlib.txt`, `itty_tests.txt`, `python/`, `oasis32/`):** *(Deferred until unified dot notation & module namespaces are complete.)* Explore consolidating `sys` and `val` into fewer modules and pruning functions made redundant by operators and indexing.
+### Language Evolution — Standard Library Cleanup & Consolidation
+
+**Agreed Design:**
+- Replace the `sys` and `val` standard modules with two modules: **`std`** (everyday core library) and **`opfuncs`** (functional/variadic counterparts of language operators).
+- Split polymorphic `mget` into strictly 2-arg `mget(m, k)` in `opfuncs` (matching `m[k]`) and strictly 3-arg `mgetdef(m, k, def)` in `std` (making every non-variadic builtin strictly fixed-arity).
+- **`std` (32 functions):**
+  - Process / I/O (3): `argv`, `exit`, `print`
+  - Predicates (5): `isint`, `isstr`, `isvec`, `ismap`, `isfun`
+  - Math / Bitwise (8): `muldiv`, `band`, `bor`, `bxor`, `bnot`, `shl`, `shr_s`, `shr_u`
+  - Strings (6): `str`, `slen`, `spush`, `spop`, `scat`, `fmt`
+  - Vectors (4): `vec`, `vlen`, `vpush`, `vpop`
+  - Maps (6): `map`, `mlen`, `mhas`, `mgetdef`, `mdel`, `mkeys`
+- **`opfuncs` (21 functions):**
+  - Equality (2): `eq`, `ne`
+  - Boolean (3): `and`, `or`, `not`
+  - Arithmetic (6): `add`, `sub`, `mul`, `div`, `mod`, `neg`
+  - Comparisons (4): `lt`, `le`, `gt`, `ge`
+  - Indexing (6): `sget`, `sset`, `vget`, `vset`, `mget` (2-arg only), `mset`
+
+**Implementation Steps:**
+- [x] **Update language specification (`helpfiles/` and `README.md`):**
+  - `helpfiles/itty-stdlib.txt`: reorganize into `std` (32) and `opfuncs` (21), replacing `sys`/`val` and documenting 3-arg `mgetdef` vs. 2-arg `mget`.
+  - `helpfiles/itty.txt`, `helpfiles/itty-lang.txt`, `README.md`: update `imp "sys";` / `imp "val";` references and examples to `imp "std";` (and `opfuncs` where applicable) and update `mget` / `mgetdef` references.
+- [x] **Update conformance test suite (`itty_tests.txt`):**
+  - Migrate existing `imp "sys";` / `imp "val";` imports to `imp "std";` (and `imp "opfuncs";` in tests exercising functional operator forms).
+  - Update `mget` 3-arg calls to `mgetdef`, add arity tests for 2-arg `mget` and 3-arg `mgetdef`, and verify `imp "sys";` / `imp "val";` are no longer stdlib modules (`ERR_LOAD`).
+- [x] **Update Python reference implementation (`python/itty.py`):**
+  - Replace `build_sys_module` / `build_val_module` with `build_std_module` and `build_opfuncs_module`, split `fn_mget` (2-arg) and `fn_mgetdef` (3-arg), update stdlib dispatch, and verify `python python/itty_test.py` passes 100%.
+- [ ] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
+  - `itty_bc.h` & `itty_comp.h`: add `ITTY_BI_MGETDEF`, replace `IMP_KIND_SYS`/`IMP_KIND_VAL` with `IMP_KIND_STD`/`IMP_KIND_OPFUNCS`.
+  - `itty_compile.S` & `itty_comp_tbl.S`: dispatch `"std"` and `"opfuncs"` in `_load_module` and update `comp_lookup_stdlib` tables.
+  - `itty_stdlib.S`: split `ITTY_BI_MGET` (strictly 2-arg) and `ITTY_BI_MGETDEF` (strictly 3-arg).
+  - Update unit tests (`itty_compile_test.S`, `itty_vm_test.S`) and `oasis32/README.md`, build, and confirm `ittytest` passes 100% of `itty_tests.txt` on Oasis32.
 
 ---
 

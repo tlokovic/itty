@@ -1,5 +1,5 @@
-ITTY STANDARD LIBRARY (`sys` AND `val`)
-=======================================
+ITTY STANDARD LIBRARY (`std` AND `opfuncs`)
+===========================================
 
 Itty exposes no global builtins without an explicit `imp`. Mutating and
 side-effecting functions that have no meaningful result return 0. Passing
@@ -7,61 +7,30 @@ the wrong argument type produces ERR_TYPE; passing the wrong argument count
 produces ERR_CALL.
 
 
-1. `sys` MODULE (`imp "sys";`)
+1. `std` MODULE (`imp "std";`)
 ------------------------------
 
-  argv()
-    Returns a shared vector of shared strings containing command-line
-    arguments. Element 0 is the entry program's resolved absolute path.
+Process and I/O:
+  argv()            Shared vector of shared strings containing command-line
+                    arguments. Element 0 is the entry program's resolved
+                    absolute path.
+  exit(code)        Terminate process with integer exit status `code`
+                    (behavior outside 0..255 is host-defined).
+  print(a, ...)     Variadic (min 1). Print values in order with no
+                    separator or trailing newline; returns 0. Formatting:
+                    ints in base 10, strings as raw CP437 bytes, functions
+                    as `<fun>`, vectors as `<vec>`, maps as `<map>`.
 
-  exit(code)
-    Terminates the process with integer exit status `code`. Behavior for
-    codes outside 0..255 is host-defined.
-
-  print(a, ...)
-    Variadic (min 1 arg). Prints each value in order with no separator and
-    no trailing newline, returning 0. Formatting: integers in base 10,
-    strings as raw CP437 bytes, functions as `<fun>`, vectors as `<vec>`,
-    maps as `<map>`.
-
-
-2. `val` MODULE (`imp "val";`)
-------------------------------
-
-Identity and Type Predicates (return 0 or 1):
-  eq(a, b)          Value equality (ints by value, strings byte-for-byte,
-                    vectors/maps by reference identity; functions always 0).
-  ne(a, b)          Logical negation of `eq(a, b)`.
+Type Predicates (return 0 or 1):
   isint(x)          1 if `x` is an integer, else 0.
   isstr(x)          1 if `x` is a string, else 0.
   isvec(x)          1 if `x` is a vector, else 0.
   ismap(x)          1 if `x` is a map, else 0.
   isfun(x)          1 if `x` is a function or builtin, else 0.
 
-Boolean Logic (integers only; eager evaluation; return 0 or 1):
-  and(a, b, ...)    Variadic (min 2). 1 if all arguments are non-zero.
-  or(a, b, ...)     Variadic (min 2). 1 if any argument is non-zero.
-  not(a)            1 if `a == 0`, else 0.
-
-Integer Arithmetic (31-bit signed; overflow or div0 -> ERR_DOMAIN):
-  add(a, b, ...)    Variadic (min 2). Left-to-right checked sum.
-  sub(a, b, ...)    Variadic (min 2). Left-associative difference.
-  mul(a, b, ...)    Variadic (min 2). Left-to-right checked product.
-  div(a, b)         Truncating quotient. `div(-1073741824, -1)` -> DOMAIN.
-  mod(a, b)         Signed remainder matching `div` (same sign as `a`).
-                    `mod(-1073741824, -1)` returns 0.
-  neg(a)            `-a`. `neg(-1073741824)` -> ERR_DOMAIN.
+Math and Bitwise (31-bit two's complement; shift n in 0..30 else ERR_DOMAIN):
   muldiv(a, b, c)   `(a * b) / c` via 64-bit signed intermediate, truncating
                     toward zero. `c == 0` or final overflow -> ERR_DOMAIN.
-
-Integer Comparisons (integers only; return 0 or 1):
-  lt(a, b)          `a < b`
-  le(a, b)          `a <= b`
-  gt(a, b)          `a > b`
-  ge(a, b)          `a >= b`
-
-Bitwise Operations (31-bit two's complement, no overflow; n in 0..30 else
-ERR_DOMAIN):
   band(a, b, ...)   Variadic (min 2). Bitwise AND.
   bor(a, b, ...)    Variadic (min 2). Bitwise OR.
   bxor(a, b, ...)   Variadic (min 2). Bitwise XOR.
@@ -74,8 +43,6 @@ Strings (byte values masked with `& 0xFF`; out-of-bounds -> ERR_DOMAIN):
   str(len, byte)    New string of `len` bytes (`len < 0` -> ERR_DOMAIN),
                     filled with `byte & 0xFF`.
   slen(s)           Length of `s` in bytes.
-  sget(s, i)        Byte at index `i` as integer 0..255.
-  sset(s, i, byte)  Set byte at `i` to `byte & 0xFF`; returns 0.
   spush(s, byte)    Append `byte & 0xFF` to `s`; returns 0.
   spop(s)           Remove and return last byte (0..255); empty -> DOMAIN.
   scat(s, ...)      Variadic (min 1). Concatenate strings into a new string.
@@ -85,8 +52,6 @@ Strings (byte values masked with `& 0xFF`; out-of-bounds -> ERR_DOMAIN):
 Vectors (out-of-bounds -> ERR_DOMAIN):
   vec(...)          New vector initialized with zero or more elements.
   vlen(v)           Number of elements in `v`.
-  vget(v, i)        Element at index `i`.
-  vset(v, i, val)   Set element at `i` to `val`; returns 0.
   vpush(v, val)     Append `val` to `v`; returns 0.
   vpop(v)           Remove and return last element; empty -> ERR_DOMAIN.
 
@@ -95,11 +60,49 @@ Maps (keys must be int or string, else ERR_TYPE):
                     (odd count -> ERR_CALL). Duplicate keys keep last value.
   mlen(m)           Number of entries in `m`.
   mhas(m, k)        1 if `m` contains key `k`, else 0.
-  mget(m, k)        Value for `k` in `m`; missing key -> ERR_DOMAIN.
-  mget(m, k, def)   Value for `k` in `m`, or `def` if `k` is not present.
-  mset(m, k, val)   Insert or overwrite `k -> val` in `m`; returns 0.
+  mgetdef(m, k, d)  Value for `k` in `m`, or `d` if `k` is not present.
   mdel(m, k)        Remove `k` if present; returns 1 if removed, else 0.
   mkeys(m)          New vector of all keys (unspecified order; string keys
                     are newly allocated copies).
+
+
+2. `opfuncs` MODULE (`imp "opfuncs";`)
+--------------------------------------
+
+Functional and variadic counterparts of language operators and indexing.
+
+Equality (return 0 or 1):
+  eq(a, b)          `a == b` (ints by value, strings byte-for-byte,
+                    vectors/maps by reference identity; functions always 0).
+  ne(a, b)          `a != b` (logical negation of `eq(a, b)`).
+
+Boolean Logic (integers only; eager evaluation; return 0 or 1):
+  and(a, b, ...)    Variadic (min 2). 1 if all arguments are non-zero.
+  or(a, b, ...)     Variadic (min 2). 1 if any argument is non-zero.
+  not(a)            `!a` (1 if `a == 0`, else 0).
+
+Integer Arithmetic (31-bit signed; overflow or div0 -> ERR_DOMAIN):
+  add(a, b, ...)    Variadic (min 2). Left-to-right checked sum.
+  sub(a, b, ...)    Variadic (min 2). Left-associative difference.
+  mul(a, b, ...)    Variadic (min 2). Left-to-right checked product.
+  div(a, b)         `a / b`. Truncating quotient; `div(-1073741824, -1)` ->
+                    ERR_DOMAIN.
+  mod(a, b)         `a % b`. Signed remainder matching `div` (same sign as
+                    `a`). `mod(-1073741824, -1)` returns 0.
+  neg(a)            `-a`. `neg(-1073741824)` -> ERR_DOMAIN.
+
+Integer Comparisons (integers only; return 0 or 1):
+  lt(a, b)          `a < b`
+  le(a, b)          `a <= b`
+  gt(a, b)          `a > b`
+  ge(a, b)          `a >= b`
+
+Indexing (out-of-bounds or missing key -> ERR_DOMAIN):
+  sget(s, i)        `s[i]` (byte at index `i` as integer 0..255).
+  sset(s, i, byte)  `s[i] = byte` (stores `byte & 0xFF`; returns 0).
+  vget(v, i)        `v[i]` (element at index `i`).
+  vset(v, i, val)   `v[i] = val` (returns 0).
+  mget(m, k)        `m[k]` (value for `k` in `m`; missing key -> DOMAIN).
+  mset(m, k, val)   `m[k] = val` (insert or overwrite; returns 0).
 
 See also: `help itty`, `help itty-lang`, `help itty-grammar`.

@@ -956,7 +956,8 @@ def _eq_values(a: Any, b: Any) -> int:
     return 0
 
 
-def build_sys_module(argv_vec: list[bytearray]) -> Env:
+def build_std_module(argv_vec: list[bytearray]) -> Env:
+    # Process & I/O
     def fn_argv(args: list[Any]) -> Any:
         _check_arity("argv", args, 0)
         return argv_vec
@@ -976,24 +977,7 @@ def build_sys_module(argv_vec: list[bytearray]) -> Env:
         sys.stdout.buffer.flush()
         return 0
 
-    slots: dict[str, Any] = {
-        "argv": BuiltinFun("argv", fn_argv),
-        "exit": BuiltinFun("exit", fn_exit),
-        "print": BuiltinFun("print", fn_print),
-    }
-    return Env(slots, None)
-
-
-def build_val_module() -> Env:
-    # Identity and type predicates
-    def fn_eq(args: list[Any]) -> Any:
-        _check_arity("eq", args, 2)
-        return _eq_values(args[0], args[1])
-
-    def fn_ne(args: list[Any]) -> Any:
-        _check_arity("ne", args, 2)
-        return 0 if _eq_values(args[0], args[1]) else 1
-
+    # Type predicates
     def fn_isint(args: list[Any]) -> Any:
         _check_arity("isint", args, 1)
         return 1 if type(args[0]) is int else 0
@@ -1014,75 +998,7 @@ def build_val_module() -> Env:
         _check_arity("isfun", args, 1)
         return 1 if isinstance(args[0], (Closure, BuiltinFun)) else 0
 
-    # Boolean logic (all arguments must be ints)
-    def fn_and(args: list[Any]) -> Any:
-        _check_min_arity("and", args, 2)
-        res = 1
-        for a in args:
-            if _expect_int("and", a) == 0:
-                res = 0
-        return res
-
-    def fn_or(args: list[Any]) -> Any:
-        _check_min_arity("or", args, 2)
-        res = 0
-        for a in args:
-            if _expect_int("or", a) != 0:
-                res = 1
-        return res
-
-    def fn_not(args: list[Any]) -> Any:
-        _check_arity("not", args, 1)
-        return 1 if _expect_int("not", args[0]) == 0 else 0
-
-    # Integer arithmetic
-    def fn_add(args: list[Any]) -> Any:
-        _check_min_arity("add", args, 2)
-        acc = _expect_int("add", args[0])
-        for a in args[1:]:
-            acc = _check_i31(acc + _expect_int("add", a), "add")
-        return acc
-
-    def fn_sub(args: list[Any]) -> Any:
-        _check_min_arity("sub", args, 2)
-        acc = _expect_int("sub", args[0])
-        for a in args[1:]:
-            acc = _check_i31(acc - _expect_int("sub", a), "sub")
-        return acc
-
-    def fn_mul(args: list[Any]) -> Any:
-        _check_min_arity("mul", args, 2)
-        acc = _expect_int("mul", args[0])
-        for a in args[1:]:
-            acc = _check_i31(acc * _expect_int("mul", a), "mul")
-        return acc
-
-    def fn_div(args: list[Any]) -> Any:
-        _check_arity("div", args, 2)
-        a = _expect_int("div", args[0])
-        b = _expect_int("div", args[1])
-        if b == 0:
-            raise IttyError("division by zero in div()", ERR_DOMAIN)
-        if a == INT31_MIN and b == -1:
-            raise IttyError("31-bit signed integer overflow in div()", ERR_DOMAIN)
-        return _trunc_div(a, b)
-
-    def fn_mod(args: list[Any]) -> Any:
-        _check_arity("mod", args, 2)
-        a = _expect_int("mod", args[0])
-        b = _expect_int("mod", args[1])
-        if b == 0:
-            raise IttyError("modulo by zero in mod()", ERR_DOMAIN)
-        if a == INT31_MIN and b == -1:
-            return 0
-        q = _trunc_div(a, b)
-        return a - q * b
-
-    def fn_neg(args: list[Any]) -> Any:
-        _check_arity("neg", args, 1)
-        a = _expect_int("neg", args[0])
-        return _check_i31(-a, "neg")
-
+    # Math & bitwise
     def fn_muldiv(args: list[Any]) -> Any:
         _check_arity("muldiv", args, 3)
         a = _expect_int("muldiv", args[0])
@@ -1093,24 +1009,6 @@ def build_val_module() -> Env:
         q = _trunc_div(a * b, c)
         return _check_i31(q, "muldiv")
 
-    # Integer comparisons
-    def fn_lt(args: list[Any]) -> Any:
-        _check_arity("lt", args, 2)
-        return 1 if _expect_int("lt", args[0]) < _expect_int("lt", args[1]) else 0
-
-    def fn_le(args: list[Any]) -> Any:
-        _check_arity("le", args, 2)
-        return 1 if _expect_int("le", args[0]) <= _expect_int("le", args[1]) else 0
-
-    def fn_gt(args: list[Any]) -> Any:
-        _check_arity("gt", args, 2)
-        return 1 if _expect_int("gt", args[0]) > _expect_int("gt", args[1]) else 0
-
-    def fn_ge(args: list[Any]) -> Any:
-        _check_arity("ge", args, 2)
-        return 1 if _expect_int("ge", args[0]) >= _expect_int("ge", args[1]) else 0
-
-    # Bitwise operations
     def fn_band(args: list[Any]) -> Any:
         _check_min_arity("band", args, 2)
         acc = _expect_int("band", args[0]) & INT31_MASK
@@ -1182,28 +1080,6 @@ def build_val_module() -> Env:
             raise IttyError("string length exceeds 31-bit signed integer limit", ERR_RESOURCE)
         return len(s)
 
-    def fn_sget(args: list[Any]) -> Any:
-        _check_arity("sget", args, 2)
-        s = _expect_str("sget", args[0])
-        idx = _expect_int("sget", args[1])
-        if idx < 0 or idx >= len(s):
-            raise IttyError(
-                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
-            )
-        return s[idx]
-
-    def fn_sset(args: list[Any]) -> Any:
-        _check_arity("sset", args, 3)
-        s = _expect_str("sset", args[0])
-        idx = _expect_int("sset", args[1])
-        byte_val = _expect_int("sset", args[2])
-        if idx < 0 or idx >= len(s):
-            raise IttyError(
-                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
-            )
-        s[idx] = byte_val & 0xFF
-        return 0
-
     def fn_spush(args: list[Any]) -> Any:
         _check_arity("spush", args, 2)
         s = _expect_str("spush", args[0])
@@ -1243,27 +1119,6 @@ def build_val_module() -> Env:
             raise IttyError("vector length exceeds 31-bit signed integer limit", ERR_RESOURCE)
         return len(v)
 
-    def fn_vget(args: list[Any]) -> Any:
-        _check_arity("vget", args, 2)
-        v = _expect_vec("vget", args[0])
-        idx = _expect_int("vget", args[1])
-        if idx < 0 or idx >= len(v):
-            raise IttyError(
-                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
-            )
-        return v[idx]
-
-    def fn_vset(args: list[Any]) -> Any:
-        _check_arity("vset", args, 3)
-        v = _expect_vec("vset", args[0])
-        idx = _expect_int("vset", args[1])
-        if idx < 0 or idx >= len(v):
-            raise IttyError(
-                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
-            )
-        v[idx] = args[2]
-        return 0
-
     def fn_vpush(args: list[Any]) -> Any:
         _check_arity("vpush", args, 2)
         v = _expect_vec("vpush", args[0])
@@ -1302,25 +1157,11 @@ def build_val_module() -> Env:
         k = _map_key("mhas", args[1])
         return 1 if k in m else 0
 
-    def fn_mget(args: list[Any]) -> Any:
-        if len(args) != 2 and len(args) != 3:
-            raise IttyError(
-                f"mget() expects 2 or 3 arguments, got {len(args)}", ERR_CALL
-            )
-        m = _expect_map("mget", args[0])
-        k = _map_key("mget", args[1])
-        if k in m:
-            return m[k]
-        if len(args) == 3:
-            return args[2]
-        raise IttyError("key not found in mget()", ERR_DOMAIN)
-
-    def fn_mset(args: list[Any]) -> Any:
-        _check_arity("mset", args, 3)
-        m = _expect_map("mset", args[0])
-        k = _map_key("mset", args[1])
-        m[k] = args[2]
-        return 0
+    def fn_mgetdef(args: list[Any]) -> Any:
+        _check_arity("mgetdef", args, 3)
+        m = _expect_map("mgetdef", args[0])
+        k = _map_key("mgetdef", args[1])
+        return m[k] if k in m else args[2]
 
     def fn_mdel(args: list[Any]) -> Any:
         _check_arity("mdel", args, 2)
@@ -1343,27 +1184,15 @@ def build_val_module() -> Env:
         return out
 
     fns = {
-        "eq": fn_eq,
-        "ne": fn_ne,
+        "argv": fn_argv,
+        "exit": fn_exit,
+        "print": fn_print,
         "isint": fn_isint,
         "isstr": fn_isstr,
         "isvec": fn_isvec,
         "ismap": fn_ismap,
         "isfun": fn_isfun,
-        "and": fn_and,
-        "or": fn_or,
-        "not": fn_not,
-        "add": fn_add,
-        "sub": fn_sub,
-        "mul": fn_mul,
-        "div": fn_div,
-        "mod": fn_mod,
-        "neg": fn_neg,
         "muldiv": fn_muldiv,
-        "lt": fn_lt,
-        "le": fn_le,
-        "gt": fn_gt,
-        "ge": fn_ge,
         "band": fn_band,
         "bor": fn_bor,
         "bxor": fn_bxor,
@@ -1373,25 +1202,201 @@ def build_val_module() -> Env:
         "shr_u": fn_shr_u,
         "str": fn_str,
         "slen": fn_slen,
-        "sget": fn_sget,
-        "sset": fn_sset,
         "spush": fn_spush,
         "spop": fn_spop,
         "scat": fn_scat,
         "fmt": fn_fmt,
         "vec": fn_vec,
         "vlen": fn_vlen,
-        "vget": fn_vget,
-        "vset": fn_vset,
         "vpush": fn_vpush,
         "vpop": fn_vpop,
         "map": fn_map,
         "mlen": fn_mlen,
         "mhas": fn_mhas,
-        "mget": fn_mget,
-        "mset": fn_mset,
+        "mgetdef": fn_mgetdef,
         "mdel": fn_mdel,
         "mkeys": fn_mkeys,
+    }
+    return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
+
+
+def build_opfuncs_module() -> Env:
+    # Equality
+    def fn_eq(args: list[Any]) -> Any:
+        _check_arity("eq", args, 2)
+        return _eq_values(args[0], args[1])
+
+    def fn_ne(args: list[Any]) -> Any:
+        _check_arity("ne", args, 2)
+        return 0 if _eq_values(args[0], args[1]) else 1
+
+    # Boolean logic (all arguments must be ints; eager)
+    def fn_and(args: list[Any]) -> Any:
+        _check_min_arity("and", args, 2)
+        res = 1
+        for a in args:
+            if _expect_int("and", a) == 0:
+                res = 0
+        return res
+
+    def fn_or(args: list[Any]) -> Any:
+        _check_min_arity("or", args, 2)
+        res = 0
+        for a in args:
+            if _expect_int("or", a) != 0:
+                res = 1
+        return res
+
+    def fn_not(args: list[Any]) -> Any:
+        _check_arity("not", args, 1)
+        return 1 if _expect_int("not", args[0]) == 0 else 0
+
+    # Integer arithmetic
+    def fn_add(args: list[Any]) -> Any:
+        _check_min_arity("add", args, 2)
+        acc = _expect_int("add", args[0])
+        for a in args[1:]:
+            acc = _check_i31(acc + _expect_int("add", a), "add")
+        return acc
+
+    def fn_sub(args: list[Any]) -> Any:
+        _check_min_arity("sub", args, 2)
+        acc = _expect_int("sub", args[0])
+        for a in args[1:]:
+            acc = _check_i31(acc - _expect_int("sub", a), "sub")
+        return acc
+
+    def fn_mul(args: list[Any]) -> Any:
+        _check_min_arity("mul", args, 2)
+        acc = _expect_int("mul", args[0])
+        for a in args[1:]:
+            acc = _check_i31(acc * _expect_int("mul", a), "mul")
+        return acc
+
+    def fn_div(args: list[Any]) -> Any:
+        _check_arity("div", args, 2)
+        a = _expect_int("div", args[0])
+        b = _expect_int("div", args[1])
+        if b == 0:
+            raise IttyError("division by zero in div()", ERR_DOMAIN)
+        if a == INT31_MIN and b == -1:
+            raise IttyError("31-bit signed integer overflow in div()", ERR_DOMAIN)
+        return _trunc_div(a, b)
+
+    def fn_mod(args: list[Any]) -> Any:
+        _check_arity("mod", args, 2)
+        a = _expect_int("mod", args[0])
+        b = _expect_int("mod", args[1])
+        if b == 0:
+            raise IttyError("modulo by zero in mod()", ERR_DOMAIN)
+        if a == INT31_MIN and b == -1:
+            return 0
+        q = _trunc_div(a, b)
+        return a - q * b
+
+    def fn_neg(args: list[Any]) -> Any:
+        _check_arity("neg", args, 1)
+        a = _expect_int("neg", args[0])
+        return _check_i31(-a, "neg")
+
+    # Integer comparisons
+    def fn_lt(args: list[Any]) -> Any:
+        _check_arity("lt", args, 2)
+        return 1 if _expect_int("lt", args[0]) < _expect_int("lt", args[1]) else 0
+
+    def fn_le(args: list[Any]) -> Any:
+        _check_arity("le", args, 2)
+        return 1 if _expect_int("le", args[0]) <= _expect_int("le", args[1]) else 0
+
+    def fn_gt(args: list[Any]) -> Any:
+        _check_arity("gt", args, 2)
+        return 1 if _expect_int("gt", args[0]) > _expect_int("gt", args[1]) else 0
+
+    def fn_ge(args: list[Any]) -> Any:
+        _check_arity("ge", args, 2)
+        return 1 if _expect_int("ge", args[0]) >= _expect_int("ge", args[1]) else 0
+
+    # Indexing
+    def fn_sget(args: list[Any]) -> Any:
+        _check_arity("sget", args, 2)
+        s = _expect_str("sget", args[0])
+        idx = _expect_int("sget", args[1])
+        if idx < 0 or idx >= len(s):
+            raise IttyError(
+                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
+            )
+        return s[idx]
+
+    def fn_sset(args: list[Any]) -> Any:
+        _check_arity("sset", args, 3)
+        s = _expect_str("sset", args[0])
+        idx = _expect_int("sset", args[1])
+        byte_val = _expect_int("sset", args[2])
+        if idx < 0 or idx >= len(s):
+            raise IttyError(
+                f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
+            )
+        s[idx] = byte_val & 0xFF
+        return 0
+
+    def fn_vget(args: list[Any]) -> Any:
+        _check_arity("vget", args, 2)
+        v = _expect_vec("vget", args[0])
+        idx = _expect_int("vget", args[1])
+        if idx < 0 or idx >= len(v):
+            raise IttyError(
+                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
+            )
+        return v[idx]
+
+    def fn_vset(args: list[Any]) -> Any:
+        _check_arity("vset", args, 3)
+        v = _expect_vec("vset", args[0])
+        idx = _expect_int("vset", args[1])
+        if idx < 0 or idx >= len(v):
+            raise IttyError(
+                f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
+            )
+        v[idx] = args[2]
+        return 0
+
+    def fn_mget(args: list[Any]) -> Any:
+        _check_arity("mget", args, 2)
+        m = _expect_map("mget", args[0])
+        k = _map_key("mget", args[1])
+        if k in m:
+            return m[k]
+        raise IttyError("key not found in mget()", ERR_DOMAIN)
+
+    def fn_mset(args: list[Any]) -> Any:
+        _check_arity("mset", args, 3)
+        m = _expect_map("mset", args[0])
+        k = _map_key("mset", args[1])
+        m[k] = args[2]
+        return 0
+
+    fns = {
+        "eq": fn_eq,
+        "ne": fn_ne,
+        "and": fn_and,
+        "or": fn_or,
+        "not": fn_not,
+        "add": fn_add,
+        "sub": fn_sub,
+        "mul": fn_mul,
+        "div": fn_div,
+        "mod": fn_mod,
+        "neg": fn_neg,
+        "lt": fn_lt,
+        "le": fn_le,
+        "gt": fn_gt,
+        "ge": fn_ge,
+        "sget": fn_sget,
+        "sset": fn_sset,
+        "vget": fn_vget,
+        "vset": fn_vset,
+        "mget": fn_mget,
+        "mset": fn_mset,
     }
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 
@@ -1453,7 +1458,7 @@ def load_module_graph(
 
         resolved_imports: list[tuple[str | None, Any]] = []
         for imp in ast.imports:
-            if imp.path_bytes in (b"sys", b"val"):
+            if imp.path_bytes in (b"std", b"opfuncs"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
                     resolved_imports.append((imp.alias, mod_name))
@@ -1711,8 +1716,8 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
         argv_vec.append(bytearray(a.encode("cp437", errors="replace")))
 
     stdlib_envs: dict[str, Env] = {
-        "sys": build_sys_module(argv_vec),
-        "val": build_val_module(),
+        "std": build_std_module(argv_vec),
+        "opfuncs": build_opfuncs_module(),
     }
 
     # Phase 1: Load, lex, parse, and check cycles for entire module graph

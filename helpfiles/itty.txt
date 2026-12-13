@@ -9,7 +9,7 @@ TOPICS
   `help itty`            Overview, example, value types, error codes
   `help itty-lang`       Control flow, operators, scoping, functions, modules
   `help itty-grammar`    Formal lexical and syntactic grammar (EBNF)
-  `help itty-stdlib`     Standard library reference (`sys` and `val`)
+  `help itty-stdlib`     Standard library reference (`std` and `opfuncs`)
   `help ittyc`           Oasis32 compiler and standalone executable builder
 
 
@@ -18,8 +18,7 @@ TOPICS
 
 The following example illustrates the main syntactic constructs:
 
-  imp "sys";
-  imp "val";
+  imp "std";
   imp foo "../foo.ity";
 
   // Returns a closure that accumulates a running total
@@ -119,8 +118,7 @@ implementation begin with `ERROR:`.
   7     ERR_DOMAIN    31-bit signed overflow, division or modulo by zero,
                       shift count outside 0..30, negative string length,
                       out-of-bounds string or vector index, missing key in
-                      `m[k]`, `m.k`, or 2-arg `mget`, `spop`/`vpop` on empty
-                      value.
+                      `m[k]`, `m.k`, or `mget`, `spop`/`vpop` on empty value.
   8     ERR_RESOURCE  Out of memory, call-stack overflow, or exceeding
                       implementation limits.
 
