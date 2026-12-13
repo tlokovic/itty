@@ -113,7 +113,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Update `mget` 3-arg calls to `mgetdef`, add arity tests for 2-arg `mget` and 3-arg `mgetdef`, and verify `imp "sys";` / `imp "val";` are no longer stdlib modules (`ERR_LOAD`).
 - [x] **Update Python reference implementation (`python/itty.py`):**
   - Replace `build_sys_module` / `build_val_module` with `build_std_module` and `build_opfuncs_module`, split `fn_mget` (2-arg) and `fn_mgetdef` (3-arg), update stdlib dispatch, and verify `python python/itty_test.py` passes 100%.
-- [ ] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
+- [x] **Update Oasis32 compiler, VM & docs (`oasis32/`):**
   - `itty_bc.h` & `itty_comp.h`: add `ITTY_BI_MGETDEF`, replace `IMP_KIND_SYS`/`IMP_KIND_VAL` with `IMP_KIND_STD`/`IMP_KIND_OPFUNCS`.
   - `itty_compile.S` & `itty_comp_tbl.S`: dispatch `"std"` and `"opfuncs"` in `_load_module` and update `comp_lookup_stdlib` tables.
   - `itty_stdlib.S`: split `ITTY_BI_MGET` (strictly 2-arg) and `ITTY_BI_MGETDEF` (strictly 3-arg).
