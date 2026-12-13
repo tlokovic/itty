@@ -13,7 +13,7 @@
 #define ITTY_BC_H
 
 /* ----------------------------------------------------------------------------
- * Self-Contained Position-Independent Bytecode Image Header ("ITBC", 48 B)
+ * Self-Contained Position-Independent Bytecode Image Header ("ITBC", 56 B)
  * All offsets are byte offsets relative to `blob_base`.
  * ---------------------------------------------------------------------------- */
 #define ITBC_MAGIC                  0x43425449  /* ASCII "ITBC" little-endian */
@@ -29,12 +29,16 @@
 #define ITBC_HDR_OFF_CSTRS_OFF      0x24        /* -> StrMeta[num_cstrs] */
 #define ITBC_HDR_OFF_CODE_OFF       0x28        /* -> byte-stream bytecode */
 #define ITBC_HDR_OFF_CODE_LEN       0x2C
-#define ITBC_HDR_SIZE               0x30
+#define ITBC_HDR_OFF_LINES_OFF      0x30        /* -> delta line table bytes */
+#define ITBC_HDR_OFF_LINES_LEN      0x34
+#define ITBC_HDR_SIZE               0x38
 
-/* ModMeta (8 B each, 4-byte aligned) */
-#define ITBC_MOD_OFF_ENTRY_IP       0x00        /* byte offset into code */
-#define ITBC_MOD_OFF_VAR_COUNT      0x04        /* module-scope var slots */
-#define ITBC_MOD_SIZE               0x08
+/* ModMeta (16 B each, 4-byte aligned) */
+#define ITBC_MOD_OFF_ENTRY_IP       0x00        /* start byte offset in code */
+#define ITBC_MOD_OFF_CODE_END_IP    0x04        /* end byte offset in code */
+#define ITBC_MOD_OFF_VAR_COUNT      0x08        /* module-scope var slots */
+#define ITBC_MOD_OFF_PATH_OFF       0x0C        /* NUL-term path offset from blob_base */
+#define ITBC_MOD_SIZE               0x10
 
 /* FnMeta (8 B each, 4-byte aligned) */
 #define ITBC_FN_OFF_ENTRY_IP        0x00        /* byte offset into code */

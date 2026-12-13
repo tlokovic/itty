@@ -13,13 +13,16 @@
 .global comp_test_scratch
 TEST_GUARDED_BUF comp_test_out, 8192
 TEST_GUARDED_BUF comp_test_scratch, 98304   /* 96 KB */
+comp_test_err_len:
+    .space  4
+TEST_GUARDED_BUF comp_test_stderr, 128
 
 .section .rodata.itty_compile_test, "a", @progbits
 .balign 4
 mock_host_ops:
     .word   _mock_read_file
     .word   0
-    .word   0
+    .word   _mock_write_error
     .word   0
 
 /* ----------------------------------------------------------------------------
@@ -81,11 +84,38 @@ _mock_read_file:
     ret
 .size _mock_read_file, . - _mock_read_file
 
+/* _mock_write_error(a0 = host_ctx, a1 = cstr) */
+.type   _mock_write_error, @function
+_mock_write_error:
+    la      t0, comp_test_err_len
+    lw      t1, 0(t0)
+    la      t2, comp_test_stderr
+    add     t2, t2, t1
+    li      t4, 127
+.Lmwe_loop:
+    bgeu    t1, t4, .Lmwe_done
+    lbu     t5, 0(a1)
+    beqz    t5, .Lmwe_done
+    sb      t5, 0(t2)
+    addi    a1, a1, 1
+    addi    t2, t2, 1
+    addi    t1, t1, 1
+    j       .Lmwe_loop
+.Lmwe_done:
+    sb      zero, 0(t2)
+    sw      t1, 0(t0)
+    ret
+.size _mock_write_error, . - _mock_write_error
+
 /* Helper: _run_compile(a0 = vfs_tbl, a1 = entry_path) -> (a0 = size, a1 = err) */
 .type   _run_compile, @function
 _run_compile:
     addi    sp, sp, -16
     sw      ra, 12(sp)
+    la      t0, comp_test_err_len
+    sw      zero, 0(t0)
+    la      t0, comp_test_stderr
+    sb      zero, 0(t0)
     mv      a2, a1                  /* entry_path */
     mv      a1, a0                  /* host_ctx = vfs_tbl */
     la      a0, mock_host_ops
@@ -111,6 +141,9 @@ test_itty_compile_unit:
     call    test_canary_init
     la      a0, comp_test_scratch
     li      a1, 98304
+    call    test_canary_init
+    la      a0, comp_test_stderr
+    li      a1, 128
     call    test_canary_init
 
     /* 1. Multi-module DFS post-order + ./sub/../a.ity dedup + prefixed imports + closures */
@@ -203,6 +236,16 @@ test_itty_compile_unit:
     call    _run_compile
     TEST_ASSERT_EQ_IMM a1, ITTY_ERR_SYNTAX, lbl_paren_dot
 
+    /* 10c. Compile-time file:line diagnostic on Phase 2 ERR_NAME */
+    la      a0, vfs_err_loc
+    la      a1, path_main
+    call    _run_compile
+    TEST_ASSERT_EQ_IMM a1, ITTY_ERR_NAME, lbl_err_loc_rc
+    la      a0, comp_test_stderr
+    la      a1, exp_err_loc
+    la      a2, lbl_err_loc_msg
+    call    test_assert_streq
+
     /* 11. Check buffer canaries */
     la      a0, comp_test_out
     li      a1, 8192
@@ -281,6 +324,9 @@ src_m13_main:   .ascii "imp p \"a.ity\"; imp p \"b.ity\";"
 src_m13_main_end:
 src_m14_main:   .ascii "imp \"std\"; var m = map(); (m.a) = 1;"
 src_m14_main_end:
+src_m15_main:   .ascii "var a = 1;\nvar b = 2;\nvar c = nope;\n"
+src_m15_main_end:
+exp_err_loc:    .asciz "ERROR: ERR_NAME at /main.ity:3\n"
 
 .balign 4
 vfs_multi:
@@ -336,6 +382,9 @@ vfs_dup_alias:
 vfs_paren_dot:
     .word path_main, src_m14_main, (src_m14_main_end - src_m14_main)
     .word 0
+vfs_err_loc:
+    .word path_main, src_m15_main, (src_m15_main_end - src_m15_main)
+    .word 0
 
 lbl_comp_suite:     .asciz "itty_compile"
 lbl_multi_ok:       .asciz "comp_multi_ok"
@@ -356,5 +405,7 @@ lbl_bare_alias:     .asciz "comp_bare_alias"
 lbl_mod_assign:     .asciz "comp_mod_assign"
 lbl_dup_alias:      .asciz "comp_dup_alias"
 lbl_paren_dot:      .asciz "comp_paren_dot"
+lbl_err_loc_rc:     .asciz "comp_err_loc_rc"
+lbl_err_loc_msg:    .asciz "comp_err_loc_msg"
 lbl_out_canary:     .asciz "comp_out_canary"
 lbl_scr_canary:     .asciz "comp_scr_canary"

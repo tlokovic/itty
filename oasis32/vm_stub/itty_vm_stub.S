@@ -7,14 +7,22 @@
  * `__payload_end`, patches `payload_sz` and `crc32` in the 32-byte `OAEX`
  * header, and writes the combined file as a genuine Oasis32 DOS executable.
  *
- * At runtime, `_start` reads `ITBC_HDR_OFF_TOTAL_SIZE` at `__payload_end`,
- * carves the VM context, stacks, and Cheney semi-spaces from
- * `[__payload_end + total_size, sp - 4096)`, and runs `itty_vm_run`.
+ * At runtime, `_start` reserves a 1 KB crash-log capture buffer right at
+ * `ram_base`, carves the VM context, stacks, and Cheney semi-spaces from
+ * `[ram_base + 1024, sp - 4096)`, and runs `itty_vm_run`. If the VM crashes
+ * (non-zero exit with captured error text), the freed VM arena is reused to
+ * open OasisFS and best-effort write `/tmp/ittycrash`.
  * ============================================================================
  */
 
 #include "dos_abi.h"
 #include "itty_vm.h"
+#include "oafs.h"
+
+#define STUB_CRASH_BUF_SIZE         1024
+#define STUB_CRASH_OFF_LEN          0x00    /* u32 */
+#define STUB_CRASH_OFF_DATA         0x04    /* 1020 bytes */
+#define STUB_CRASH_DATA_CAP         (STUB_CRASH_BUF_SIZE - 4)
 
 .section .text.entry, "ax"
 .global _start
@@ -24,6 +32,8 @@ _start:
     sw      ra, 28(sp)
     sw      s0, 24(sp)
     sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
 
     mv      s0, a0                  /* argc */
     mv      s1, a1                  /* argv */
@@ -31,22 +41,38 @@ _start:
     /* Appended ITBC blob starts right at __payload_end */
     la      a2, __payload_end
     lw      t0, ITBC_HDR_OFF_TOTAL_SIZE(a2)
-    add     a5, a2, t0              /* ram_base = __payload_end + total_size */
-    addi    a5, a5, 15
-    andi    a5, a5, -16             /* 16-byte aligned */
+    add     s2, a2, t0              /* s2 = crash_ctx (16B-aligned ram_base) */
+    addi    s2, s2, 15
+    andi    s2, s2, -16
 
-    /* Leave 4 KB stack reserve below current sp */
+    /* Reserve 1 KB for crash_ctx; VM arena starts at s2 + 1024 */
+    addi    a5, s2, STUB_CRASH_BUF_SIZE
     li      t1, 4096
     sub     t1, sp, t1
     bgeu    a5, t1, .Lstub_oom
     sub     a6, t1, a5              /* ram_size */
 
+    /* Clear crash_ctx->len */
+    sw      zero, STUB_CRASH_OFF_LEN(s2)
+
     la      a0, _stub_host_ops
-    li      a1, 0                   /* host_ctx (unused) */
+    mv      a1, s2                  /* host_ctx = crash_ctx */
     /* a2 = itbc_blob (__payload_end) */
     mv      a3, s0                  /* argc */
     mv      a4, s1                  /* argv */
     call    itty_vm_run
+    mv      s3, a0                  /* preserve exit code */
+
+    /* Flush captured error text to /tmp/ittycrash on crash (best-effort) */
+    beqz    s3, .Lstub_done
+    lw      t0, STUB_CRASH_OFF_LEN(s2)
+    beqz    t0, .Lstub_done
+    mv      a0, s2                  /* crash_ctx */
+    addi    a1, s2, STUB_CRASH_BUF_SIZE /* freed VM arena for oafs structs */
+    call    _stub_write_crash_file
+
+.Lstub_done:
+    mv      a0, s3
     j       .Lstub_ret
 
 .Lstub_oom:
@@ -55,12 +81,113 @@ _start:
     ecall
     li      a0, ITTY_ERR_RESOURCE
 .Lstub_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
     lw      s1, 20(sp)
     lw      s0, 24(sp)
     lw      ra, 28(sp)
     addi    sp, sp, 32
     ret
 .size _start, . - _start
+
+
+/* ----------------------------------------------------------------------------
+ * _stub_write_crash_file(a0 = crash_ctx, a1 = scratch_base)
+ *   Best-effort creates `/tmp` if missing and overwrites `/tmp/ittycrash`.
+ *   Uses `scratch_base` (freed VM arena) for `oafs_disk` + `oafs_file`s.
+ * ---------------------------------------------------------------------------- */
+.section .text._stub_write_crash_file, "ax", @progbits
+.type   _stub_write_crash_file, @function
+_stub_write_crash_file:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
+
+    mv      s0, a0                  /* crash_ctx */
+    mv      s1, a1                  /* oafs_disk (1040 B) */
+    addi    s2, s1, OAFS_DISK_SIZE  /* root_dir / tmp_dir (16 B) */
+    addi    s3, s2, OAFS_FILE_SIZE  /* crash_file (16 B) */
+
+    mv      a0, s1
+    li      a1, DOS_USER_FS_SUPER_LBA
+    call    oafs_disk_open
+    bltz    a0, .Lwcf_ret
+
+    mv      a0, s1
+    mv      a1, s2
+    call    oafs_file_open_root
+    bltz    a0, .Lwcf_ret
+
+    /* Open or create /tmp */
+    mv      a0, s2                  /* parent = root */
+    mv      a1, s3                  /* out = tmp_dir */
+    la      a2, _stub_str_tmp
+    call    oafs_dir_open
+    bgez    a0, .Lwcf_tmp_chk
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Lwcf_ret
+    mv      a0, s2
+    mv      a1, s3
+    la      a2, _stub_str_tmp
+    li      a3, OAFS_FLAG_DIR
+    li      a4, OAFS_TYPE_NONE
+    call    oafs_dir_create
+    bltz    a0, .Lwcf_ret
+    j       .Lwcf_tmp_ok
+
+.Lwcf_tmp_chk:
+    andi    t0, a1, OAFS_FLAG_DIR
+    beqz    t0, .Lwcf_ret
+
+.Lwcf_tmp_ok:
+    /* Copy tmp_dir (s3) -> s2 so s3 is free for crash_file */
+    lw      t0,  0(s3); sw t0,  0(s2)
+    lw      t0,  4(s3); sw t0,  4(s2)
+    lw      t0,  8(s3); sw t0,  8(s2)
+    lw      t0, 12(s3); sw t0, 12(s2)
+
+    /* Open+truncate or create /tmp/ittycrash */
+    mv      a0, s2
+    mv      a1, s3
+    la      a2, _stub_str_crash
+    call    oafs_dir_open
+    bltz    a0, .Lwcf_create
+    andi    t0, a1, OAFS_FLAG_DIR
+    bnez    t0, .Lwcf_ret
+    mv      a0, s3
+    call    oafs_file_truncate
+    bltz    a0, .Lwcf_ret
+    j       .Lwcf_write
+
+.Lwcf_create:
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Lwcf_ret
+    mv      a0, s2
+    mv      a1, s3
+    la      a2, _stub_str_crash
+    li      a3, 0
+    li      a4, OAFS_TYPE_TEXT
+    call    oafs_dir_create
+    bltz    a0, .Lwcf_ret
+
+.Lwcf_write:
+    mv      a0, s3
+    addi    a1, s0, STUB_CRASH_OFF_DATA
+    lw      a2, STUB_CRASH_OFF_LEN(s0)
+    call    oafs_file_write
+
+.Lwcf_ret:
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
+    lw      s1, 20(sp)
+    lw      s0, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    ret
+.size _stub_write_crash_file, . - _stub_write_crash_file
 
 
 /* ----------------------------------------------------------------------------
@@ -108,10 +235,32 @@ _stub_write_stdout:
     ret
 .size _stub_write_stdout, . - _stub_write_stdout
 
+
+/* ----------------------------------------------------------------------------
+ * _stub_write_error(a0 = crash_ctx, a1 = cstr)
+ *   Tees NUL-terminated error text to DOS_CONSOLE_PUTS and crash_ctx->buf.
+ * ---------------------------------------------------------------------------- */
 .section .text._stub_write_error, "ax", @progbits
 .type   _stub_write_error, @function
 _stub_write_error:
-    mv      a0, a1                  /* a1 = cstr */
+    /* Append to crash_ctx->buf (up to STUB_CRASH_DATA_CAP) */
+    lw      t0, STUB_CRASH_OFF_LEN(a0)
+    li      t1, STUB_CRASH_DATA_CAP
+    addi    t2, a0, STUB_CRASH_OFF_DATA
+    add     t2, t2, t0
+    mv      t3, a1
+.Lswe_cpy:
+    bgeu    t0, t1, .Lswe_puts
+    lbu     t4, 0(t3)
+    beqz    t4, .Lswe_puts
+    sb      t4, 0(t2)
+    addi    t0, t0, 1
+    addi    t2, t2, 1
+    addi    t3, t3, 1
+    j       .Lswe_cpy
+.Lswe_puts:
+    sw      t0, STUB_CRASH_OFF_LEN(a0)
+    mv      a0, a1
     li      a7, DOS_CONSOLE_PUTS
     ecall
     ret
@@ -126,7 +275,9 @@ _stub_yield:
 .size _stub_yield, . - _stub_yield
 
 .section .rodata._stub_host_ops, "a", @progbits
-_stub_str_oom:  .asciz "ERROR: ERR_RESOURCE\n"
+_stub_str_oom:      .asciz "ERROR: ERR_RESOURCE\n"
+_stub_str_tmp:      .asciz "tmp"
+_stub_str_crash:    .asciz "ittycrash"
 .balign 4
 _stub_host_ops:
     .word   0                       /* read_file (unused) */

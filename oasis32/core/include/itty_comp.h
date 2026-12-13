@@ -62,7 +62,7 @@
 #define SYM_OFF_PTR                 0x04
 #define SYM_SIZE                    0x08
 
-/* CompMod (24 B) */
+/* CompMod (32 B) */
 #define CMOD_OFF_PATH_PTR           0x00    /* NUL-terminated abs path */
 #define CMOD_OFF_STATE              0x04    /* u16: MOD_STATE_* */
 #define CMOD_OFF_POST_IDX           0x06    /* u16: DFS post-order index */
@@ -70,16 +70,19 @@
 #define CMOD_OFF_IMP_HEAD           0x0A    /* u16: head CompImp or 0xFFFF */
 #define CMOD_OFF_IMP_TAIL           0x0C    /* u16: tail CompImp or 0xFFFF */
 #define CMOD_OFF_VAR_COUNT          0x0E    /* u16: module-level var count */
-#define CMOD_OFF_ENTRY_IP           0x10    /* u32: byte offset in code_buf */
-#define CMOD_SIZE                   0x18
+#define CMOD_OFF_ENTRY_IP           0x10    /* u32: start byte offset in code_buf */
+#define CMOD_OFF_CODE_END_IP        0x14    /* u32: end byte offset in code_buf */
+#define CMOD_OFF_PATH_STR_OFF       0x18    /* u32: NUL-term path offset in str_data */
+#define CMOD_SIZE                   0x20
 
 /* CompImp (16 B) */
 #define CIMP_OFF_NEXT               0x00    /* u16 */
-#define CIMP_OFF_PREFIX_SYM         0x02    /* u16 (COMP_NONE if unprefixed) */
+#define CIMP_OFF_PREFIX_SYM         0x02    /* u16 (COMP_NONE if unqualified) */
 #define CIMP_OFF_TARGET_KIND        0x04    /* u16: IMP_KIND_* */
 #define CIMP_OFF_TARGET_ID          0x06    /* u16: mod_idx (if USER) */
 #define CIMP_OFF_RAW_PATH_PTR       0x08    /* ptr to raw path bytes in pool */
-#define CIMP_OFF_RAW_PATH_LEN       0x0C    /* u32 */
+#define CIMP_OFF_RAW_PATH_LEN       0x0C    /* u16 */
+#define CIMP_OFF_LINE               0x0E    /* u16: 1-based source line */
 #define CIMP_SIZE                   0x10
 
 /* CompScope (12 B) */
@@ -94,15 +97,17 @@
 #define CVAR_OFF_NEXT               0x00    /* u16 */
 #define CVAR_OFF_SYM_ID             0x02    /* u16 */
 #define CVAR_OFF_SLOT_IDX           0x04    /* u16 */
+#define CVAR_OFF_LINE               0x06    /* u16: 1-based source line */
 #define CVAR_SIZE                   0x08
 
-/* CompFixup (12 B) */
+/* CompFixup (16 B) */
 #define CFIX_OFF_BC_OFF             0x00    /* u32 */
 #define CFIX_OFF_SCOPE_ID           0x04    /* u16 */
 #define CFIX_OFF_SYM_ID             0x06    /* u16 */
 #define CFIX_OFF_IS_ASSIGN          0x08    /* u8: FIX_* kind */
 #define CFIX_OFF_FIELD_SYM          0x0A    /* u16: field sym_id (for FIX_DOT_*) */
-#define CFIX_SIZE                   0x0C
+#define CFIX_OFF_LINE               0x0C    /* u16: 1-based source line */
+#define CFIX_SIZE                   0x10
 
 /* Fixup kinds stored in CFIX_OFF_IS_ASSIGN */
 #define FIX_GET                     0       /* 3B id read */
@@ -174,6 +179,16 @@
 #define COMP_OFF_LAST_EXPR_KIND     0xF8    /* u32: EXPR_KIND_* */
 #define COMP_OFF_LAST_FIXUP_IDX     0xFC    /* u16: fixup idx for EXPR_KIND_ID/DOT_ID */
 #define COMP_OFF_LAST_FIELD_CSTR    0xFE    /* u16: cstr idx for EXPR_KIND_DOT/DOT_ID */
-#define COMP_CTX_SIZE               0x100   /* 256 B */
+#define COMP_OFF_LINE_BUF           0x100   /* ptr to delta line table staging buf */
+#define COMP_OFF_LINE_LEN           0x104   /* u32: current line table byte len */
+#define COMP_OFF_LINE_CAP           0x108   /* u32: line table capacity */
+#define COMP_OFF_LAST_LINE_IP       0x10C   /* u32: code_len of last emitted line entry */
+#define COMP_OFF_LAST_LINE_NUM      0x110   /* u32: line number of last emitted entry (0=none) */
+#define COMP_OFF_EMIT_LINE          0x114   /* u32: active source line for bytecode */
+#define COMP_OFF_DEFERRED_MOD       0x118   /* u16: mod_idx for deferred error */
+#define COMP_OFF_DEFERRED_LINE      0x11A   /* u16: source line for deferred error */
+#define COMP_OFF_ERR_PATH           0x11C   /* ptr to NUL-term path for error reporting */
+#define COMP_OFF_ERR_LINE           0x120   /* u32: 1-based line for error reporting (0=none) */
+#define COMP_CTX_SIZE               0x128   /* 296 B */
 
 #endif /* ITTY_COMP_H */

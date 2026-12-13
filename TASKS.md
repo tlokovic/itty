@@ -119,6 +119,38 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - `itty_stdlib.S`: split `ITTY_BI_MGET` (strictly 2-arg) and `ITTY_BI_MGETDEF` (strictly 3-arg).
   - Update unit tests (`itty_compile_test.S`, `itty_vm_test.S`) and `oasis32/README.md`, build, and confirm `ittytest` passes 100% of `itty_tests.txt` on Oasis32.
 
+### Language Evolution — Diagnostics: `file:line` & Runtime Backtraces (`oasis32/`)
+
+**Agreed Design:**
+- **`"ITBC"` format (`itty_bc.h`):**
+  - Extend header from 48 B (`0x30`) to 56 B (`0x38`) with `LINES_OFF` (`0x30`) and `LINES_LEN` (`0x34`).
+  - Extend `ModMeta` from 8 B to 16 B: `{ entry_ip, code_end_ip, var_count, path_cstr_off }`. Because each module's bytecode (including its nested `fun` bodies) is emitted contiguously during `comp_parse_module`, `[entry_ip, code_end_ip)` uniquely identifies the owning module and its NUL-terminated path (stored in `str_data`) for any runtime `ip`—no module IDs needed in the line table.
+- **Compact 2-byte delta line table (~1.75 KB for a 1,000-line program, ~0.45% of TPA):**
+  - Normal record (2 B): `(dip_u8, dline_u8)` with `dip in 0..254`, `dline in 1..254` → `ip += dip; line += dline`.
+  - Escape/reset record (5 B): `0xFF, abs_ip_u16, abs_line_u16` (used at module boundaries or when `dip >= 255`, `dline == 0`, or `dline >= 255`).
+  - Lookup maps `fault_ip = (ip - code_base) - 1` (works uniformly for both the faulting instruction and every `cstack` return address `saved_ip`).
+- **Error output & crash log (`/tmp/ittycrash`):**
+  - Via `host_ops->write_error` when non-NULL (keeping `itty_conformance.S` unaffected).
+  - Compile-time: `ERROR: <ERR_*> at <file>:<line>\n` (or `ERROR: <ERR_*>\n` if no location applies).
+  - Runtime: `ERROR: <ERR_*> at <file>:<line>\n` followed by up to 16 call-stack frames (`  at <file>:<line>\n`, plus `  ... (<N> more frames)\n` if deeper).
+  - **On Oasis32 (`itty_vm_stub` and `ittyc`):** In addition to printing to `DOS_CONSOLE_PUTS`, capture error text into a small crash buffer (e.g. 1 KB) and, on fatal error after unwind, best-effort ensure `/tmp` exists and write/overwrite `/tmp/ittycrash` via `oasis32_oafs` (reusing the post-unwind VM arena for `oafs_disk`/`oafs_file` so normal execution pays zero extra RAM; never masking the original exit code if the write fails).
+
+**Implementation Steps:**
+- [ ] **Extend `"ITBC"` format & emit line table (`itty_bc.h`, `itty_comp.h`, `itty_parse.S`, `itty_comp_tbl.S`):**
+  - Update `ITBC_HDR_*` (56 B) and `ITBC_MOD_*` (16 B, recording `code_end_ip` and `path_cstr_off` in `str_data`).
+  - Carve a line-table staging buffer in compiler scratch, emit 2-byte delta / 5-byte escape records as bytecode is emitted, and serialize the line table into `"ITBC"`.
+- [ ] **Add runtime `file:line` lookup, backtrace printer & `/tmp/ittycrash` logging (`itty_vm.S`, `vm_stub/itty_vm_stub.S`, `itty_vm_test.S`):**
+  - Add `_vm_lookup_loc(vm, ip_off) -> (path_cstr, line)` scanning `ModMeta` ranges and the delta line table.
+  - On fatal runtime errors, emit `ERROR: <ERR_*> at <file>:<line>\n` and walk `cstack` top-down to print `  at <file>:<line>\n` frames (capped at 16).
+  - Link `oasis32_oafs` into `itty_vm_stub` (also prepares for future `fs` module), tee `write_error` to both console and a small buffer, and flush to `/tmp/ittycrash` after unwind on non-zero `ERR_*` exit (creating `/tmp` if missing).
+  - Add unit tests in `itty_vm_test.S` capturing `write_error` to assert exact `file:line` and multi-module backtrace output.
+- [ ] **Add compile-time `file:line` diagnostics & `/tmp/ittycrash` logging (`itty_compile.S`, `itty_parse.S`, `ittyc.S`, `itty_compile_test.S`, `oasis32/README.md`):**
+  - Track source line on `CompFixup`, `CompVar`, `CompImp`, and deferred Phase 1 errors (0 B runtime cost), and emit `ERROR: <ERR_*> at <file>:<line>\n` via `host_ops->write_error` in `itty_compile`.
+  - Wire `ittyc.S`'s `host_ops->write_error` to `DOS_CONSOLE_PUTS` + `/tmp/ittycrash`, update unit tests & `oasis32/README.md`, and verify `ittytest`, `ittyc`, and `/tmp/ittycrash` on Oasis32.
+
+### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
+- [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/ittycrash`) before printing.
+
 ---
 
 ## CLEANUPS: Drift, Hygiene & Minor Polish

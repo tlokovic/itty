@@ -33,6 +33,8 @@ ittyc_out_dir:      .space  PATH_BUF_SIZE
 ittyc_comp_buf:     .space  PATH_COMPONENT_BUF_SIZE
 ittyc_hdr_buf:      .space  DOS_EXE_HEADER_SIZE
 ittyc_dec_buf:      .space  16
+ittyc_crash_len:    .space  4
+ittyc_crash_buf:    .space  512
 .balign 16
 ittyc_out_buf:      .space  ITTYC_OUT_CAP
 ittyc_scratch_buf:  .space  ITTYC_SCRATCH_CAP
@@ -48,7 +50,7 @@ _vm_stub_end:
 _ittyc_host_ops:
     .word   _ittyc_read_file
     .word   0
-    .word   0
+    .word   _ittyc_write_error
     .word   0
 
 /* ----------------------------------------------------------------------------
@@ -263,85 +265,12 @@ _start:
 
 .Lc_comp_err:
     mv      s2, a1                  /* save error code 1..8 */
-    la      a0, str_err_pfx
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-
-    /* Print human-readable ERR_* name via shared itty_err_name */
-    mv      a0, s2
-    call    itty_err_name
-    beqz    a0, .Lc_err_num
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-    j       .Lc_err_loc_chk
-
-.Lc_err_num:
-    mv      a0, s2
-    la      a1, ittyc_dec_buf
-    li      a2, 16
-    call    str_u32_to_dec
-    la      a0, ittyc_dec_buf
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-
-.Lc_err_loc_chk:
-    /* Print " in <path> at line:col" for ERR_LEX (2) or ERR_SYNTAX (3) */
-    li      t0, ITTY_ERR_LEX
-    beq     s2, t0, .Lc_err_lex_loc
-    li      t0, ITTY_ERR_SYNTAX
-    bne     s2, t0, .Lc_err_end
-    la      t1, ittyc_scratch_buf
-    lw      s3, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(t1)
-    lw      s0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_COL)(t1)
-    j       .Lc_err_print_loc
-.Lc_err_lex_loc:
-    la      t1, ittyc_scratch_buf
-    lw      s3, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_LINE)(t1)
-    lw      s0, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_COL)(t1)
-.Lc_err_print_loc:
-    /* Print " in <mod_path>" if cur_mod < num_mods */
-    la      t1, ittyc_scratch_buf
-    lw      t2, COMP_OFF_CUR_MOD(t1)
-    lw      t3, COMP_OFF_NUM_MODS(t1)
-    bgeu    t2, t3, .Lc_err_at
-    lw      t4, COMP_OFF_MODS(t1)
-    li      t5, CMOD_SIZE
-    mul     t2, t2, t5
-    add     t4, t4, t2
-    lw      s1, CMOD_OFF_PATH_PTR(t4)
-    beqz    s1, .Lc_err_at
-    la      a0, str_in_mod
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-    mv      a0, s1
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-.Lc_err_at:
-    la      a0, str_at_loc
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-    mv      a0, s3
-    la      a1, ittyc_dec_buf
-    li      a2, 16
-    call    str_u32_to_dec
-    la      a0, ittyc_dec_buf
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-    la      a0, str_colon
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-    mv      a0, s0
-    la      a1, ittyc_dec_buf
-    li      a2, 16
-    call    str_u32_to_dec
-    la      a0, ittyc_dec_buf
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
-
-.Lc_err_end:
-    la      a0, str_nl
-    li      a7, DOS_CONSOLE_PUTS
-    ecall
+    /* Best-effort flush captured error text to /tmp/ittycrash */
+    la      t0, ittyc_crash_len
+    lw      t1, 0(t0)
+    beqz    t1, .Lc_comp_err_ret
+    call    _ittyc_write_crash_file
+.Lc_comp_err_ret:
     mv      a0, s2
 
 .Lc_ret:
@@ -573,16 +502,123 @@ _ittyc_open_output:
     ret
 .size _ittyc_open_output, . - _ittyc_open_output
 
+/* ----------------------------------------------------------------------------
+ * _ittyc_write_error(a0 = host_ctx, a1 = cstr)
+ *   Tees compile error text to DOS_CONSOLE_PUTS and ittyc_crash_buf.
+ * ---------------------------------------------------------------------------- */
+.section .text._ittyc_write_error, "ax", @progbits
+.type   _ittyc_write_error, @function
+_ittyc_write_error:
+    la      t5, ittyc_crash_len
+    lw      t0, 0(t5)
+    li      t1, 512
+    la      t2, ittyc_crash_buf
+    add     t2, t2, t0
+    mv      t3, a1
+.Liwe_cpy:
+    bgeu    t0, t1, .Liwe_puts
+    lbu     t4, 0(t3)
+    beqz    t4, .Liwe_puts
+    sb      t4, 0(t2)
+    addi    t0, t0, 1
+    addi    t2, t2, 1
+    addi    t3, t3, 1
+    j       .Liwe_cpy
+.Liwe_puts:
+    sw      t0, 0(t5)
+    mv      a0, a1
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    ret
+.size _ittyc_write_error, . - _ittyc_write_error
+
+
+/* ----------------------------------------------------------------------------
+ * _ittyc_write_crash_file() — best-effort creates /tmp & writes /tmp/ittycrash
+ * ---------------------------------------------------------------------------- */
+.section .text._ittyc_write_crash_file, "ax", @progbits
+.type   _ittyc_write_crash_file, @function
+_ittyc_write_crash_file:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+
+    la      a0, ittyc_disk
+    la      a1, ittyc_dir
+    call    oafs_file_open_root
+    bltz    a0, .Liwcf_ret
+
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, str_tmp_dir
+    call    oafs_dir_open
+    bgez    a0, .Liwcf_chk_tmp
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Liwcf_ret
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, str_tmp_dir
+    li      a3, OAFS_FLAG_DIR
+    li      a4, OAFS_TYPE_NONE
+    call    oafs_dir_create
+    bltz    a0, .Liwcf_ret
+    j       .Liwcf_tmp_ok
+
+.Liwcf_chk_tmp:
+    andi    t0, a1, OAFS_FLAG_DIR
+    beqz    t0, .Liwcf_ret
+
+.Liwcf_tmp_ok:
+    la      t0, ittyc_file
+    la      t1, ittyc_dir
+    lw      t2,  0(t0); sw t2,  0(t1)
+    lw      t2,  4(t0); sw t2,  4(t1)
+    lw      t2,  8(t0); sw t2,  8(t1)
+    lw      t2, 12(t0); sw t2, 12(t1)
+
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, str_crash_name
+    call    oafs_dir_open
+    bltz    a0, .Liwcf_create
+    andi    t0, a1, OAFS_FLAG_DIR
+    bnez    t0, .Liwcf_ret
+    la      a0, ittyc_file
+    call    oafs_file_truncate
+    bltz    a0, .Liwcf_ret
+    j       .Liwcf_write
+
+.Liwcf_create:
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Liwcf_ret
+    la      a0, ittyc_dir
+    la      a1, ittyc_file
+    la      a2, str_crash_name
+    li      a3, 0
+    li      a4, OAFS_TYPE_TEXT
+    call    oafs_dir_create
+    bltz    a0, .Liwcf_ret
+
+.Liwcf_write:
+    la      a0, ittyc_file
+    la      a1, ittyc_crash_buf
+    la      t0, ittyc_crash_len
+    lw      a2, 0(t0)
+    call    oafs_file_write
+
+.Liwcf_ret:
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _ittyc_write_crash_file, . - _ittyc_write_crash_file
+
+
 .section .rodata.ittyc_str, "a", @progbits
 str_dot_ity:    .asciz ".ity"
 str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
 str_load_err:   .asciz "ERROR: cannot open source file or disk\n"
 str_write_err:  .asciz "ERROR: cannot write output executable\n"
-str_err_pfx:    .asciz "ERROR: "
-str_in_mod:     .asciz " in "
-str_at_loc:     .asciz " at "
-str_colon:      .asciz ":"
-str_nl:         .asciz "\n"
+str_tmp_dir:    .asciz "tmp"
+str_crash_name: .asciz "ittycrash"
 str_ok_pfx:     .asciz "Compiled "
 str_ok_mid:     .asciz " ("
 str_ok_end:     .asciz " bytes)\n"

@@ -89,9 +89,74 @@ _p_expect:
  * Bytecode Emission & Jump Patching Helpers
  * ---------------------------------------------------------------------------- */
 
+/* _record_line(a0 = comp, t6 = link) -> t0 = err (preserves a0, a1, a2, s*)
+ *   Emits 2-byte delta (dip, dline) or 5-byte escape (0xFF, ip16, line16)
+ *   into comp->line_buf whenever comp->emit_line changes.
+ */
+.type   _record_line, @function
+_record_line:
+    lw      t0, COMP_OFF_EMIT_LINE(a0)
+    beqz    t0, .Lrl_ok
+    lw      t1, COMP_OFF_LAST_LINE_NUM(a0)
+    beq     t0, t1, .Lrl_ok
+    lw      t2, COMP_OFF_CODE_LEN(a0)       /* cur_ip */
+    lw      t3, COMP_OFF_LINE_LEN(a0)
+    lw      t4, COMP_OFF_LINE_CAP(a0)
+    sub     t4, t4, t3                      /* avail */
+
+    beqz    t1, .Lrl_esc
+    lw      t5, COMP_OFF_LAST_LINE_IP(a0)
+    sub     t5, t2, t5                      /* dip */
+    li      a3, 255
+    bgeu    t5, a3, .Lrl_esc
+    sub     a3, t0, t1                      /* dline */
+    blez    a3, .Lrl_esc
+    li      t1, 255
+    bgeu    a3, t1, .Lrl_esc
+
+    /* Normal 2-byte delta record */
+    li      t1, 2
+    bltu    t4, t1, .Lrl_oom
+    lw      t4, COMP_OFF_LINE_BUF(a0)
+    add     t4, t4, t3
+    sb      t5, 0(t4)
+    sb      a3, 1(t4)
+    addi    t3, t3, 2
+    j       .Lrl_upd
+
+.Lrl_esc:
+    /* 5-byte absolute reset/escape record */
+    li      t1, 5
+    bltu    t4, t1, .Lrl_oom
+    lw      t4, COMP_OFF_LINE_BUF(a0)
+    add     t4, t4, t3
+    li      t5, 0xFF
+    sb      t5, 0(t4)
+    sb      t2, 1(t4)
+    srli    t5, t2, 8
+    sb      t5, 2(t4)
+    sb      t0, 3(t4)
+    srli    t5, t0, 8
+    sb      t5, 4(t4)
+    addi    t3, t3, 5
+
+.Lrl_upd:
+    sw      t3, COMP_OFF_LINE_LEN(a0)
+    sw      t2, COMP_OFF_LAST_LINE_IP(a0)
+    sw      t0, COMP_OFF_LAST_LINE_NUM(a0)
+.Lrl_ok:
+    li      t0, ITTY_ERR_OK
+    jr      t6
+.Lrl_oom:
+    li      t0, ITTY_ERR_RESOURCE
+    jr      t6
+.size _record_line, . - _record_line
+
 /* _emit_u8(a0 = comp, a1 = byte) -> a0 = err */
 .type   _emit_u8, @function
 _emit_u8:
+    jal     t6, _record_line
+    bnez    t0, .Leu8_oom
     lw      t0, COMP_OFF_CODE_LEN(a0)
     lw      t1, COMP_OFF_CODE_CAP(a0)
     bgeu    t0, t1, .Leu8_oom
@@ -133,6 +198,8 @@ _emit_u16:
 /* _emit_jmp(a0 = comp, a1 = op) -> (a0 = jmp_off, a1 = err) */
 .type   _emit_jmp, @function
 _emit_jmp:
+    jal     t6, _record_line
+    bnez    t0, .Lej_oom
     lw      t0, COMP_OFF_CODE_LEN(a0)
     lw      t1, COMP_OFF_CODE_CAP(a0)
     sub     t2, t1, t0
@@ -242,6 +309,10 @@ _scope_add_var:
     bnez    t5, .Lsav_dup_ret
     li      t5, ITTY_ERR_NAME
     sw      t5, COMP_OFF_DEFERRED_ERR(a0)
+    lw      t5, COMP_OFF_CUR_MOD(a0)
+    sh      t5, COMP_OFF_DEFERRED_MOD(a0)
+    lw      t5, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(a0)
+    sh      t5, COMP_OFF_DEFERRED_LINE(a0)
 .Lsav_dup_ret:
     li      a0, 0
     li      a1, ITTY_ERR_OK
@@ -262,6 +333,8 @@ _scope_add_var:
     sh      t6, CVAR_OFF_NEXT(t5)
     sh      a1, CVAR_OFF_SYM_ID(t5)
     sh      t2, CVAR_OFF_SLOT_IDX(t5)
+    lw      t6, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(a0)
+    sh      t6, CVAR_OFF_LINE(t5)
 
     sh      t4, CSCOPE_OFF_VAR_HEAD(t1)
     addi    t6, t2, 1
@@ -281,6 +354,8 @@ _scope_add_var:
 /* _emit_unres(a0 = comp, a1 = sym_id, a2 = is_assign) -> a0 = err */
 .type   _emit_unres, @function
 _emit_unres:
+    jal     t6, _record_line
+    bnez    t0, .Leu_oom
     lw      t0, COMP_OFF_NUM_FIXUPS(a0)
     li      t1, COMP_MAX_FIXUPS
     bgeu    t0, t1, .Leu_oom
@@ -316,6 +391,8 @@ _emit_unres:
     sh      a1, CFIX_OFF_SYM_ID(t4)
     sb      a2, CFIX_OFF_IS_ASSIGN(t4)
     sh      zero, CFIX_OFF_FIELD_SYM(t4)
+    lw      t5, COMP_OFF_EMIT_LINE(a0)
+    sh      t5, CFIX_OFF_LINE(t4)
 
     addi    t0, t0, 1
     sw      t0, COMP_OFF_NUM_FIXUPS(a0)
@@ -470,6 +547,10 @@ _parse_stmt:
     bgtu    t0, t1, .Lpst_oom_no_dec
     sw      t0, COMP_OFF_PARSE_DEPTH(s0)
 
+    /* Track active source line for bytecode emission */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
+
     lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
     li      t1, TOK_KW_VAR
     beq     t0, t1, .Lpst_var
@@ -580,6 +661,10 @@ _parse_stmt:
     bnez    t3, .Lpst_ret_parse
     li      t3, ITTY_ERR_CALL
     sw      t3, COMP_OFF_DEFERRED_ERR(s0)
+    lw      t3, COMP_OFF_CUR_MOD(s0)
+    sh      t3, COMP_OFF_DEFERRED_MOD(s0)
+    lw      t3, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sh      t3, COMP_OFF_DEFERRED_LINE(s0)
 
 .Lpst_ret_parse:
     mv      a0, s0
@@ -909,6 +994,8 @@ _parse_expr:
     li      t1, COMP_MAX_PARSE_DEPTH
     bgtu    t0, t1, .Lpe_oom
     sw      t0, COMP_OFF_PARSE_DEPTH(s0)
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
 
     mv      a0, s0
     call    _parse_or
@@ -1503,6 +1590,8 @@ _parse_postfix:
     j       .Lpex_ok
 
 .Lpex_dot:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
     lw      s1, COMP_OFF_LAST_EXPR_KIND(s0)
     lhu     s2, COMP_OFF_LAST_FIXUP_IDX(s0)
     mv      a0, s0
@@ -1562,6 +1651,8 @@ _parse_postfix:
     j       .Lpex_calls
 
 .Lpex_index:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
     mv      a0, s0
     call    _p_advance              /* consume '[' */
     bnez    a0, .Lpex_done
@@ -1581,6 +1672,8 @@ _parse_postfix:
     j       .Lpex_calls
 
 .Lpex_call:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
     mv      a0, s0
     call    _p_advance              /* consume '(' */
     bnez    a0, .Lpex_done
@@ -1665,6 +1758,9 @@ comp_parse_module:
     sw      s1, COMP_OFF_CUR_MOD(s0)
     sw      zero, COMP_OFF_HAS_PEEK(s0)
     sw      zero, COMP_OFF_PARSE_DEPTH(s0)
+    sw      zero, COMP_OFF_LAST_LINE_NUM(s0)
+    li      t0, 1
+    sw      t0, COMP_OFF_EMIT_LINE(s0)
 
     /* Init lexer */
     addi    a0, s0, COMP_OFF_LEX_CTX
@@ -1673,6 +1769,34 @@ comp_parse_module:
     lw      a3, COMP_OFF_STR_DECODE_BUF(s0)
     li      a4, COMP_STR_DECODE_CAP
     call    itty_lex_init
+
+    /* Copy NUL-terminated module path into str_data for ITBC ModMeta.path_off */
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s1, t1
+    add     s3, t0, t1              /* s3 = &mods[mod_idx] */
+    lw      a0, CMOD_OFF_PATH_PTR(s3)
+    call    str_len
+    addi    t2, a0, 1               /* path_len + NUL */
+    lw      t3, COMP_OFF_STR_DATA_LEN(s0)
+    lw      t4, COMP_OFF_STR_DATA_CAP(s0)
+    sub     t5, t4, t3
+    bltu    t5, t2, .Lpm_oom
+    sw      t3, CMOD_OFF_PATH_STR_OFF(s3)
+    lw      t4, COMP_OFF_STR_DATA(s0)
+    add     t4, t4, t3              /* dst */
+    lw      t5, CMOD_OFF_PATH_PTR(s3)
+    add     t6, t5, t2
+.Lpm_mpath_cpy:
+    bgeu    t5, t6, .Lpm_mpath_done
+    lbu     a0, 0(t5)
+    sb      a0, 0(t4)
+    addi    t5, t5, 1
+    addi    t4, t4, 1
+    j       .Lpm_mpath_cpy
+.Lpm_mpath_done:
+    add     t3, t3, t2
+    sw      t3, COMP_OFF_STR_DATA_LEN(s0)
 
     /* Create module root scope (parent = COMP_NONE, in_fun = 0, has_env = 1 -> 2) */
     li      t0, COMP_NONE
@@ -1763,7 +1887,9 @@ comp_parse_module:
     sh      zero, CIMP_OFF_TARGET_KIND(t3)
     sh      zero, CIMP_OFF_TARGET_ID(t3)
     sw      a0, CIMP_OFF_RAW_PATH_PTR(t3)
-    sw      t4, CIMP_OFF_RAW_PATH_LEN(t3)
+    sh      t4, CIMP_OFF_RAW_PATH_LEN(t3)
+    lw      t6, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    sh      t6, CIMP_OFF_LINE(t3)
 
     lw      t0, COMP_OFF_MODS(s0)
     li      t1, CMOD_SIZE
@@ -1817,6 +1943,16 @@ comp_parse_module:
     mv      a0, s0
     li      a1, OP_HALT_MOD
     call    _emit_u8
+    bnez    a0, .Lpm_ret
+
+    /* Record module bytecode end offset for IP -> module lookup */
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s1, t1
+    add     t0, t0, t1
+    lw      t2, COMP_OFF_CODE_LEN(s0)
+    sw      t2, CMOD_OFF_CODE_END_IP(t0)
+    li      a0, ITTY_ERR_OK
     j       .Lpm_ret
 
 .Lpm_syn:

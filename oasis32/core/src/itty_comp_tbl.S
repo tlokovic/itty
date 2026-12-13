@@ -297,9 +297,9 @@ comp_serialize_itbc:
     lw      s1, COMP_OFF_OUT_BUF(s0)
 
     /* Compute section offsets */
-    li      s2, ITBC_HDR_SIZE                       /* mods_off */
+    li      s2, ITBC_HDR_SIZE                       /* mods_off (0x38) */
     lw      t0, COMP_OFF_NUM_POST(s0)
-    slli    t0, t0, 3                               /* * 8 */
+    slli    t0, t0, 4                               /* * ITBC_MOD_SIZE (16) */
     add     s3, s2, t0                              /* fns_off */
 
     lw      t0, COMP_OFF_NUM_FNS(s0)
@@ -320,17 +320,19 @@ comp_serialize_itbc:
     andi    s7, t1, -4                              /* code_off (4B-aligned) */
 
     lw      t0, COMP_OFF_CODE_LEN(s0)
-    add     t1, s7, t0
-    addi    t1, t1, 3
-    andi    t1, t1, -4                              /* total_size */
+    add     t1, s7, t0                              /* lines_off (byte stream) */
+    lw      t3, COMP_OFF_LINE_LEN(s0)
+    add     t4, t1, t3
+    addi    t4, t4, 3
+    andi    t4, t4, -4                              /* total_size */
 
     lw      t2, COMP_OFF_OUT_CAP(s0)
-    bgtu    t1, t2, .Lser_oom
+    bgtu    t4, t2, .Lser_oom
 
-    /* Write 48-byte ITBC header */
+    /* Write 56-byte ITBC header */
     li      t0, ITBC_MAGIC
     sw      t0, ITBC_HDR_OFF_MAGIC(s1)
-    sw      t1, ITBC_HDR_OFF_TOTAL_SIZE(s1)
+    sw      t4, ITBC_HDR_OFF_TOTAL_SIZE(s1)
     lw      t0, COMP_OFF_NUM_POST(s0)
     sw      t0, ITBC_HDR_OFF_NUM_MODS(s1)
     lw      t0, COMP_OFF_NUM_FNS(s0)
@@ -346,8 +348,10 @@ comp_serialize_itbc:
     sw      s7, ITBC_HDR_OFF_CODE_OFF(s1)
     lw      t0, COMP_OFF_CODE_LEN(s0)
     sw      t0, ITBC_HDR_OFF_CODE_LEN(s1)
+    sw      t1, ITBC_HDR_OFF_LINES_OFF(s1)
+    sw      t3, ITBC_HDR_OFF_LINES_LEN(s1)
 
-    /* 1. Emit ModMeta[] in DFS post-order */
+    /* 1. Emit ModMeta[] (16 B each) in DFS post-order */
     add     t2, s1, s2              /* dst */
     lw      t3, COMP_OFF_POST_ORDER(s0)
     lw      t4, COMP_OFF_NUM_POST(s0)
@@ -362,9 +366,14 @@ comp_serialize_itbc:
     mul     a0, a0, a1
     add     a0, t5, a0              /* &mods[mod_idx] */
     lw      a1, CMOD_OFF_ENTRY_IP(a0)
-    lhu     a2, CMOD_OFF_VAR_COUNT(a0)
+    lw      a2, CMOD_OFF_CODE_END_IP(a0)
+    lhu     a3, CMOD_OFF_VAR_COUNT(a0)
+    lw      a4, CMOD_OFF_PATH_STR_OFF(a0)
+    add     a4, a4, s6              /* relocate path_off relative to blob_base */
     sw      a1, ITBC_MOD_OFF_ENTRY_IP(t2)
-    sw      a2, ITBC_MOD_OFF_VAR_COUNT(t2)
+    sw      a2, ITBC_MOD_OFF_CODE_END_IP(t2)
+    sw      a3, ITBC_MOD_OFF_VAR_COUNT(t2)
+    sw      a4, ITBC_MOD_OFF_PATH_OFF(t2)
     addi    t2, t2, ITBC_MOD_SIZE
     addi    t6, t6, 1
     j       .Lser_mods
@@ -438,12 +447,25 @@ comp_serialize_itbc:
     lw      t4, COMP_OFF_CODE_LEN(s0)
     add     t5, t3, t4
 .Lser_cd_loop:
-    bgeu    t3, t5, .Lser_ok
+    bgeu    t3, t5, .Lser_lines
     lbu     a0, 0(t3)
     sb      a0, 0(t2)
     addi    t3, t3, 1
     addi    t2, t2, 1
     j       .Lser_cd_loop
+
+    /* 7. Copy delta line table immediately after bytecode */
+.Lser_lines:
+    lw      t3, COMP_OFF_LINE_BUF(s0)
+    lw      t4, COMP_OFF_LINE_LEN(s0)
+    add     t5, t3, t4
+.Lser_ln_loop:
+    bgeu    t3, t5, .Lser_ok
+    lbu     a0, 0(t3)
+    sb      a0, 0(t2)
+    addi    t3, t3, 1
+    addi    t2, t2, 1
+    j       .Lser_ln_loop
 
 .Lser_ok:
     lw      a0, ITBC_HDR_OFF_TOTAL_SIZE(s1)

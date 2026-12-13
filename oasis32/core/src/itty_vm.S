@@ -247,7 +247,7 @@ itty_vm_run:
     li      s10, 0
 .Lvm_me_loop:
     bgeu    s10, s7, .Lvm_exec_mods
-    slli    t0, s10, 3              /* * ITBC_MOD_SIZE (8) */
+    slli    t0, s10, 4              /* * ITBC_MOD_SIZE (16) */
     add     t0, s8, t0
     lw      a2, ITBC_MOD_OFF_VAR_COUNT(t0)
     mv      a0, s0
@@ -274,7 +274,7 @@ itty_vm_run:
     lw      t2, 0(t1)
     sw      t2, VM_OFF_CUR_ENV(s0)
 
-    slli    t0, s10, 3
+    slli    t0, s10, 4
     add     t0, s8, t0
     lw      t1, ITBC_MOD_OFF_ENTRY_IP(t0)
     lw      t2, VM_OFF_CODE_BASE(s0)
@@ -821,10 +821,48 @@ itty_vm_run:
     jalr    ra, s10, 0
     mv      a0, s11
     call    itty_err_name
-    beqz    a0, .Lvm_fatal_nl
+    beqz    a0, .Lvm_fatal_loc
     mv      a1, a0
     lw      a0, VM_OFF_HOST_CTX(s0)
     jalr    ra, s10, 0
+.Lvm_fatal_loc:
+    /* Primary faulting location (ip - code_base - 1) */
+    lw      t0, VM_OFF_CODE_BASE(s0)
+    bltu    s1, t0, .Lvm_fatal_nl
+    sub     a2, s1, t0
+    beqz    a2, .Lvm_fl_go
+    addi    a2, a2, -1
+.Lvm_fl_go:
+    mv      a0, s0
+    la      a1, _vm_str_at
+    call    _vm_print_loc
+    beqz    a0, .Lvm_fatal_nl
+
+    /* Walk cstack top-down for call-stack backtrace (max 16 frames) */
+    lw      s8, ITTY_GC_OFF_CSTACK_BASE(s0)
+    mv      s9, s3                  /* cur cstack_ptr */
+    li      s7, 16                  /* max frames */
+.Lvm_bt_loop:
+    bleu    s9, s8, .Lvm_fatal_unwind
+    beqz    s7, .Lvm_bt_more
+    addi    s9, s9, -ITTY_CFRAME_SIZE
+    lw      t0, ITTY_CFRAME_OFF_IP(s9)
+    lw      t1, VM_OFF_CODE_BASE(s0)
+    sub     a2, t0, t1
+    beqz    a2, .Lvm_bt_pr
+    addi    a2, a2, -1
+.Lvm_bt_pr:
+    mv      a0, s0
+    la      a1, _vm_str_bt_at
+    call    _vm_print_loc
+    addi    s7, s7, -1
+    j       .Lvm_bt_loop
+.Lvm_bt_more:
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_bt_more
+    jalr    ra, s10, 0
+    j       .Lvm_fatal_unwind
+
 .Lvm_fatal_nl:
     lw      a0, VM_OFF_HOST_CTX(s0)
     la      a1, _vm_str_nl
@@ -842,8 +880,146 @@ itty_vm_run:
     ret
 .size itty_vm_run, . - itty_vm_run
 
+
+/* ----------------------------------------------------------------------------
+ * _vm_lookup_loc(a0 = vm, a1 = ip_off) -> (a0 = path_cstr_or_0, a1 = line_or_0)
+ *   Leaf helper: finds owning ModMeta [entry_ip, code_end_ip) and scans the
+ *   2-byte delta / 5-byte escape line table for the line covering `ip_off`.
+ * ---------------------------------------------------------------------------- */
+.type   _vm_lookup_loc, @function
+_vm_lookup_loc:
+    lw      t0, VM_OFF_BLOB_BASE(a0)
+    lw      t1, ITBC_HDR_OFF_NUM_MODS(t0)
+    lw      t2, ITBC_HDR_OFF_MODS_OFF(t0)
+    add     t2, t0, t2              /* &ModMeta[0] */
+    li      t3, 0                   /* path_cstr */
+.Lvll_mod:
+    beqz    t1, .Lvll_line
+    lw      t4, ITBC_MOD_OFF_ENTRY_IP(t2)
+    lw      t5, ITBC_MOD_OFF_CODE_END_IP(t2)
+    bltu    a1, t4, .Lvll_mnext
+    bgeu    a1, t5, .Lvll_mnext
+    lw      t3, ITBC_MOD_OFF_PATH_OFF(t2)
+    add     t3, t0, t3
+    j       .Lvll_line
+.Lvll_mnext:
+    addi    t2, t2, ITBC_MOD_SIZE
+    addi    t1, t1, -1
+    j       .Lvll_mod
+
+.Lvll_line:
+    lw      t4, ITBC_HDR_OFF_LINES_LEN(t0)
+    beqz    t4, .Lvll_ret_zero
+    lw      t5, ITBC_HDR_OFF_LINES_OFF(t0)
+    add     t5, t0, t5              /* ptr */
+    add     t6, t5, t4              /* end */
+    li      a2, 0                   /* cur_ip */
+    li      a3, 0                   /* cur_line */
+    li      a4, 0                   /* best_line */
+.Lvll_scan:
+    bgeu    t5, t6, .Lvll_done
+    lbu     a5, 0(t5)
+    li      a6, 0xFF
+    beq     a5, a6, .Lvll_esc
+    /* 2-byte delta: dip = a5, dline = 1(t5) */
+    add     a2, a2, a5
+    lbu     a6, 1(t5)
+    add     a3, a3, a6
+    addi    t5, t5, 2
+    j       .Lvll_chk
+.Lvll_esc:
+    /* 5-byte absolute: ip16 at 1..2, line16 at 3..4 */
+    lbu     a2, 1(t5)
+    lbu     a6, 2(t5)
+    slli    a6, a6, 8
+    or      a2, a2, a6
+    lbu     a3, 3(t5)
+    lbu     a6, 4(t5)
+    slli    a6, a6, 8
+    or      a3, a3, a6
+    addi    t5, t5, 5
+.Lvll_chk:
+    bgtu    a2, a1, .Lvll_done
+    mv      a4, a3
+    j       .Lvll_scan
+.Lvll_done:
+    mv      a0, t3
+    mv      a1, a4
+    ret
+.Lvll_ret_zero:
+    mv      a0, t3
+    li      a1, 0
+    ret
+.size _vm_lookup_loc, . - _vm_lookup_loc
+
+
+/* ----------------------------------------------------------------------------
+ * _vm_print_loc(a0 = vm, a1 = pfx_cstr, a2 = ip_off) -> a0 = 1 if printed else 0
+ *   Prints "<pfx><path>:<line>\n" via host_ops->write_error.
+ * ---------------------------------------------------------------------------- */
+.type   _vm_print_loc, @function
+_vm_print_loc:
+    addi    sp, sp, -48             /* 16B dec_buf at 0(sp), regs at 16..47 */
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+
+    mv      s0, a0                  /* vm */
+    mv      s1, a1                  /* pfx_cstr */
+    mv      a1, a2                  /* ip_off */
+    call    _vm_lookup_loc
+    beqz    a0, .Lvpl_none
+    mv      s2, a0                  /* path_cstr */
+    mv      s3, a1                  /* line */
+
+    lw      t0, VM_OFF_HOST_OPS(s0)
+    lw      s4, ITTY_HOST_OFF_WRITE_ERROR(t0)
+
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    mv      a1, s1
+    jalr    ra, s4, 0
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    mv      a1, s2
+    jalr    ra, s4, 0
+    beqz    s3, .Lvpl_nl
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_colon
+    jalr    ra, s4, 0
+    mv      a0, s3
+    mv      a1, sp
+    li      a2, 16
+    call    str_u32_to_dec
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    mv      a1, sp
+    jalr    ra, s4, 0
+.Lvpl_nl:
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_nl
+    jalr    ra, s4, 0
+    li      a0, 1
+    j       .Lvpl_ret
+.Lvpl_none:
+    li      a0, 0
+.Lvpl_ret:
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size _vm_print_loc, . - _vm_print_loc
+
 .section .rodata.itty_vm_jtab, "a", @progbits
 _vm_str_err_pfx:    .asciz "ERROR: "
+_vm_str_at:         .asciz " at "
+_vm_str_bt_at:      .asciz "  at "
+_vm_str_bt_more:    .asciz "  ...\n"
+_vm_str_colon:      .asciz ":"
 _vm_str_nl:         .asciz "\n"
 .balign 4
 _vm_op_jtab:

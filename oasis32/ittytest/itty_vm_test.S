@@ -15,14 +15,17 @@
 .balign 16
 vm_test_out_len:
     .space  4
+vm_test_err_len:
+    .space  4
 TEST_GUARDED_BUF vm_test_stdout, 512
+TEST_GUARDED_BUF vm_test_stderr, 256
 
 .section .rodata.itty_vm_test, "a", @progbits
 .balign 4
 vm_mock_host_ops:
     .word   _vm_mock_read_file
     .word   _vm_mock_write_stdout
-    .word   0
+    .word   _vm_mock_write_error
     .word   0
 
 .section .text.test_itty_vm_unit, "ax", @progbits
@@ -103,6 +106,29 @@ _vm_mock_write_stdout:
     ret
 .size _vm_mock_write_stdout, . - _vm_mock_write_stdout
 
+/* _vm_mock_write_error(a0 = host_ctx, a1 = cstr) */
+.type   _vm_mock_write_error, @function
+_vm_mock_write_error:
+    la      t0, vm_test_err_len
+    lw      t1, 0(t0)
+    la      t2, vm_test_stderr
+    add     t2, t2, t1
+    li      t4, 255
+.Lvmwe_loop:
+    bgeu    t1, t4, .Lvmwe_done
+    lbu     t5, 0(a1)
+    beqz    t5, .Lvmwe_done
+    sb      t5, 0(t2)
+    addi    a1, a1, 1
+    addi    t2, t2, 1
+    addi    t1, t1, 1
+    j       .Lvmwe_loop
+.Lvmwe_done:
+    sb      zero, 0(t2)
+    sw      t1, 0(t0)
+    ret
+.size _vm_mock_write_error, . - _vm_mock_write_error
+
 /* Helper: _compile_and_run(a0 = vfs_tbl, a1 = argc, a2 = argv_ptrs) -> a0 = rc */
 .type   _compile_and_run, @function
 _compile_and_run:
@@ -115,10 +141,14 @@ _compile_and_run:
     mv      s1, a1                  /* argc */
     mv      s2, a2                  /* argv_ptrs */
 
-    /* Reset stdout capture */
+    /* Reset stdout & stderr capture */
     la      t0, vm_test_out_len
     sw      zero, 0(t0)
     la      t0, vm_test_stdout
+    sb      zero, 0(t0)
+    la      t0, vm_test_err_len
+    sw      zero, 0(t0)
+    la      t0, vm_test_stderr
     sb      zero, 0(t0)
 
     /* Compile */
@@ -162,6 +192,9 @@ test_itty_vm_unit:
 
     la      a0, vm_test_stdout
     li      a1, 512
+    call    test_canary_init
+    la      a0, vm_test_stderr
+    li      a1, 256
     call    test_canary_init
 
     /* 1. Closures + while per-iteration scope capture + vec/str/fmt */
@@ -238,9 +271,24 @@ test_itty_vm_unit:
     call    _compile_and_run
     TEST_ASSERT_EQ_IMM a0, ITTY_ERR_NAME, lbl_vm_uninit
 
+    /* 6. Runtime file:line + multi-module backtrace */
+    la      a0, vm_vfs_bt
+    li      a1, 1
+    la      a2, vm_argv_default
+    call    _compile_and_run
+    TEST_ASSERT_EQ_IMM a0, ITTY_ERR_DOMAIN, lbl_vm_bt_rc
+    la      a0, vm_test_stderr
+    la      a1, exp_vm_bt
+    la      a2, lbl_vm_bt_out
+    call    test_assert_streq
+
     la      a0, vm_test_stdout
     li      a1, 512
     la      a2, lbl_vm_canary
+    call    test_canary_check
+    la      a0, vm_test_stderr
+    li      a1, 256
+    la      a2, lbl_vm_err_canary
     call    test_canary_check
 
     la      a0, lbl_vm_suite
@@ -253,6 +301,7 @@ test_itty_vm_unit:
 
 .section .rodata.itty_vm_test_data, "a", @progbits
 vm_path_main:   .asciz "/main.ity"
+vm_path_helper: .asciz "/helper.ity"
 vm_arg1:        .asciz "hello"
 vm_arg2:        .asciz "world"
 
@@ -296,6 +345,15 @@ src_vm_iftype_end:
 src_vm_uninit:  .ascii "var x = x;"
 src_vm_uninit_end:
 
+src_vm_bt_main:
+    .ascii "imp \"helper.ity\";\nvar top = fun() {\n  ret boom();\n};\ntop();\n"
+src_vm_bt_main_end:
+src_vm_bt_helper:
+    .ascii "var boom = fun() {\n  var x = 1;\n  ret x / 0;\n};\n"
+src_vm_bt_helper_end:
+exp_vm_bt:
+    .asciz "ERROR: ERR_DOMAIN at /helper.ity:3\n  at /main.ity:3\n  at /main.ity:5\n"
+
 .balign 4
 vm_vfs_1:       .word vm_path_main, src_vm1, (src_vm1_end - src_vm1), 0
 vm_vfs_2:       .word vm_path_main, src_vm2, (src_vm2_end - src_vm2), 0
@@ -305,6 +363,10 @@ vm_vfs_dot:     .word vm_path_main, src_vm_dot, (src_vm_dot_end - src_vm_dot), 0
 vm_vfs_falloff: .word vm_path_main, src_vm_falloff, (src_vm_falloff_end - src_vm_falloff), 0
 vm_vfs_iftype:  .word vm_path_main, src_vm_iftype, (src_vm_iftype_end - src_vm_iftype), 0
 vm_vfs_uninit:  .word vm_path_main, src_vm_uninit, (src_vm_uninit_end - src_vm_uninit), 0
+vm_vfs_bt:
+    .word vm_path_main,   src_vm_bt_main,   (src_vm_bt_main_end - src_vm_bt_main)
+    .word vm_path_helper, src_vm_bt_helper, (src_vm_bt_helper_end - src_vm_bt_helper)
+    .word 0
 
 lbl_vm_suite:   .asciz "itty_vm"
 lbl_vm1_rc:     .asciz "vm1_rc"
@@ -319,5 +381,8 @@ lbl_vm_dot_rc:  .asciz "vm_dot_rc"
 lbl_vm_dot_out: .asciz "vm_dot_out"
 lbl_vm_falloff: .asciz "vm_falloff"
 lbl_vm_iftype:  .asciz "vm_iftype"
-lbl_vm_uninit:  .asciz "vm_uninit"
-lbl_vm_canary:  .asciz "vm_stdout_canary"
+lbl_vm_uninit:      .asciz "vm_uninit"
+lbl_vm_bt_rc:       .asciz "vm_bt_rc"
+lbl_vm_bt_out:      .asciz "vm_bt_out"
+lbl_vm_canary:      .asciz "vm_stdout_canary"
+lbl_vm_err_canary:  .asciz "vm_stderr_canary"

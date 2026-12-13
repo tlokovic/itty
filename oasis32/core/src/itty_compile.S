@@ -115,7 +115,7 @@ _load_module:
 .Llm_found:
     lhu     t0, CMOD_OFF_STATE(s4)
     li      t1, MOD_STATE_VISITING
-    beq     t0, t1, .Llm_err_load   /* import cycle! */
+    beq     t0, t1, .Llm_err_cycle  /* import cycle! */
     mv      a0, s3
     li      a1, ITTY_ERR_OK
     j       .Llm_ret
@@ -175,7 +175,7 @@ _load_module:
     mv      a1, s2                  /* mod_idx */
     lw      a2, COMP_OFF_SRC_BUF(s0)
     call    comp_parse_module
-    bnez    a0, .Llm_err_a0_dec
+    bnez    a0, .Llm_parse_err
 
     /* Compute importer's parent directory once into 0(sp) */
     mv      a0, s5
@@ -193,7 +193,7 @@ _load_module:
     add     s5, t0, t1              /* s5 = &imps[s3] */
 
     lw      t2, CIMP_OFF_RAW_PATH_PTR(s5)
-    lw      t3, CIMP_OFF_RAW_PATH_LEN(s5)
+    lhu     t3, CIMP_OFF_RAW_PATH_LEN(s5)
 
     /* Reject embedded NUL byte in import path -> ERR_LOAD */
     mv      t4, t2
@@ -201,7 +201,7 @@ _load_module:
 .Llm_nul_chk:
     bgeu    t4, t5, .Llm_nul_ok
     lbu     t6, 0(t4)
-    beqz    t6, .Llm_err_load_dec
+    beqz    t6, .Llm_imp_load_err
     addi    t4, t4, 1
     j       .Llm_nul_chk
 .Llm_nul_ok:
@@ -215,7 +215,7 @@ _load_module:
     bnez    a0, .Llm_imp_std
 
     lw      a0, CIMP_OFF_RAW_PATH_PTR(s5)
-    lw      a1, CIMP_OFF_RAW_PATH_LEN(s5)
+    lhu     a1, CIMP_OFF_RAW_PATH_LEN(s5)
     la      a2, _str_opfuncs
     li      a3, 7
     call    _bytes_eq
@@ -227,7 +227,7 @@ _load_module:
     addi    a2, sp, 256             /* dst_buf */
     li      a3, PATH_BUF_SIZE       /* 256 */
     call    path_resolve
-    bltz    a0, .Llm_err_load_dec
+    bltz    a0, .Llm_imp_load_err
 
     /* Recurse DFS on resolved path */
     mv      a0, s0
@@ -274,7 +274,29 @@ _load_module:
     li      a1, ITTY_ERR_OK
     j       .Llm_ret
 
+.Llm_parse_err:
+    lw      t0, CMOD_OFF_PATH_PTR(s4)
+    sw      t0, COMP_OFF_ERR_PATH(s0)
+    li      t1, ITTY_ERR_LEX
+    beq     a0, t1, .Llm_pe_lex
+    lw      t2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LINE)(s0)
+    j       .Llm_pe_set
+.Llm_pe_lex:
+    lw      t2, (COMP_OFF_LEX_CTX + ITTY_LEX_OFF_LINE)(s0)
+.Llm_pe_set:
+    sw      t2, COMP_OFF_ERR_LINE(s0)
+    j       .Llm_err_a0_dec
+
+.Llm_imp_load_err:
+    lw      t0, CMOD_OFF_PATH_PTR(s4)
+    sw      t0, COMP_OFF_ERR_PATH(s0)
+    lhu     t1, CIMP_OFF_LINE(s5)
+    sw      t1, COMP_OFF_ERR_LINE(s0)
+    j       .Llm_err_load_dec
+
 .Llm_read_err:
+    sw      s5, COMP_OFF_ERR_PATH(s0)
+    sw      zero, COMP_OFF_ERR_LINE(s0)
     li      t0, -2
     beq     a0, t0, .Llm_err_res_dec
 .Llm_err_load_dec:
@@ -291,6 +313,9 @@ _load_module:
 .Llm_err_res_dec:
     li      a1, ITTY_ERR_RESOURCE
     j       .Llm_err_a1_dec
+.Llm_err_cycle:
+    sw      s1, COMP_OFF_ERR_PATH(s0)
+    sw      zero, COMP_OFF_ERR_LINE(s0)
 .Llm_err_load:
     li      a0, 0
     li      a1, ITTY_ERR_LOAD
@@ -495,9 +520,20 @@ _resolve_all:
 
     /* 1. Report any deferred semantic error from Phase 1 */
     lw      a0, COMP_OFF_DEFERRED_ERR(s0)
-    bnez    a0, .Lra_ret
+    beqz    a0, .Lra_col_init
+    lhu     t0, COMP_OFF_DEFERRED_MOD(s0)
+    lw      t1, COMP_OFF_MODS(s0)
+    li      t2, CMOD_SIZE
+    mul     t0, t0, t2
+    add     t1, t1, t0
+    lw      t2, CMOD_OFF_PATH_PTR(t1)
+    sw      t2, COMP_OFF_ERR_PATH(s0)
+    lhu     t2, COMP_OFF_DEFERRED_LINE(s0)
+    sw      t2, COMP_OFF_ERR_LINE(s0)
+    j       .Lra_ret
 
     /* 2. Check module-scope var & alias collisions per module */
+.Lra_col_init:
     lw      s1, COMP_OFF_NUM_MODS(s0)
     li      s2, 0
 .Lra_mod_loop:
@@ -526,13 +562,13 @@ _resolve_all:
     mv      a1, s2
     mv      a2, s5
     call    _match_unqual_import
-    bgez    a0, .Lra_err_name       /* module var collides with unqualified import */
+    bgez    a0, .Lra_err_mvar       /* module var collides with unqualified import */
 
     mv      a0, s0
     mv      a1, s2
     mv      a2, s5
     call    _find_alias
-    bnez    a0, .Lra_err_name       /* module var collides with module alias */
+    bnez    a0, .Lra_err_mvar       /* module var collides with module alias */
 
     lhu     s3, CVAR_OFF_NEXT(s4)
     j       .Lra_mvar_loop
@@ -560,7 +596,7 @@ _resolve_all:
     slli    t3, t2, 4
     add     t3, t1, t3
     lhu     t4, CIMP_OFF_PREFIX_SYM(t3)
-    beq     t4, s5, .Lra_err_name   /* duplicate module alias */
+    beq     t4, s5, .Lra_err_alias  /* duplicate module alias */
     lhu     t2, CIMP_OFF_NEXT(t3)
     j       .Lra_al_dup
 
@@ -569,7 +605,7 @@ _resolve_all:
     mv      a1, s2
     mv      a2, s5
     call    _match_unqual_import
-    bgez    a0, .Lra_err_name       /* alias collides with unqualified import */
+    bgez    a0, .Lra_err_alias      /* alias collides with unqualified import */
 
 .Lra_al_next:
     lhu     s3, CIMP_OFF_NEXT(s4)
@@ -736,7 +772,31 @@ _resolve_all:
 .Lra_ok:
     li      a0, ITTY_ERR_OK
     j       .Lra_ret
+.Lra_err_mvar:
+    lhu     t2, CVAR_OFF_LINE(s4)
+    j       .Lra_err_mod_loc
+.Lra_err_alias:
+    lhu     t2, CIMP_OFF_LINE(s4)
+.Lra_err_mod_loc:
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s2, t1
+    add     t0, t0, t1
+    lw      t0, CMOD_OFF_PATH_PTR(t0)
+    sw      t0, COMP_OFF_ERR_PATH(s0)
+    sw      t2, COMP_OFF_ERR_LINE(s0)
+    li      a0, ITTY_ERR_NAME
+    j       .Lra_ret
 .Lra_err_name:
+    /* Fixup error: s4 = mod_idx, s3 = &fixup */
+    lw      t0, COMP_OFF_MODS(s0)
+    li      t1, CMOD_SIZE
+    mul     t1, s4, t1
+    add     t0, t0, t1
+    lw      t0, CMOD_OFF_PATH_PTR(t0)
+    sw      t0, COMP_OFF_ERR_PATH(s0)
+    lhu     t2, CFIX_OFF_LINE(s3)
+    sw      t2, COMP_OFF_ERR_LINE(s0)
     li      a0, ITTY_ERR_NAME
     j       .Lra_ret
 .Lra_err_res:
@@ -813,18 +873,22 @@ itty_compile:
     mv a0, s0; li a1, (COMP_MAX_CSTRS * ITBC_STR_SIZE);call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_CSTRS(s0)
     mv a0, s0; li a1, COMP_STR_DECODE_CAP;             call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_STR_DECODE_BUF(s0)
 
-    /* Partition remaining scratch into: 1/4 str_data, 1/4 code_buf, 1/4 src_buf, 1/4 sym/path pool */
+    /* Partition remaining scratch: 1/8 line_buf, 1/8 str_data, 2/8 code_buf, 2/8 src_buf, 2/8 pool */
     lw      t0, COMP_OFF_SCRATCH_CUR(s0)
     lw      t1, COMP_OFF_SCRATCH_END(s0)
     sub     t2, t1, t0
-    srli    s2, t2, 2               /* quarter = remaining / 4 */
+    srli    s2, t2, 3               /* eighth = remaining / 8 */
     andi    s2, s2, -4
-    li      t3, 256
+    li      t3, 128
     bltu    s2, t3, .Lic_oom
+
+    mv a0, s0; mv a1, s2; call comp_scratch_alloc; beqz a0, .Lic_oom
+    sw a0, COMP_OFF_LINE_BUF(s0); sw s2, COMP_OFF_LINE_CAP(s0)
 
     mv a0, s0; mv a1, s2; call comp_scratch_alloc; beqz a0, .Lic_oom
     sw a0, COMP_OFF_STR_DATA(s0); sw s2, COMP_OFF_STR_DATA_CAP(s0)
 
+    slli    s2, s2, 1               /* quarter = 2 * eighth */
     mv a0, s0; mv a1, s2; call comp_scratch_alloc; beqz a0, .Lic_oom
     sw a0, COMP_OFF_CODE_BUF(s0); sw s2, COMP_OFF_CODE_CAP(s0)
 
@@ -845,6 +909,7 @@ itty_compile:
     /* Serialize final "ITBC" bytecode blob into out_buf */
     mv      a0, s0
     call    comp_serialize_itbc
+    bnez    a1, .Lic_err_a1
     j       .Lic_ret
 
 .Lic_oom:
@@ -854,7 +919,11 @@ itty_compile:
 .Lic_err_a0:
     mv      a1, a0
 .Lic_err_a1:
+    mv      s2, a1                  /* save err code */
+    mv      a0, s0
+    call    _comp_report_error
     li      a0, 0
+    mv      a1, s2
 .Lic_ret:
     lw      s2, 32(sp)
     lw      s1, 36(sp)
@@ -864,6 +933,76 @@ itty_compile:
     ret
 .size itty_compile, . - itty_compile
 
+
+/* ----------------------------------------------------------------------------
+ * _comp_report_error(a0 = comp, a1 = err_code)
+ *   Emits "ERROR: <ERR_*> [at <path>[:<line>]]\n" via host_ops->write_error.
+ * ---------------------------------------------------------------------------- */
+.type   _comp_report_error, @function
+_comp_report_error:
+    addi    sp, sp, -48             /* 16B dec_buf at 0(sp), regs at 16..47 */
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a1                  /* err_code */
+    lw      t0, COMP_OFF_HOST_OPS(s0)
+    lw      s2, ITTY_HOST_OFF_WRITE_ERROR(t0)
+    beqz    s2, .Lcre_ret
+
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    la      a1, _str_err_pfx
+    jalr    ra, s2, 0
+
+    mv      a0, s1
+    call    itty_err_name
+    beqz    a0, .Lcre_loc
+    mv      a1, a0
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    jalr    ra, s2, 0
+
+.Lcre_loc:
+    lw      t0, COMP_OFF_ERR_PATH(s0)
+    beqz    t0, .Lcre_nl
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    la      a1, _str_at
+    jalr    ra, s2, 0
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    lw      a1, COMP_OFF_ERR_PATH(s0)
+    jalr    ra, s2, 0
+    lw      t1, COMP_OFF_ERR_LINE(s0)
+    beqz    t1, .Lcre_nl
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    la      a1, _str_colon
+    jalr    ra, s2, 0
+    lw      a0, COMP_OFF_ERR_LINE(s0)
+    mv      a1, sp
+    li      a2, 16
+    call    str_u32_to_dec
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    mv      a1, sp
+    jalr    ra, s2, 0
+
+.Lcre_nl:
+    lw      a0, COMP_OFF_HOST_CTX(s0)
+    la      a1, _str_nl
+    jalr    ra, s2, 0
+
+.Lcre_ret:
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size _comp_report_error, . - _comp_report_error
+
 .section .rodata.itty_compile, "a", @progbits
 _str_std:       .ascii "std"
 _str_opfuncs:   .ascii "opfuncs"
+_str_err_pfx:   .asciz "ERROR: "
+_str_at:        .asciz " at "
+_str_colon:     .asciz ":"
+_str_nl:        .asciz "\n"

@@ -56,6 +56,7 @@ oasis32_add_dos_executable(itty_vm_stub
 )
 target_link_libraries(itty_vm_stub-oasis32-exe PRIVATE
     itty_core
+    oasis32_oafs
 )
 
 # Standalone DOS compiler executable (`ittyc.oasis32-exe`)
