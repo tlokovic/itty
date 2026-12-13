@@ -86,3 +86,89 @@ target_link_libraries(ittytest-oasis32-exe PRIVATE
     oasis32_test_harness
     oasis32_oafs
 )
+
+# -----------------------------------------------------------------------------
+# Self-extracting DOS installer (`itty_installer-oasis32-exe`)
+# -----------------------------------------------------------------------------
+set(OASIS32_UNPACK_EXE
+    "${OASIS32_DIR}/build/disks/dos/install/unpack/unpack.oasis32-exe"
+    CACHE FILEPATH
+    "Path to Oasis32 unpack.oasis32-exe for self-extracting installer"
+)
+
+if (NOT Python3_EXECUTABLE)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+endif()
+
+file(GLOB ITTY_PORTABLE_HELPFILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../helpfiles/*.txt"
+)
+file(GLOB ITTY_OASIS32_HELPFILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/helpfiles/*.txt"
+)
+
+set(_itty_stage_dir "${CMAKE_CURRENT_BINARY_DIR}/itty_installer_stage")
+set(_itty_pack_out  "${CMAKE_CURRENT_BINARY_DIR}/itty_install_files.oasis32-pack")
+set(_itty_sfx_out   "${CMAKE_CURRENT_BINARY_DIR}/itty_installer.oasis32-exe")
+set(_itty_tests_src "${CMAKE_CURRENT_LIST_DIR}/../itty_tests.txt")
+set(_itty_stage_py  "${CMAKE_CURRENT_BINARY_DIR}/stage_itty_installer.py")
+
+file(WRITE "${_itty_stage_py}"
+"import os, shutil, sys\n"
+"stage, ittyc_exe, ittytest_exe, tests_txt, help_dir_a, help_dir_b = sys.argv[1:7]\n"
+"if os.path.exists(stage):\n"
+"    shutil.rmtree(stage)\n"
+"for sub in ('dos/assets', 'dos/bin', 'dos/helpfiles'):\n"
+"    os.makedirs(os.path.join(stage, sub), exist_ok=True)\n"
+"def copy_lf(src, dst):\n"
+"    with open(src, 'rb') as f:\n"
+"        data = f.read().replace(b'\\r\\n', b'\\n')\n"
+"    with open(dst, 'wb') as f:\n"
+"        f.write(data)\n"
+"copy_lf(tests_txt, os.path.join(stage, 'dos', 'assets', 'itty_tests.txt'))\n"
+"shutil.copyfile(ittyc_exe, os.path.join(stage, 'dos', 'bin', 'ittyc'))\n"
+"shutil.copyfile(ittytest_exe, os.path.join(stage, 'dos', 'bin', 'ittytest'))\n"
+"for hdir in (help_dir_a, help_dir_b):\n"
+"    for name in sorted(os.listdir(hdir)):\n"
+"        if name.endswith('.txt'):\n"
+"            copy_lf(os.path.join(hdir, name), os.path.join(stage, 'dos', 'helpfiles', name))\n"
+)
+
+add_custom_command(
+    OUTPUT "${_itty_pack_out}" "${_itty_sfx_out}"
+    COMMAND ${Python3_EXECUTABLE} "${_itty_stage_py}"
+        "${_itty_stage_dir}"
+        "$<TARGET_FILE_DIR:ittyc-oasis32-exe>/ittyc.oasis32-exe"
+        "$<TARGET_FILE_DIR:ittytest-oasis32-exe>/ittytest.oasis32-exe"
+        "${_itty_tests_src}"
+        "${CMAKE_CURRENT_LIST_DIR}/../helpfiles"
+        "${CMAKE_CURRENT_LIST_DIR}/helpfiles"
+    COMMAND ${Python3_EXECUTABLE} "${OASIS32_DIR}/tools/oasis32_pack.py"
+        -r "${_itty_stage_dir}" "${_itty_pack_out}"
+    COMMAND ${Python3_EXECUTABLE} -c
+        "import sys; open(sys.argv[3],'wb').write(open(sys.argv[1],'rb').read()+open(sys.argv[2],'rb').read())"
+        "${OASIS32_UNPACK_EXE}" "${_itty_pack_out}" "${_itty_sfx_out}"
+    DEPENDS
+        ittyc-oasis32-exe
+        ittytest-oasis32-exe
+        "${_itty_tests_src}"
+        "${OASIS32_UNPACK_EXE}"
+        "${OASIS32_DIR}/tools/oasis32_pack.py"
+        "${OASIS32_DIR}/tools/pack_core.py"
+        ${ITTY_PORTABLE_HELPFILES}
+        ${ITTY_OASIS32_HELPFILES}
+    COMMENT "Packing itty_install_files.oasis32-pack and building self-extracting itty_installer.oasis32-exe"
+    VERBATIM
+)
+
+add_custom_target(itty_installer-oasis32-exe ALL
+    DEPENDS "${_itty_sfx_out}"
+)
+
+add_custom_target(send_itty_installer-oasis32-exe
+    DEPENDS itty_installer-oasis32-exe
+    COMMAND ${Python3_EXECUTABLE} "${OASIS32_DIR}/tools/oaxf_send.py" "${_itty_sfx_out}"
+    COMMENT "Sending itty_installer.oasis32-exe to Oasis32 over serial"
+    USES_TERMINAL
+    VERBATIM
+)
