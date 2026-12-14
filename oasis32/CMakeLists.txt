@@ -125,7 +125,7 @@ file(WRITE "${_itty_stage_py}"
 "stage, ittyc_exe, ittytest_exe, tests_dir_a, tests_dir_b, help_dir_a, help_dir_b = sys.argv[1:8]\n"
 "if os.path.exists(stage):\n"
 "    shutil.rmtree(stage)\n"
-"for sub in ('bin', 'lib/ittytest', 'dos/helpfiles'):\n"
+"for sub in ('bin', 'lib/ittytest', 'lib/helpfiles'):\n"
 "    os.makedirs(os.path.join(stage, sub), exist_ok=True)\n"
 "def copy_lf(src, dst):\n"
 "    with open(src, 'rb') as f:\n"
@@ -142,7 +142,7 @@ file(WRITE "${_itty_stage_py}"
 "for hdir in (help_dir_a, help_dir_b):\n"
 "    for name in sorted(os.listdir(hdir)):\n"
 "        if name.endswith('.txt'):\n"
-"            copy_lf(os.path.join(hdir, name), os.path.join(stage, 'dos', 'helpfiles', name))\n"
+"            copy_lf(os.path.join(hdir, name), os.path.join(stage, 'lib', 'helpfiles', name))\n"
 )
 
 add_custom_command(
@@ -163,6 +163,7 @@ add_custom_command(
     DEPENDS
         ittyc-oasis32-exe
         ittytest-oasis32-exe
+        "${_itty_stage_py}"
         "${OASIS32_UNPACK_EXE}"
         "${OASIS32_DIR}/tools/oasis32_pack.py"
         "${OASIS32_DIR}/tools/pack_core.py"
