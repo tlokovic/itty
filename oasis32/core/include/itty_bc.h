@@ -93,6 +93,8 @@
 #define OP_FOR_ITER_NEXT            0x21        /* 4B: u8 two_vars, s16 exit -> next item */
 #define OP_FOR_GEN_CHECK            0x22        /* 3B: s16 exit -> exit if gen returned null */
 #define OP_RESET_ENV                0x23        /* 1B: reset cur_env slots to VAL_UNINIT */
+#define OP_ALLOC_ENV                0x24        /* 2B: u8 n -> alloc Env(cur_env,n), push vstack */
+#define OP_ENTER_ENV                0x25        /* 1B: activate parked Env on vstack & reset slots */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */

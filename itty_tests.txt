@@ -2534,3 +2534,51 @@ print("\n");
 @EXPECT_OUTPUT
 0,1,10,11,20,21,
 @END_TEST
+
+@TEST while_reuse_uninit_hoisted_var_err
+var i = 0;
+while (i < 3) {
+  if (i == 1) {
+    var y = x;
+  }
+  var x = i * 10;
+  i = i + 1;
+}
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST while_reuse_break_continue_and_ret
+imp "std";
+var outer = 777;
+var i = 0;
+var sum = 0;
+while (i < 6) {
+  var outer = i * 10;
+  i = i + 1;
+  if (i == 2) { var t = 1; continue; }
+  if (i == 5) { var t = 2; break; }
+  sum = sum + outer;
+}
+// 0-iteration while with body var
+while (false) { var z = 1; }
+// ret from inside nested closure-free while loops with body vars
+var find = fun() {
+  var a = 0;
+  while (a < 4) {
+    var aa = a * 100;
+    var b = 0;
+    while (b < 4) {
+      var bb = b * 10;
+      if (a == 2 && b == 3) { ret aa + bb; }
+      b = b + 1;
+    }
+    a = a + 1;
+  }
+  ret -1;
+};
+print(outer, ",", sum, ",", 1000 + find(), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+777,50,1230
+@END_TEST

@@ -1111,8 +1111,29 @@ itty_vm_run:
     add     s1, s1, t0              /* jump to break_cleanup */
     j       .Lvm_next
 
+.Lop_alloc_env:
+    bgeu    s2, s4, .Lvm_oom
+    lbu     a2, 0(s1)               /* n_slots */
+    addi    s1, s1, 1
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+    mv      a0, s0
+    call    _vm_alloc_env
+    bnez    a1, .Lvm_fatal_a1
+    lw      t0, VM_OFF_CUR_ENV(s0)
+    sw      t0, ITTY_ENV_OFF_PARENT(a0)
+    sw      a0, 0(s2)               /* park Env on vstack */
+    addi    s2, s2, 4
+    j       .Lvm_next
+
+.Lop_enter_env:
+    lw      t0, -4(s2)              /* peek parked Env */
+    sw      t0, VM_OFF_CUR_ENV(s0)
+    j       .Lop_reset_env_t0
+
 .Lop_reset_env:
     lw      t0, VM_OFF_CUR_ENV(s0)
+.Lop_reset_env_t0:
     lw      t1, ITTY_OBJ_OFF_HDR(t0)
     srli    t1, t1, ITTY_HDR_CNT_SHIFT  /* total words = 1 (parent) + n_slots */
     addi    t1, t1, -1                  /* n_slots */
@@ -1389,3 +1410,5 @@ _vm_op_jtab:
     .word .Lop_for_iter_next        /* 0x21 OP_FOR_ITER_NEXT */
     .word .Lop_for_gen_check        /* 0x22 OP_FOR_GEN_CHECK */
     .word .Lop_reset_env            /* 0x23 OP_RESET_ENV */
+    .word .Lop_alloc_env            /* 0x24 OP_ALLOC_ENV */
+    .word .Lop_enter_env            /* 0x25 OP_ENTER_ENV */

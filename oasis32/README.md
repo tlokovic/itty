@@ -228,6 +228,8 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_FOR_ITER_NEXT` | 4 B | `u8, s16` | Advance `Vec`/`Str`/`Map`/`Fun` iterator (`u8` = 2-var flag); exit via `s16` when done. |
 | `OP_FOR_GEN_CHECK` | 3 B | `s16` | Exit via `s16` if 0-arg generator closure returned `VAL_NULL`. |
 | `OP_RESET_ENV` | 1 B | — | Reset `cur_env.slot[0..n-1]` to `VAL_UNINIT` in-place (reused `for` `Env`). |
+| `OP_ALLOC_ENV` | 2 B | `u8` | Allocate `Env(cur_env, u8)` parked on `vstack` (reused `while` `Env`). |
+| `OP_ENTER_ENV` | 1 B | — | Activate parked `Env` at `vstack` top and reset its slots to `VAL_UNINIT`. |
 
 ---
 

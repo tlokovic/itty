@@ -596,12 +596,12 @@ _parse_stmts:
 /* _parse_stmt(a0 = comp) -> a0 = err */
 .type   _parse_stmt, @function
 _parse_stmt:
-    addi    sp, sp, -32
-    sw      ra, 28(sp)
-    sw      s0, 24(sp)
-    sw      s1, 20(sp)
-    sw      s2, 16(sp)
-    sw      s3, 12(sp)
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
 
     mv      s0, a0
 
@@ -853,6 +853,12 @@ _parse_stmt:
     call    _p_expect
     bnez    a0, .Lpst_done
 
+    /* Reserve 2-byte slot A before loop_top for hoisted OP_ALLOC_ENV */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      t0, 12(sp)              /* slot_a_off */
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpst_done
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpst_done
+
     lw      s1, COMP_OFF_CODE_LEN(s0)   /* loop_top */
     mv      a0, s0
     call    _parse_expr
@@ -868,7 +874,9 @@ _parse_stmt:
     bnez    a1, .Lpst_err_a1
     mv      s2, a0                  /* j_end */
 
-    /* Save loop state on stack (0(sp)=old_depth, 4(sp)=outer_scope, 8(sp)=base_jmp_idx) */
+    /* Save loop state on stack:
+       0(sp)=old_depth, 4(sp)=outer_scope, 8(sp)=base_jmp_idx,
+       12(sp)=slot_a_off, 16(sp)=num_fns_before, 20(sp)=slot_b_off */
     lw      t0, COMP_OFF_LOOP_DEPTH(s0)
     sw      t0, 0(sp)
     addi    t0, t0, 1
@@ -877,6 +885,10 @@ _parse_stmt:
     sw      t0, 4(sp)
     lw      t3, COMP_OFF_NUM_LOOP_JMPS(s0)
     sw      t3, 8(sp)
+    lw      t3, COMP_OFF_NUM_FNS(s0)
+    sw      t3, 16(sp)
+    lw      t3, COMP_OFF_CODE_LEN(s0)
+    sw      t3, 20(sp)              /* slot_b_off */
 
     lw      t1, COMP_OFF_SCOPES(s0)
     li      t2, CSCOPE_SIZE
@@ -889,6 +901,30 @@ _parse_stmt:
     lw      t0, 0(sp)
     sw      t0, COMP_OFF_LOOP_DEPTH(s0)
     bnez    a0, .Lpst_done
+
+    /* If body has vars (slot_b == OP_PUSH_ENV) and no `fun`s, reuse one parked Env */
+    li      t6, 0                   /* reused = 0 */
+    lw      t0, COMP_OFF_NUM_FNS(s0)
+    lw      t1, 16(sp)              /* num_fns_before */
+    bne     t0, t1, .Lpw_no_reuse
+    lw      t2, COMP_OFF_CODE_BUF(s0)
+    lw      t3, 20(sp)              /* slot_b_off */
+    add     t3, t2, t3
+    lbu     t4, 0(t3)
+    li      t5, OP_PUSH_ENV
+    bne     t4, t5, .Lpw_no_reuse
+    lbu     t4, 1(t3)               /* n_slots */
+    lw      t5, 12(sp)              /* slot_a_off */
+    add     t5, t2, t5
+    li      t0, OP_ALLOC_ENV
+    sb      t0, 0(t5)
+    sb      t4, 1(t5)
+    li      t0, OP_ENTER_ENV
+    sb      t0, 0(t3)
+    sb      zero, 1(t3)             /* OP_NOP */
+    li      t6, 1                   /* reused = 1 */
+.Lpw_no_reuse:
+    sw      t6, 24(sp)              /* save reused flag */
 
     /* Backward jump to loop_top: rel = loop_top - (cur_len + 3) */
     lw      t0, COMP_OFF_CODE_LEN(s0)
@@ -905,16 +941,25 @@ _parse_stmt:
     call    _emit_u16
     bnez    a0, .Lpst_done
 
+    lw      s3, COMP_OFF_CODE_LEN(s0) /* break_cleanup */
     mv      a0, s0
     mv      a1, s2
     call    _patch_jmp
     bnez    a0, .Lpst_done
 
+    lw      t0, 24(sp)              /* reused? */
+    beqz    t0, .Lpw_patch_jmps
+    mv      a0, s0
+    li      a1, OP_POP              /* pop parked Env from vstack */
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+
+.Lpw_patch_jmps:
     /* Patch any break/continue jumps inside this while loop */
     mv      a0, s0
     lw      a1, 8(sp)               /* base_idx */
     mv      a2, s1                  /* cont_target = loop_top */
-    lw      a3, COMP_OFF_CODE_LEN(s0) /* break_target = loop_exit */
+    mv      a3, s3                  /* break_target = break_cleanup */
     lw      a4, 4(sp)               /* outer_scope */
     call    _patch_loop_jmps
     j       .Lpst_done
@@ -1072,12 +1117,12 @@ _parse_stmt:
 .Lpst_oom_no_dec:
     li      a0, ITTY_ERR_RESOURCE
 .Lpst_ret:
-    lw      s3, 12(sp)
-    lw      s2, 16(sp)
-    lw      s1, 20(sp)
-    lw      s0, 24(sp)
-    lw      ra, 28(sp)
-    addi    sp, sp, 32
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
     ret
 .size _parse_stmt, . - _parse_stmt
 

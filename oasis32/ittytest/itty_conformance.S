@@ -16,7 +16,7 @@
 #include "itty_vm.h"
 #include "test_harness.h"
 
-#define CONF_FILE_BUF_CAP       49152   /* 48 KB for itty_tests.txt */
+#define CONF_FILE_BUF_CAP       131072  /* 128 KB for itty_tests.txt */
 #define CONF_MAX_FILES          16
 #define CONF_FILES_DATA_CAP     8192
 #define CONF_MAX_ARGS           16

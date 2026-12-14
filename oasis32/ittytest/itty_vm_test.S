@@ -300,6 +300,20 @@ test_itty_vm_unit:
     lw      t0, ITTY_GC_OFF_GC_COUNT(t0)
     TEST_ASSERT_EQ_IMM t0, 0, lbl_vm_for_gc
 
+    /* 8. White-box: closure-free while loop (20,000 iters w/ body var) -> 0 GC cycles */
+    la      a0, vm_vfs_while_reuse
+    li      a1, 1
+    la      a2, vm_argv_default
+    call    _compile_and_run
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_vm_while_rc
+    la      a0, vm_test_stdout
+    la      a1, exp_vm_for_reuse
+    la      a2, lbl_vm_while_out
+    call    test_assert_streq
+    la      t0, comp_test_scratch
+    lw      t0, ITTY_GC_OFF_GC_COUNT(t0)
+    TEST_ASSERT_EQ_IMM t0, 0, lbl_vm_while_gc
+
     la      a0, vm_test_stdout
     li      a1, 512
     la      a2, lbl_vm_canary
@@ -376,6 +390,9 @@ exp_vm_bt:
 src_vm_for_reuse:
     .ascii "imp \"std\"; var s = 0; for (i in 0..20000) { var t = i; s = s + t; } print(s);"
 src_vm_for_reuse_end:
+src_vm_while_reuse:
+    .ascii "imp \"std\"; var i = 0; var s = 0; while (i < 20000) { var t = i; s = s + t; i = i + 1; } print(s);"
+src_vm_while_reuse_end:
 exp_vm_for_reuse: .asciz "199990000"
 
 .balign 4
@@ -393,6 +410,8 @@ vm_vfs_bt:
     .word 0
 vm_vfs_for_reuse:
     .word vm_path_main, src_vm_for_reuse, (src_vm_for_reuse_end - src_vm_for_reuse), 0
+vm_vfs_while_reuse:
+    .word vm_path_main, src_vm_while_reuse, (src_vm_while_reuse_end - src_vm_while_reuse), 0
 
 lbl_vm_suite:   .asciz "itty_vm"
 lbl_vm1_rc:     .asciz "vm1_rc"
@@ -414,5 +433,8 @@ lbl_vm_bt_out:      .asciz "vm_bt_out"
 lbl_vm_for_rc:      .asciz "vm_for_reuse_rc"
 lbl_vm_for_out:     .asciz "vm_for_reuse_out"
 lbl_vm_for_gc:      .asciz "vm_for_reuse_gc0"
+lbl_vm_while_rc:    .asciz "vm_while_reuse_rc"
+lbl_vm_while_out:   .asciz "vm_while_reuse_out"
+lbl_vm_while_gc:    .asciz "vm_while_reuse_gc0"
 lbl_vm_canary:      .asciz "vm_stdout_canary"
 lbl_vm_err_canary:  .asciz "vm_stderr_canary"
