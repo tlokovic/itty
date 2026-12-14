@@ -6,11 +6,12 @@ with lexical scoping, closures, and a simple module system.
 
 TOPICS
 ------
-  `help itty`            Overview, example, value types, error codes
-  `help itty-lang`       Control flow, operators, scoping, functions, modules
-  `help itty-grammar`    Formal lexical and syntactic grammar (EBNF)
-  `help itty-stdlib`     Standard library reference (`std` and `opfuncs`)
-  `help ittyc`           Oasis32 compiler and standalone executable builder
+  `help itty`               Overview, example, value types, error codes
+  `help itty-introduction`  Tutorial and orientation for experienced programmers
+  `help itty-lang`          Control flow, operators, scoping, functions, modules
+  `help itty-grammar`       Formal lexical and syntactic grammar (EBNF)
+  `help itty-stdlib`        Standard library reference (`std` and `opfuncs`)
+  `help ittyc`              Oasis32 compiler and standalone executable builder
 
 
 1. EXAMPLE
@@ -134,5 +135,5 @@ rejected before execution begins. Other errors are reported no later than the
 point at which the erroneous condition is reached during execution, and may
 be reported earlier (statically).
 
-See also: `help itty-lang`, `help itty-grammar`, `help itty-stdlib`,
-`help ittyc`.
+See also: `help itty-introduction`, `help itty-lang`, `help itty-grammar`,
+`help itty-stdlib`, `help ittyc`.

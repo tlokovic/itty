@@ -7,6 +7,7 @@ Itty is a small, dynamically typed, garbage-collected programming language with 
 The authoritative language specification lives in plain-text, 80-column helpfiles formatted for direct use on Oasis32 (`help <topic>`):
 
 - [`helpfiles/itty.txt`](helpfiles/itty.txt) — Overview, example, value types, and error codes
+- [`helpfiles/itty-introduction.txt`](helpfiles/itty-introduction.txt) — Tutorial and orientation for experienced programmers
 - [`helpfiles/itty-lang.txt`](helpfiles/itty-lang.txt) — Control flow, operators, indexing, scoping, functions, and modules
 - [`helpfiles/itty-grammar.txt`](helpfiles/itty-grammar.txt) — Formal lexical and syntactic grammar (EBNF)
 - [`helpfiles/itty-stdlib.txt`](helpfiles/itty-stdlib.txt) — Standard library reference (`std` and `opfuncs`)
