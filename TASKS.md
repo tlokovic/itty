@@ -32,9 +32,9 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 ### Prerequisites (`std`, `ittyc` & Test Harness)
 - [ ] **Reorganize conformance tests to `.ittytest` suites & wildcard `ittytest` runner:**
   - Switch conformance test file extension to `.ittytest`.
-  - Update `ittytest` (via `lib/glob`) and `python/itty_test.py` to accept multiple paths / wildcard patterns (e.g., `ittytest /dos/assets/ittytests/*.ittytest`).
+  - Update `ittytest` (via `lib/glob`) and `python/itty_test.py` to accept multiple paths / wildcard patterns (e.g., `ittytest /lib/ittytests/*.ittytest`).
   - Move `itty_tests.txt` → `ittytests/core.ittytest` (optionally split into smaller per-subsystem `.ittytest` files); plan upcoming portable I/O tests as `ittytests/io.ittytest` and Oasis32-specific tests as `oasis32/ittytests/*.ittytest`.
-  - Update `itty` installer packaging to install both `ittytests/*.ittytest` and `oasis32/ittytests/*.ittytest` into `/dos/assets/ittytests/`.
+  - Update `itty` installer packaging to install `ittyc` and `ittytest` into `/bin/` and both `ittytests/*.ittytest` and `oasis32/ittytests/*.ittytest` into `/lib/ittytests/`.
 - [ ] **Container capacity management (`sreserve`, `sclear`, `vreserve`, `vclear`):** Expose existing `Str`/`Vec` capacity (`RawBuf`/`ValBuf` `cap`) vs. active `len` separation in `std` so callers can pre-reserve and reuse buffers across hot loops without allocating (`sreserve`/`vreserve` validate `cap >= 0` and are no-ops in Python; `vclear` clears vacated slots for GC safety).
 - [ ] **Compile-time built-in integer constants (`ittyc` Phase 2):** Allow built-in modules (`file`, `oasis32-gfx`, `oasis32-input`, `oasis32-keycodes`, `oasis32-cp437`, `oasis32-led`, etc.) to export integer constants resolved statically at compile time directly to integer-literal opcodes (0 B in `itty_vm_stub`, 0 B runtime heap/`Env`, and 0 B in `"ITBC"` for unused constants).
 
