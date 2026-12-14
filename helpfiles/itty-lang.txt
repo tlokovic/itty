@@ -124,9 +124,9 @@ variables.
 User-defined functions have fixed arity. Calling a non-function produces
 ERR_TYPE; calling with the wrong argument count produces ERR_CALL.
 
-Functions return via `ret expr;`. Falling off the end of a function without
-executing `ret` produces ERR_CALL. By convention, functions without a
-meaningful result return 0.
+Functions return via `ret expr;` or bare `ret;` (shorthand for `ret null;`).
+Falling off the end of a function without executing `ret` implicitly returns
+`null`.
 
 `ret` outside a `fun` body produces ERR_CALL. When the entry module finishes
 its top-level statements without calling `exit()`, the program exits with

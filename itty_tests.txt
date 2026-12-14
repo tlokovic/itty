@@ -596,7 +596,7 @@ var popped = spop(s);
 print(popped, ",", slen(s), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-AAA,3;0,0,4;65,0,65,255;255,3
+AAA,3;null,null,4;65,0,65,255;255,3
 @END_TEST
 
 @TEST string_literal_freshness
@@ -703,7 +703,7 @@ var p = vpop(v);
 print(eq(p, v), ",", vlen(v), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-2,10,hi;0,0,3,-7,true;true,2
+2,10,hi;null,null,3,-7,true;true,2
 @END_TEST
 
 @TEST vector_err_vget_neg
@@ -745,14 +745,15 @@ imp "std";
 var f = fun() { ret 0; };
 var v = vec();
 var s = "a";
-print(isbool(true), isbool(false), isbool(1), isbool(s), isbool(v), isbool(f), ",");
-print(isint(1), isint(true), isint(s), isint(v), isint(f), isint(print), ",");
+print(isnull(null), isnull(false), isnull(0), isnull(s), isnull(v), isnull(f), ",");
+print(isbool(true), isbool(false), isbool(null), isbool(1), isbool(s), isbool(v), isbool(f), ",");
+print(isint(1), isint(true), isint(null), isint(s), isint(v), isint(f), isint(print), ",");
 print(isstr(1), isstr(s), isstr(v), isstr(f), isstr(print), ",");
 print(isvec(1), isvec(s), isvec(v), isvec(f), isvec(print), ",");
 print(isfun(1), isfun(s), isfun(v), isfun(f), isfun(print), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-truetruefalsefalsefalsefalse,truefalsefalsefalsefalsefalse,falsetruefalsefalsefalse,falsefalsetruefalsefalse,falsefalsefalsetruetrue
+truefalsefalsefalsefalsefalse,truetruefalsefalsefalsefalsefalse,truefalsefalsefalsefalsefalsefalse,falsetruefalsefalsefalse,falsefalsetruefalsefalse,falsefalsefalsetruetrue
 @END_TEST
 
 @TEST equality_semantics
@@ -938,11 +939,14 @@ add(1);
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST call_err_fall_off_end
+@TEST call_fall_off_end_returns_null
+imp "std";
 var f = fun() { var x = 1; };
-f();
-@EXPECT_RC ERR_CALL
+var r = f();
+print(r, ",", isnull(r), "\n");
+@EXPECT_RC 0
 @EXPECT_OUTPUT
+null,true
 @END_TEST
 
 @TEST call_err_ret_top_level
@@ -1169,7 +1173,7 @@ var r = print("a", 1, "b");
 print("|", r, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-a1b|0
+a1b|null
 @END_TEST
 
 @TEST sys_err_print_no_args
@@ -1993,6 +1997,109 @@ var true = 1;
 imp "std";
 var m = map();
 m.false = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 17. Null Value Type & Implicit Return
+# ---------------------------------------------------------------------------
+
+@TEST null_literals_fmt_and_equality
+imp "std";
+imp "opfuncs";
+print(null, ",", fmt(null, "|", 1), ";");
+print(null == null, null != null, null == 0, null == false, null == "", eq(null, null), eq(null, 0), ";");
+print(isnull(null), isbool(null), isint(null), isstr(null), isvec(null), ismap(null), isfun(null), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null,null|1;truefalsefalsefalsefalsetruefalse;truefalsefalsefalsefalsefalsefalse
+@END_TEST
+
+@TEST null_bare_ret_and_falloff
+imp "std";
+var empty = fun() {};
+var bare = fun() { ret; };
+var early = fun(flag) {
+  if (flag) { ret; }
+  ret 42;
+};
+print(empty(), ",", bare(), ",", early(true), ",", early(false), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null,null,null,42
+@END_TEST
+
+@TEST null_mutator_return_values
+imp "std";
+imp "opfuncs";
+var s = "ab";
+var v = vec(1);
+var m = map();
+print(sset(s, 0, 65) == null, spush(s, 67) == null, vset(v, 0, 2) == null, vpush(v, 3) == null, mset(m, "k", 9) == null, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truetruetruetruetrue
+@END_TEST
+
+@TEST null_as_container_value
+imp "std";
+var v = vec(null, 1);
+var m = map("a", null);
+m.b = null;
+print(v[0], ",", m.a, ",", m.b, ",", mgetdef(m, "missing", null), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null,null,null,null
+@END_TEST
+
+@TEST null_err_bare_ret_top_level
+ret;
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_if
+if (null) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_while
+while (null) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_bang
+var x = !null;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_and
+var x = true && null;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_map_key
+imp "std";
+var m = map(null, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_syntax_var
+var null = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST null_err_syntax_dot
+imp "std";
+var m = map();
+m.null = 1;
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST

@@ -306,17 +306,19 @@ itty_vm_run:
 .Lop_ret:
     addi    s2, s2, -4
     lw      t0, 0(s2)               /* return value */
+    j       .Lop_ret_val
+
+.Lop_ret_null:
+    li      t0, ITTY_VAL_NULL
+.Lop_ret_val:
     addi    s3, s3, -ITTY_CFRAME_SIZE
     lw      s1, ITTY_CFRAME_OFF_IP(s3)
     lw      t1, ITTY_CFRAME_OFF_ENV(s3)
     sw      t1, VM_OFF_CUR_ENV(s0)
+    bgeu    s2, s4, .Lvm_oom
     sw      t0, 0(s2)
     addi    s2, s2, 4
     j       .Lvm_next
-
-.Lop_falloff:
-    li      a1, ITTY_ERR_CALL
-    j       .Lvm_fatal_a1
 
 .Lop_halt_mod:
     addi    s10, s10, 1
@@ -327,6 +329,9 @@ itty_vm_run:
     j       .Lop_push_imm
 .Lop_const_true:
     li      t0, ITTY_VAL_TRUE
+    j       .Lop_push_imm
+.Lop_const_null:
+    li      t0, ITTY_VAL_NULL
 .Lop_push_imm:
     bgeu    s2, s4, .Lvm_oom
     sw      t0, 0(s2)
@@ -1039,7 +1044,7 @@ _vm_op_jtab:
     .word .Lop_pop                  /* 0x01 OP_POP */
     .word .Lop_pop_env              /* 0x02 OP_POP_ENV */
     .word .Lop_ret                  /* 0x03 OP_RET */
-    .word .Lop_falloff              /* 0x04 OP_FALLOFF */
+    .word .Lop_ret_null             /* 0x04 OP_RET_NULL */
     .word .Lop_halt_mod             /* 0x05 OP_HALT_MOD */
     .word .Lop_const_i8             /* 0x06 OP_CONST_I8 */
     .word .Lop_const_int            /* 0x07 OP_CONST_INT */
@@ -1064,3 +1069,4 @@ _vm_op_jtab:
     .word .Lop_set_field            /* 0x1A OP_SET_FIELD */
     .word .Lop_const_false          /* 0x1B OP_CONST_FALSE */
     .word .Lop_const_true           /* 0x1C OP_CONST_TRUE */
+    .word .Lop_const_null           /* 0x1D OP_CONST_NULL */

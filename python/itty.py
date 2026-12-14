@@ -14,7 +14,7 @@ INT31_MASK = (1 << 31) - 1
 INT31_SIGN = 1 << 30
 
 KEYWORDS = frozenset(
-    {"imp", "fun", "var", "ret", "if", "else", "while", "true", "false"}
+    {"imp", "fun", "var", "ret", "if", "else", "while", "true", "false", "null"}
 )
 
 _UNINIT = object()
@@ -425,6 +425,11 @@ class BoolExpr:
 
 
 @dataclass(slots=True)
+class NullExpr:
+    pass
+
+
+@dataclass(slots=True)
 class StrExpr:
     data: bytes
 
@@ -570,6 +575,9 @@ class Parser:
                     ERR_CALL,
                 )
             self.advance()
+            if self.peek().kind == ";":
+                self.advance()
+                return RetStmt(NullExpr(), tok.line, tok.col)
             expr = self.parse_expr()
             self.expect(";")
             return RetStmt(expr, tok.line, tok.col)
@@ -744,6 +752,9 @@ class Parser:
         if tok.kind == "false":
             self.advance()
             return BoolExpr(False)
+        if tok.kind == "null":
+            self.advance()
+            return NullExpr()
         if tok.kind == "fun":
             self.advance()
             self.expect("(")
@@ -949,6 +960,8 @@ def _trunc_div(a: int, b: int) -> int:
 
 
 def _format_value(val: Any) -> bytes:
+    if val is None:
+        return b"null"
     t = type(val)
     if t is bool:
         return b"true" if val else b"false"
@@ -967,6 +980,8 @@ def _eq_values(a: Any, b: Any) -> bool:
     ta = type(a)
     if ta is not type(b):
         return False
+    if a is None:
+        return True
     if ta is bool:
         return a is b
     if ta is int:
@@ -998,9 +1013,13 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
             out.extend(_format_value(a))
         sys.stdout.buffer.write(out)
         sys.stdout.buffer.flush()
-        return 0
+        return None
 
     # Type predicates
+    def fn_isnull(args: list[Any]) -> Any:
+        _check_arity("isnull", args, 1)
+        return args[0] is None
+
     def fn_isbool(args: list[Any]) -> Any:
         _check_arity("isbool", args, 1)
         return type(args[0]) is bool
@@ -1112,7 +1131,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         s = _expect_str("spush", args[0])
         byte_val = _expect_int("spush", args[1])
         s.append(byte_val & 0xFF)
-        return 0
+        return None
 
     def fn_spop(args: list[Any]) -> Any:
         _check_arity("spop", args, 1)
@@ -1150,7 +1169,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         _check_arity("vpush", args, 2)
         v = _expect_vec("vpush", args[0])
         v.append(args[1])
-        return 0
+        return None
 
     def fn_vpop(args: list[Any]) -> Any:
         _check_arity("vpop", args, 1)
@@ -1214,6 +1233,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         "argv": fn_argv,
         "exit": fn_exit,
         "print": fn_print,
+        "isnull": fn_isnull,
         "isbool": fn_isbool,
         "isint": fn_isint,
         "isstr": fn_isstr,
@@ -1365,7 +1385,7 @@ def build_opfuncs_module() -> Env:
                 f"string index {idx} out of bounds (len {len(s)})", ERR_DOMAIN
             )
         s[idx] = byte_val & 0xFF
-        return 0
+        return None
 
     def fn_vget(args: list[Any]) -> Any:
         _check_arity("vget", args, 2)
@@ -1386,7 +1406,7 @@ def build_opfuncs_module() -> Env:
                 f"vector index {idx} out of bounds (len {len(v)})", ERR_DOMAIN
             )
         v[idx] = args[2]
-        return 0
+        return None
 
     def fn_mget(args: list[Any]) -> Any:
         _check_arity("mget", args, 2)
@@ -1401,7 +1421,7 @@ def build_opfuncs_module() -> Env:
         m = _expect_map("mset", args[0])
         k = _map_key("mset", args[1])
         m[k] = args[2]
-        return 0
+        return None
 
     fns = {
         "eq": fn_eq,
@@ -1515,6 +1535,8 @@ def eval_expr(node: Any, env: Env) -> Any:
         return node.value
     if t is BoolExpr:
         return node.value
+    if t is NullExpr:
+        return None
     if t is StrExpr:
         # Fresh mutable string on every evaluation
         return bytearray(node.data)
@@ -1641,9 +1663,7 @@ def eval_expr(node: Any, env: Env) -> Any:
                 exec_stmts(callee.body.stmts, call_env)
             except _ReturnSignal as ret:
                 return ret.value
-            raise IttyError(
-                "function reached end of body without executing 'ret'", ERR_CALL
-            )
+            return None
         raise IttyError("attempted to call a non-function value", ERR_TYPE)
     raise IttyError(f"internal error: unknown expr node {t}")
 

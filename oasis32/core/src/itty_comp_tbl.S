@@ -220,6 +220,7 @@ _tbl_std_names:
     .byte 4; .ascii "argv"
     .byte 4; .ascii "exit"
     .byte 5; .ascii "print"
+    .byte 6; .ascii "isnull"
     .byte 6; .ascii "isbool"
     .byte 5; .ascii "isint"
     .byte 5; .ascii "isstr"

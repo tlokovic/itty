@@ -54,6 +54,12 @@ _eq_vals:
     beq     a0, a1, .Leq_yes
     j       .Leq_no
 .Leq_not_bool:
+    /* Null immediate? */
+    li      t0, ITTY_VAL_NULL
+    bne     a0, t0, .Leq_not_null
+    beq     a0, a1, .Leq_yes
+    j       .Leq_no
+.Leq_not_null:
     /* Both heap objects? */
     andi    t0, a0, ITTY_TAG_MASK
     li      t1, ITTY_TAG_OBJ
@@ -182,6 +188,8 @@ _fmt_val_slice:
     beq     a0, t1, .Lfvs_true
     li      t1, ITTY_VAL_FALSE
     beq     a0, t1, .Lfvs_false
+    li      t1, ITTY_VAL_NULL
+    beq     a0, t1, .Lfvs_null
 .Lfvs_fun:
     la      a0, _str_fun_lit
     li      a1, 5
@@ -193,6 +201,10 @@ _fmt_val_slice:
 .Lfvs_false:
     la      a0, _str_false_lit
     li      a1, 5
+    ret
+.Lfvs_null:
+    la      a0, _str_null_lit
+    li      a1, 4
     ret
 .Lfvs_vec:
     la      a0, _str_vec_lit
@@ -300,6 +312,14 @@ itty_call_builtin:
     lw      a1, 4(s1)
     call    _eq_vals
     xori    a0, a0, 1
+    j       .Lbi_ret_bool
+
+.Lbi_isnull:
+    li      t0, 1
+    bne     s2, t0, .Lbi_err_call
+    lw      t0, 0(s1)
+    addi    t0, t0, -ITTY_VAL_NULL
+    seqz    a0, t0
     j       .Lbi_ret_bool
 
 .Lbi_isbool:
@@ -916,7 +936,7 @@ itty_call_builtin:
 
 /* === Shared return tails === */
 .Lbi_ret_zero:
-    li      a0, ITTY_FIX_ZERO
+    li      a0, ITTY_VAL_NULL
     j       .Lbi_ok
 .Lbi_ret_true:
     li      a0, ITTY_VAL_TRUE
@@ -954,62 +974,64 @@ _str_vec_lit:   .ascii "<vec>"
 _str_map_lit:   .ascii "<map>"
 _str_true_lit:  .ascii "true"
 _str_false_lit: .ascii "false"
+_str_null_lit:  .ascii "null"
 
 .balign 4
 _bi_jtab:
-    /* std (0..32) */
+    /* std (0..33) */
     .word .Lbi_argv     /*  0 */
     .word .Lbi_exit     /*  1 */
     .word .Lbi_print    /*  2 */
-    .word .Lbi_isbool   /*  3 */
-    .word .Lbi_isint    /*  4 */
-    .word .Lbi_isstr    /*  5 */
-    .word .Lbi_isvec    /*  6 */
-    .word .Lbi_ismap    /*  7 */
-    .word .Lbi_isfun    /*  8 */
-    .word .Lbi_muldiv   /*  9 */
-    .word .Lbi_band     /* 10 */
-    .word .Lbi_bor      /* 11 */
-    .word .Lbi_bxor     /* 12 */
-    .word .Lbi_bnot     /* 13 */
-    .word .Lbi_shl      /* 14 */
-    .word .Lbi_shr_s    /* 15 */
-    .word .Lbi_shr_u    /* 16 */
-    .word .Lbi_str      /* 17 */
-    .word .Lbi_slen     /* 18 */
-    .word .Lbi_spush    /* 19 */
-    .word .Lbi_spop     /* 20 */
-    .word .Lbi_scat     /* 21 */
-    .word .Lbi_fmt      /* 22 */
-    .word .Lbi_vec      /* 23 */
-    .word .Lbi_vlen     /* 24 */
-    .word .Lbi_vpush    /* 25 */
-    .word .Lbi_vpop     /* 26 */
-    .word .Lbi_map      /* 27 */
-    .word .Lbi_mlen     /* 28 */
-    .word .Lbi_mhas     /* 29 */
-    .word .Lbi_mgetdef  /* 30 */
-    .word .Lbi_mdel     /* 31 */
-    .word .Lbi_mkeys    /* 32 */
-    /* opfuncs (33..53) */
-    .word .Lbi_eq       /* 33 */
-    .word .Lbi_ne       /* 34 */
-    .word .Lbi_and      /* 35 */
-    .word .Lbi_or       /* 36 */
-    .word .Lbi_not      /* 37 */
-    .word .Lbi_add      /* 38 */
-    .word .Lbi_sub      /* 39 */
-    .word .Lbi_mul      /* 40 */
-    .word .Lbi_div      /* 41 */
-    .word .Lbi_mod      /* 42 */
-    .word .Lbi_neg      /* 43 */
-    .word .Lbi_lt       /* 44 */
-    .word .Lbi_le       /* 45 */
-    .word .Lbi_gt       /* 46 */
-    .word .Lbi_ge       /* 47 */
-    .word .Lbi_sget     /* 48 */
-    .word .Lbi_sset     /* 49 */
-    .word .Lbi_vget     /* 50 */
-    .word .Lbi_vset     /* 51 */
-    .word .Lbi_mget     /* 52 */
-    .word .Lbi_mset     /* 53 */
+    .word .Lbi_isnull   /*  3 */
+    .word .Lbi_isbool   /*  4 */
+    .word .Lbi_isint    /*  5 */
+    .word .Lbi_isstr    /*  6 */
+    .word .Lbi_isvec    /*  7 */
+    .word .Lbi_ismap    /*  8 */
+    .word .Lbi_isfun    /*  9 */
+    .word .Lbi_muldiv   /* 10 */
+    .word .Lbi_band     /* 11 */
+    .word .Lbi_bor      /* 12 */
+    .word .Lbi_bxor     /* 13 */
+    .word .Lbi_bnot     /* 14 */
+    .word .Lbi_shl      /* 15 */
+    .word .Lbi_shr_s    /* 16 */
+    .word .Lbi_shr_u    /* 17 */
+    .word .Lbi_str      /* 18 */
+    .word .Lbi_slen     /* 19 */
+    .word .Lbi_spush    /* 20 */
+    .word .Lbi_spop     /* 21 */
+    .word .Lbi_scat     /* 22 */
+    .word .Lbi_fmt      /* 23 */
+    .word .Lbi_vec      /* 24 */
+    .word .Lbi_vlen     /* 25 */
+    .word .Lbi_vpush    /* 26 */
+    .word .Lbi_vpop     /* 27 */
+    .word .Lbi_map      /* 28 */
+    .word .Lbi_mlen     /* 29 */
+    .word .Lbi_mhas     /* 30 */
+    .word .Lbi_mgetdef  /* 31 */
+    .word .Lbi_mdel     /* 32 */
+    .word .Lbi_mkeys    /* 33 */
+    /* opfuncs (34..54) */
+    .word .Lbi_eq       /* 34 */
+    .word .Lbi_ne       /* 35 */
+    .word .Lbi_and      /* 36 */
+    .word .Lbi_or       /* 37 */
+    .word .Lbi_not      /* 38 */
+    .word .Lbi_add      /* 39 */
+    .word .Lbi_sub      /* 40 */
+    .word .Lbi_mul      /* 41 */
+    .word .Lbi_div      /* 42 */
+    .word .Lbi_mod      /* 43 */
+    .word .Lbi_neg      /* 44 */
+    .word .Lbi_lt       /* 45 */
+    .word .Lbi_le       /* 46 */
+    .word .Lbi_gt       /* 47 */
+    .word .Lbi_ge       /* 48 */
+    .word .Lbi_sget     /* 49 */
+    .word .Lbi_sset     /* 50 */
+    .word .Lbi_vget     /* 51 */
+    .word .Lbi_vset     /* 52 */
+    .word .Lbi_mget     /* 53 */
+    .word .Lbi_mset     /* 54 */

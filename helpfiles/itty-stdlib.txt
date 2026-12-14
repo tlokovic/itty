@@ -2,9 +2,9 @@ ITTY STANDARD LIBRARY (`std` AND `opfuncs`)
 ===========================================
 
 Itty exposes no global builtins without an explicit `imp`. Mutating and
-side-effecting functions that have no meaningful result return 0. Passing
-the wrong argument type produces ERR_TYPE; passing the wrong argument count
-produces ERR_CALL.
+side-effecting functions that have no meaningful result return `null`.
+Passing the wrong argument type produces ERR_TYPE; passing the wrong
+argument count produces ERR_CALL.
 
 
 1. `std` MODULE (`imp "std";`)
@@ -17,12 +17,13 @@ Process and I/O:
   exit(code)        Terminate process with integer exit status `code`
                     (behavior outside 0..255 is host-defined).
   print(a, ...)     Variadic (min 1). Print values in order with no
-                    separator or trailing newline; returns 0. Formatting:
-                    ints in base 10, bools as `true` or `false`, strings as
-                    raw CP437 bytes, functions as `<fun>`, vectors as
-                    `<vec>`, maps as `<map>`.
+                    separator or trailing newline; returns `null`.
+                    Formatting: `null` as `null`, ints in base 10, bools as
+                    `true` or `false`, strings as raw CP437 bytes, functions
+                    as `<fun>`, vectors as `<vec>`, maps as `<map>`.
 
 Type Predicates (return bool):
+  isnull(x)         `true` if `x` is `null`, else `false`.
   isbool(x)         `true` if `x` is a boolean, else `false`.
   isint(x)          `true` if `x` is an integer, else `false`.
   isstr(x)          `true` if `x` is a string, else `false`.
@@ -45,7 +46,7 @@ Strings (byte values masked with `& 0xFF`; out-of-bounds -> ERR_DOMAIN):
   str(len, byte)    New string of `len` bytes (`len < 0` -> ERR_DOMAIN),
                     filled with `byte & 0xFF`.
   slen(s)           Length of `s` in bytes.
-  spush(s, byte)    Append `byte & 0xFF` to `s`; returns 0.
+  spush(s, byte)    Append `byte & 0xFF` to `s`; returns `null`.
   spop(s)           Remove and return last byte (0..255); empty -> DOMAIN.
   scat(s, ...)      Variadic (min 1). Concatenate strings into a new string.
   fmt(a, ...)       Variadic (min 1). Format values using `print` rules into
@@ -54,7 +55,7 @@ Strings (byte values masked with `& 0xFF`; out-of-bounds -> ERR_DOMAIN):
 Vectors (out-of-bounds -> ERR_DOMAIN):
   vec(...)          New vector initialized with zero or more elements.
   vlen(v)           Number of elements in `v`.
-  vpush(v, val)     Append `val` to `v`; returns 0.
+  vpush(v, val)     Append `val` to `v`; returns `null`.
   vpop(v)           Remove and return last element; empty -> ERR_DOMAIN.
 
 Maps (keys must be int or string, else ERR_TYPE):
@@ -75,7 +76,7 @@ Maps (keys must be int or string, else ERR_TYPE):
 Functional and variadic counterparts of language operators and indexing.
 
 Equality (return bool):
-  eq(a, b)          `a == b` (ints and bools by value, strings
+  eq(a, b)          `a == b` (`null`, ints, and bools by value, strings
                     byte-for-byte, vectors/maps by reference identity;
                     functions always `false`).
   ne(a, b)          `a != b` (logical negation of `eq(a, b)`).
@@ -103,10 +104,10 @@ Integer Comparisons (integers only; return bool):
 
 Indexing (out-of-bounds or missing key -> ERR_DOMAIN):
   sget(s, i)        `s[i]` (byte at index `i` as integer 0..255).
-  sset(s, i, byte)  `s[i] = byte` (stores `byte & 0xFF`; returns 0).
+  sset(s, i, byte)  `s[i] = byte` (stores `byte & 0xFF`; returns `null`).
   vget(v, i)        `v[i]` (element at index `i`).
-  vset(v, i, val)   `v[i] = val` (returns 0).
+  vset(v, i, val)   `v[i] = val` (returns `null`).
   mget(m, k)        `m[k]` (value for `k` in `m`; missing key -> DOMAIN).
-  mset(m, k, val)   `m[k] = val` (insert or overwrite; returns 0).
+  mset(m, k, val)   `m[k] = val` (insert or overwrite; returns `null`).
 
 See also: `help itty`, `help itty-lang`, `help itty-grammar`.

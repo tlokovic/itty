@@ -28,6 +28,7 @@ Notation:
   while          = "while" ;
   true           = "true" ;
   false          = "false" ;
+  null           = "null" ;
 
   lparen         = "(" ;
   rparen         = ")" ;
@@ -85,7 +86,7 @@ Lexical helpers (not standalone tokens):
   assignstmt     = id equal expr semi ;
   idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
   dotassignstmt  = postfix_expr dot id equal expr semi ;
-  retstmt        = ret expr semi ;
+  retstmt        = ret [ expr ] semi ;
   ifstmt         = if lparen expr rparen lcurly stmts rcurly
                    [ else lcurly stmts rcurly ] ;
   whilestmt      = while lparen expr rparen lcurly stmts rcurly ;
@@ -103,7 +104,7 @@ Lexical helpers (not standalone tokens):
                    { lparen [ expr { comma expr } ] rparen
                    | lbrack expr rbrack
                    | dot id } ;
-  primary        = id | int_literal | string_literal | true | false
+  primary        = id | int_literal | string_literal | true | false | null
                  | funexpr | lparen expr rparen ;
   funexpr        = fun lparen [ id { comma id } ] rparen
                    lcurly stmts rcurly ;

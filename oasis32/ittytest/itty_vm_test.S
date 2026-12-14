@@ -252,12 +252,16 @@ test_itty_vm_unit:
     la      a2, lbl_vm_dot_out
     call    test_assert_streq
 
-    /* 5. Runtime errors: falloff (ERR_CALL), non-int if (ERR_TYPE), uninit read (ERR_NAME) */
+    /* 5. Implicit ret null on falloff, non-bool if (ERR_TYPE), uninit read (ERR_NAME) */
     la      a0, vm_vfs_falloff
     li      a1, 1
     la      a2, vm_argv_default
     call    _compile_and_run
-    TEST_ASSERT_EQ_IMM a0, ITTY_ERR_CALL, lbl_vm_falloff
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_vm_falloff
+    la      a0, vm_test_stdout
+    la      a1, exp_vm_falloff
+    la      a2, lbl_vm_falloff_out
+    call    test_assert_streq
 
     la      a0, vm_vfs_iftype
     li      a1, 1
@@ -338,8 +342,9 @@ src_vm_dot:
 src_vm_dot_end:
 exp_vm_dot:     .asciz "30,32,9"
 
-src_vm_falloff: .ascii "var f = fun() { var x = 1; }; f();"
+src_vm_falloff: .ascii "imp \"std\"; var f = fun() { var x = 1; }; print(f());"
 src_vm_falloff_end:
+exp_vm_falloff: .asciz "null"
 src_vm_iftype:  .ascii "if (\"\") {}"
 src_vm_iftype_end:
 src_vm_uninit:  .ascii "var x = x;"
@@ -380,6 +385,7 @@ lbl_vm4_out:    .asciz "vm4_out"
 lbl_vm_dot_rc:  .asciz "vm_dot_rc"
 lbl_vm_dot_out: .asciz "vm_dot_out"
 lbl_vm_falloff: .asciz "vm_falloff"
+lbl_vm_falloff_out: .asciz "vm_falloff_out"
 lbl_vm_iftype:  .asciz "vm_iftype"
 lbl_vm_uninit:      .asciz "vm_uninit"
 lbl_vm_bt_rc:       .asciz "vm_bt_rc"

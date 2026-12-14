@@ -152,7 +152,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 
 *(Follow the standard 4-stage workflow per feature: align/spec in `helpfiles/` → conformance tests in `itty_tests.txt` → Python reference in `python/itty.py` → Oasis32 RV32 asm in `oasis32/` + hardware `ittytest` confirmation.)*
 
-- [ ] **Add `bool` literal & value type (`true` / `false`):**
+- [x] **Add `bool` literal & value type (`true` / `false`):**
   - New reserved keywords/literals `true` and `false` (disallowed as identifiers or field names like `m.true`; strict boolean type — no int truthiness!), `isbool(x)` in `std`, `print`/`fmt` formats as `true` / `false`.
   - **Strict semantics:** `if`, `while`, `&&`, `||`, `!`, and `opfuncs` `and`/`or`/`not` accept **only `bool`** (`ERR_TYPE` on `int` or any other type). Short-circuit `false && 1` -> `false` and `true || 1` -> `true` (unevaluated RHS not checked), while `true && 1`, `false || 1`, and eager `and(false, 1)` / `or(true, 1)` -> `ERR_TYPE`. `true == true` is `true`, `false == false` is `true`, `true == 1` / `false == 0` is `false`. `bool` is not a valid map key (`ERR_TYPE`).
   - **Return type updates:** all comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), logical ops (`&&`, `||`, `!`, `and`, `or`, `not`), type predicates (`isint`, `isstr`, `isvec`, `ismap`, `isfun`, `isbool`), `eq`/`ne`/`lt`/`le`/`gt`/`ge`, `mhas`, and `mdel` return `bool` (`true`/`false`) instead of `0`/`1`.

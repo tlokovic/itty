@@ -50,6 +50,7 @@
 #define ITTY_VAL_BUILTIN_TAG        0x15        /* (id << 8) | 0x15 */
 #define ITTY_VAL_FALSE              0x1D        /* boolean false */
 #define ITTY_VAL_TRUE               0x25        /* boolean true */
+#define ITTY_VAL_NULL               0x2D        /* null sentinel */
 #define ITTY_IMM_TAG_MASK           0xFF
 
 /* ----------------------------------------------------------------------------

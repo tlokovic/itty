@@ -50,7 +50,10 @@ The following example illustrates the main syntactic constructs:
 2. VALUE TYPES
 --------------
 
-Itty has six value types, all managed by garbage collection:
+Itty has seven value types, all managed by garbage collection:
+
+- Null: the single sentinel value `null`, representing the absence of a
+  value.
 
 - Booleans: `true` and `false`. Strict boolean type with no implicit
   conversion from integers or other types.
@@ -82,10 +85,10 @@ Itty has six value types, all managed by garbage collection:
 
 - Functions: user-defined closures and standard library builtins.
 
-Value equality (`eq`, `==`) compares integers and booleans by value, strings
-byte-for-byte by value, and vectors and maps by reference identity. Comparing
-values of different types (e.g. `true == 1`), or comparing any function
-object, always returns `false`.
+Value equality (`eq`, `==`) compares `null`, integers, and booleans by
+value, strings byte-for-byte by value, and vectors and maps by reference
+identity. Comparing values of different types (e.g. `true == 1`, `null == 0`,
+`null == false`), or comparing any function object, always returns `false`.
 
 
 3. EXECUTION AND ERROR MODEL
@@ -118,8 +121,7 @@ implementation begin with `ERROR:`.
                       `if`/`while` or logical operator, calling a
                       non-function, bad map key, indexing a non-container,
                       or field access on a non-map.
-  6     ERR_CALL      Wrong argument count, `ret` outside a function,
-                      falling off the end of a function without `ret`.
+  6     ERR_CALL      Wrong argument count, `ret` outside a function.
   7     ERR_DOMAIN    31-bit signed overflow, division or modulo by zero,
                       shift count outside 0..30, negative string length,
                       out-of-bounds string or vector index, missing key in

@@ -670,6 +670,9 @@ _parse_stmt:
     mv      a0, s0
     call    _p_advance              /* consume 'ret' */
     bnez    a0, .Lpst_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_SEMI
+    beq     t0, t1, .Lpst_ret_bare
     mv      a0, s0
     call    _parse_expr
     bnez    a0, .Lpst_done
@@ -679,6 +682,14 @@ _parse_stmt:
     bnez    a0, .Lpst_done
     mv      a0, s0
     li      a1, OP_RET
+    call    _emit_u8
+    j       .Lpst_done
+.Lpst_ret_bare:
+    mv      a0, s0
+    call    _p_advance              /* consume ';' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_RET_NULL
     call    _emit_u8
     j       .Lpst_done
 
@@ -1382,6 +1393,8 @@ _parse_postfix:
     beq     t0, t1, .Lpex_true
     li      t1, TOK_KW_FALSE
     beq     t0, t1, .Lpex_false
+    li      t1, TOK_KW_NULL
+    beq     t0, t1, .Lpex_null
     li      t1, TOK_KW_FUN
     beq     t0, t1, .Lpex_fun
     li      a0, ITTY_ERR_SYNTAX
@@ -1451,10 +1464,13 @@ _parse_postfix:
 
 .Lpex_true:
     li      s1, OP_CONST_TRUE
-    j       .Lpex_bool
+    j       .Lpex_imm
 .Lpex_false:
     li      s1, OP_CONST_FALSE
-.Lpex_bool:
+    j       .Lpex_imm
+.Lpex_null:
+    li      s1, OP_CONST_NULL
+.Lpex_imm:
     mv      a0, s0
     call    _p_advance
     bnez    a0, .Lpex_ret
@@ -1554,9 +1570,9 @@ _parse_postfix:
     call    _p_expect
     bnez    a0, .Lpex_done
 
-    /* Emit OP_FALLOFF at end of function body */
+    /* Emit OP_RET_NULL at end of function body (implicit return null) */
     mv      a0, s0
-    li      a1, OP_FALLOFF
+    li      a1, OP_RET_NULL
     call    _emit_u8
     bnez    a0, .Lpex_done
 

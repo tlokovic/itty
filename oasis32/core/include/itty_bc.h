@@ -58,7 +58,7 @@
 #define OP_POP                      0x01        /* 1B: discard vstack top */
 #define OP_POP_ENV                  0x02        /* 1B: cur_env = cur_env.parent */
 #define OP_RET                      0x03        /* 1B: return vstack top */
-#define OP_FALLOFF                  0x04        /* 1B: fatal ERR_CALL */
+#define OP_RET_NULL                 0x04        /* 1B: return ITTY_VAL_NULL */
 #define OP_HALT_MOD                 0x05        /* 1B: end of module top-level */
 
 #define OP_CONST_I8                 0x06        /* 2B: s8 -> push (s8 << 1) */
@@ -86,6 +86,7 @@
 #define OP_SET_FIELD                0x1A        /* 3B: u16 cstr_idx -> pop val, map -> map[field]=val */
 #define OP_CONST_FALSE              0x1B        /* 1B: push ITTY_VAL_FALSE */
 #define OP_CONST_TRUE               0x1C        /* 1B: push ITTY_VAL_TRUE */
+#define OP_CONST_NULL               0x1D        /* 1B: push ITTY_VAL_NULL */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -94,63 +95,64 @@
 /* ----------------------------------------------------------------------------
  * Standard Library Builtin IDs (encoded in VAL_BUILTIN: (id << 8) | 0x15)
  * ---------------------------------------------------------------------------- */
-/* std module (0..32) */
+/* std module (0..33) */
 #define ITTY_BI_ARGV                0
 #define ITTY_BI_EXIT                1
 #define ITTY_BI_PRINT               2
-#define ITTY_BI_ISBOOL              3
-#define ITTY_BI_ISINT               4
-#define ITTY_BI_ISSTR               5
-#define ITTY_BI_ISVEC               6
-#define ITTY_BI_ISMAP               7
-#define ITTY_BI_ISFUN               8
-#define ITTY_BI_MULDIV              9
-#define ITTY_BI_BAND                10
-#define ITTY_BI_BOR                 11
-#define ITTY_BI_BXOR                12
-#define ITTY_BI_BNOT                13
-#define ITTY_BI_SHL                 14
-#define ITTY_BI_SHR_S               15
-#define ITTY_BI_SHR_U               16
-#define ITTY_BI_STR                 17
-#define ITTY_BI_SLEN                18
-#define ITTY_BI_SPUSH               19
-#define ITTY_BI_SPOP                20
-#define ITTY_BI_SCAT                21
-#define ITTY_BI_FMT                 22
-#define ITTY_BI_VEC                 23
-#define ITTY_BI_VLEN                24
-#define ITTY_BI_VPUSH               25
-#define ITTY_BI_VPOP                26
-#define ITTY_BI_MAP                 27
-#define ITTY_BI_MLEN                28
-#define ITTY_BI_MHAS                29
-#define ITTY_BI_MGETDEF             30
-#define ITTY_BI_MDEL                31
-#define ITTY_BI_MKEYS               32
-/* opfuncs module (33..53) */
-#define ITTY_BI_EQ                  33
-#define ITTY_BI_NE                  34
-#define ITTY_BI_AND                 35
-#define ITTY_BI_OR                  36
-#define ITTY_BI_NOT                 37
-#define ITTY_BI_ADD                 38
-#define ITTY_BI_SUB                 39
-#define ITTY_BI_MUL                 40
-#define ITTY_BI_DIV                 41
-#define ITTY_BI_MOD                 42
-#define ITTY_BI_NEG                 43
-#define ITTY_BI_LT                  44
-#define ITTY_BI_LE                  45
-#define ITTY_BI_GT                  46
-#define ITTY_BI_GE                  47
-#define ITTY_BI_SGET                48
-#define ITTY_BI_SSET                49
-#define ITTY_BI_VGET                50
-#define ITTY_BI_VSET                51
-#define ITTY_BI_MGET                52
-#define ITTY_BI_MSET                53
-#define ITTY_BI_COUNT               54
+#define ITTY_BI_ISNULL              3
+#define ITTY_BI_ISBOOL              4
+#define ITTY_BI_ISINT               5
+#define ITTY_BI_ISSTR               6
+#define ITTY_BI_ISVEC               7
+#define ITTY_BI_ISMAP               8
+#define ITTY_BI_ISFUN               9
+#define ITTY_BI_MULDIV              10
+#define ITTY_BI_BAND                11
+#define ITTY_BI_BOR                 12
+#define ITTY_BI_BXOR                13
+#define ITTY_BI_BNOT                14
+#define ITTY_BI_SHL                 15
+#define ITTY_BI_SHR_S               16
+#define ITTY_BI_SHR_U               17
+#define ITTY_BI_STR                 18
+#define ITTY_BI_SLEN                19
+#define ITTY_BI_SPUSH               20
+#define ITTY_BI_SPOP                21
+#define ITTY_BI_SCAT                22
+#define ITTY_BI_FMT                 23
+#define ITTY_BI_VEC                 24
+#define ITTY_BI_VLEN                25
+#define ITTY_BI_VPUSH               26
+#define ITTY_BI_VPOP                27
+#define ITTY_BI_MAP                 28
+#define ITTY_BI_MLEN                29
+#define ITTY_BI_MHAS                30
+#define ITTY_BI_MGETDEF             31
+#define ITTY_BI_MDEL                32
+#define ITTY_BI_MKEYS               33
+/* opfuncs module (34..54) */
+#define ITTY_BI_EQ                  34
+#define ITTY_BI_NE                  35
+#define ITTY_BI_AND                 36
+#define ITTY_BI_OR                  37
+#define ITTY_BI_NOT                 38
+#define ITTY_BI_ADD                 39
+#define ITTY_BI_SUB                 40
+#define ITTY_BI_MUL                 41
+#define ITTY_BI_DIV                 42
+#define ITTY_BI_MOD                 43
+#define ITTY_BI_NEG                 44
+#define ITTY_BI_LT                  45
+#define ITTY_BI_LE                  46
+#define ITTY_BI_GT                  47
+#define ITTY_BI_GE                  48
+#define ITTY_BI_SGET                49
+#define ITTY_BI_SSET                50
+#define ITTY_BI_VGET                51
+#define ITTY_BI_VSET                52
+#define ITTY_BI_MGET                53
+#define ITTY_BI_MSET                54
+#define ITTY_BI_COUNT               55
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds
@@ -192,6 +194,7 @@
 #define TOK_DOT                     34          /* . */
 #define TOK_KW_TRUE                 35          /* true */
 #define TOK_KW_FALSE                36          /* false */
+#define TOK_KW_NULL                 37          /* null */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)

@@ -140,6 +140,7 @@ Heap Object Header (tag 101, bit 7 = 1, stored at -3(ptr)):
 | `(id << 8) \| 0x15` | `VAL_BUILTIN` | Standard library function ID (`0..N-1`); indexes a jump table in `.rodata`. |
 | `0x1D` | `VAL_FALSE` | Boolean `false` (strict boolean type). |
 | `0x25` | `VAL_TRUE` | Boolean `true` (strict boolean type). |
+| `0x2D` | `VAL_NULL` | Sentinel `null` value. |
 
 #### Heap Objects (`tag = 011`, Header at `-3(p)`, Payload Word 0 at `+1(p)`)
 | Class (`P`) | Subtype | Name | Payload Layout | Aligned Size | Notes |
@@ -161,7 +162,7 @@ When `len == cap`, allocate a new `RawBuf` (min 8 B, else `cap * 2`) or `ValBuf`
 ### 5.1 Lexer (`itty_lex`)
 Operates over a module's raw CP437 byte buffer tracking `(line, col)`:
 - **Whitespace & Comments:** `0x09`, `0x0A`, `0x0D`, `0x20`; `//` skips any bytes to `0x0A` or EOF; lone `/` -> `ERR_LEX`. Outside strings/comments, bytes outside `0x21..0x7E` -> `ERR_LEX`.
-- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 9 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`, `true`, `false`).
+- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 10 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`, `true`, `false`, `null`).
 - **31-bit signed integer literals (`[ "-" ] digit { digit }`):**
   - `-` must immediately precede a digit (`ERR_LEX` otherwise); base 10 only.
   - Accumulate `acc` as `uint32_t` with limit `1073741823` (positive) or `1073741824` (`0x40000000`, negative). Before each digit `d`: check `acc > 107374182` or `(acc == 107374182 && d > limit_last_digit)` -> `ERR_LEX`.
@@ -176,7 +177,7 @@ Operates over a module's raw CP437 byte buffer tracking `(line, col)`:
 Recursive descent matching `../README.md` with explicit `parse_depth <= MAX_PARSE_DEPTH` (`64` -> `ERR_RESOURCE`):
 - Maintain a compile-time **Scope Tree** in the Compiler Scratch Arena.
 - Entering `if`/`else`/`while` blocks emits `OP_PUSH_ENV u8` (patched to `var_count`, or `OP_NOP` + omitted `OP_POP_ENV` when `var_count == 0`).
-- `fun(...) { ... }` emits a jump over the body, records `FnMeta { entry_off, param_count, var_count }`, emits `OP_MAKE_CLOSURE u16`, and terminates the body with `OP_FALLOFF` (`ERR_CALL`).
+- `fun(...) { ... }` emits a jump over the body, records `FnMeta { entry_off, param_count, var_count }`, emits `OP_MAKE_CLOSURE u16`, and terminates the body with `OP_RET_NULL` (implicit `ret null`).
 - Identifier reads and assignments emit a **fixed 3-byte placeholder** (`OP_UNRES_GET`/`OP_UNRES_SET` + 2 dummy bytes) and append `{ bc_off, scope_id, sym_id, is_assign, line }` to the Fixup Table.
 - **Phase 2 (after ALL reachable modules pass Phase 1):** Validate duplicate decls/params, module-vs-import collisions, top-level `ret`, and patch every 3-byte fixup slot in-place:
   - Local (`depth == 0`, `slot < 256`): `OP_GET_LOCAL u8` + `OP_NOP`.
@@ -195,7 +196,7 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_POP` | 1 B | — | Discard top of value stack (`ExprStmt`). |
 | `OP_POP_ENV` | 1 B | — | `cur_env = cur_env.parent`. |
 | `OP_RET` | 1 B | — | Pop return value, pop `CallFrame`, restore `ip`/`cur_env`, push return value. |
-| `OP_FALLOFF` | 1 B | — | Fatal `ERR_CALL` (reached end of function without `ret`). |
+| `OP_RET_NULL` | 1 B | — | Return `VAL_NULL` (used for bare `ret;` and implicit function falloff). |
 | `OP_HALT_MOD` | 1 B | — | End of module top-level code. |
 | `OP_CONST_I8` | 2 B | `s8` | Push signed 8-bit integer as tagged fixnum (`s8 << 1`). |
 | `OP_CONST_INT` | 3 B | `u16` | Push 31-bit tagged fixnum from `const_ints[u16]`. |
@@ -220,6 +221,7 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_SET_FIELD` | 3 B | `u16` | Pop `val`, `map`; set `map[cstrs[u16]] = val` (allocs `Str` key only on new insert). |
 | `OP_CONST_FALSE` | 1 B | — | Push immediate `VAL_FALSE` (`0x1D`). |
 | `OP_CONST_TRUE` | 1 B | — | Push immediate `VAL_TRUE` (`0x25`). |
+| `OP_CONST_NULL` | 1 B | — | Push immediate `VAL_NULL` (`0x2D`). |
 
 ---
 
