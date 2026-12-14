@@ -1111,6 +1111,22 @@ itty_vm_run:
     add     s1, s1, t0              /* jump to break_cleanup */
     j       .Lvm_next
 
+.Lop_reset_env:
+    lw      t0, VM_OFF_CUR_ENV(s0)
+    lw      t1, ITTY_OBJ_OFF_HDR(t0)
+    srli    t1, t1, ITTY_HDR_CNT_SHIFT  /* total words = 1 (parent) + n_slots */
+    addi    t1, t1, -1                  /* n_slots */
+    beqz    t1, .Lvm_next
+    addi    t2, t0, ITTY_ENV_OFF_SLOTS
+    slli    t1, t1, 2
+    add     t3, t2, t1
+    li      t4, ITTY_VAL_UNINIT
+.Lre_loop:
+    sw      t4, 0(t2)
+    addi    t2, t2, 4
+    bltu    t2, t3, .Lre_loop
+    j       .Lvm_next
+
 .Lvm_err_name:
     li      a1, ITTY_ERR_NAME
     j       .Lvm_fatal_a1
@@ -1372,3 +1388,4 @@ _vm_op_jtab:
     .word .Lop_for_range_step       /* 0x20 OP_FOR_RANGE_STEP */
     .word .Lop_for_iter_next        /* 0x21 OP_FOR_ITER_NEXT */
     .word .Lop_for_gen_check        /* 0x22 OP_FOR_GEN_CHECK */
+    .word .Lop_reset_env            /* 0x23 OP_RESET_ENV */

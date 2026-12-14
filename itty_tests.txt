@@ -2463,3 +2463,74 @@ var by = 1;
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
+
+@TEST for_reuse_uninit_hoisted_var_err
+// Iteration 0 initializes x; iteration 1 must NOT see iteration 0's x before its var decl.
+for (i in 0..3) {
+  if (i == 1) {
+    var y = x;
+  }
+  var x = i * 10;
+}
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_reuse_nested_break_continue_and_empty
+imp "std";
+var outer = 999;
+var total = 0;
+// Nested closure-free for loops with break/continue/shadowing/0-iter
+for (i in 0..5) {
+  var outer = i * 100;
+  if (i == 1) {
+    var tmp = 1;
+    continue;
+  }
+  if (i == 4) {
+    var tmp = 2;
+    break;
+  }
+  for (j in vec(1, 2, 3, 4)) {
+    if (j == 2) { var a = 1; continue; }
+    if (j == 4) { var b = 2; break; }
+    total = total + outer + j;
+  }
+  // Empty inner loops (0 iterations) must still unwind their Env cleanly
+  for (k in 5..0) { var z = k; }
+  for (k in vec()) { var z = k; }
+  for (k in map()) { var z = k; }
+}
+// Closure-free generator loop with break/continue
+var n = 0;
+var gen = fun() {
+  if (n >= 5) { ret null; }
+  n = n + 1;
+  ret n;
+};
+var gsum = 0;
+for (v in gen) {
+  if (v == 2) { var t = 1; continue; }
+  if (v == 4) { var t = 2; break; }
+  gsum = gsum + v;
+}
+print(outer, ",", total, ",", gsum, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+999,1012,4
+@END_TEST
+
+@TEST for_nested_inner_closure_captures_outer_loop_var
+imp "std";
+var fns = vec();
+for (i in 0..3) {
+  for (j in 0..2) {
+    vpush(fns, fun() { ret i * 10 + j; });
+  }
+}
+for (f in fns) { print(f(), ","); }
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0,1,10,11,20,21,
+@END_TEST

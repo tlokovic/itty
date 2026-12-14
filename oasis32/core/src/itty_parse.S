@@ -1082,9 +1082,12 @@ _parse_stmt:
 .size _parse_stmt, . - _parse_stmt
 
 
-/* _parse_for_body(a0 = comp, a1 = v1_sym, a2 = v2_sym_or_none) -> a0 = err
- *   Parses `{ stmts }` for a `for` loop with a fresh per-iteration Env frame
- *   whose slot 0 is v1_sym (and slot 1 is v2_sym if != COMP_NONE).
+/* _parse_for_body(a0 = comp, a1 = v1_sym, a2 = v2_sym_or_none, a3 = slot_a_off)
+ *   -> (a0 = err, a1 = body_scope if Env reused else -1)
+ *   Parses `{ stmts }` for a `for` loop. If no `fun` expression appears
+ *   anywhere inside the body (`num_fns_after == num_fns_before`), hoists
+ *   `OP_PUSH_ENV` into `slot_a_off` so the loop reuses a single `Env` frame
+ *   across iterations (emitting `OP_RESET_ENV` when extra body vars exist).
  */
 .type   _parse_for_body, @function
 _parse_for_body:
@@ -1096,10 +1099,14 @@ _parse_for_body:
     sw      s3, 28(sp)
     sw      s4, 24(sp)
     sw      s5, 20(sp)
+    sw      s6, 16(sp)
+    sw      s7, 12(sp)
 
     mv      s0, a0                  /* comp */
     mv      s1, a1                  /* v1_sym */
     mv      s2, a2                  /* v2_sym or COMP_NONE */
+    mv      s6, a3                  /* slot_a_off (2-byte OP_NOP pair before loop) */
+    lw      s7, COMP_OFF_NUM_FNS(s0)/* num_fns_before */
 
     mv      a0, s0
     li      a1, TOK_LCURLY
@@ -1120,7 +1127,7 @@ _parse_for_body:
     bnez    a1, .Lpfb_err_a1
     mv      s3, a0                  /* body_scope */
 
-    lw      s4, COMP_OFF_CODE_LEN(s0) /* push_env_off */
+    lw      s4, COMP_OFF_CODE_LEN(s0) /* slot_b_off (OP_PUSH_ENV) */
     mv      a0, s0; li a1, OP_PUSH_ENV; call _emit_u8; bnez a0, .Lpfb_ret
     mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpfb_ret
 
@@ -1148,7 +1155,7 @@ _parse_for_body:
     call    _p_expect
     bnez    a0, .Lpfb_ret
 
-    /* Patch OP_PUSH_ENV slot count and pop scope */
+    /* Read var_count and pop scope */
     lw      t0, COMP_OFF_SCOPES(s0)
     li      t1, CSCOPE_SIZE
     mul     t1, s3, t1
@@ -1158,13 +1165,43 @@ _parse_for_body:
     sw      t3, COMP_OFF_CUR_SCOPE(s0)
     li      t4, 255
     bgtu    t2, t4, .Lpfb_oom
+
+    /* Check if any `fun` expression appeared inside this loop body */
+    lw      t5, COMP_OFF_NUM_FNS(s0)
+    bne     t5, s7, .Lpfb_per_iter
+
+    /* Closure-free: hoist OP_PUSH_ENV to slot_a_off, patch slot_b_off to OP_RESET_ENV or OP_NOP */
+    lw      t4, COMP_OFF_CODE_BUF(s0)
+    add     t5, t4, s6              /* &code_buf[slot_a_off] */
+    li      t6, OP_PUSH_ENV
+    sb      t6, 0(t5)
+    sb      t2, 1(t5)
+
+    /* num_loop_vars = 1 if v2_sym == COMP_NONE else 2 */
+    li      t0, COMP_NONE
+    li      t1, 1
+    beq     s2, t0, .Lpfb_chk_reset
+    li      t1, 2
+.Lpfb_chk_reset:
+    add     t5, t4, s4              /* &code_buf[slot_b_off] */
+    li      t6, OP_NOP
+    bleu    t2, t1, .Lpfb_patch_b   /* only loop vars -> OP_INIT_LOCAL overwrites all */
+    li      t6, OP_RESET_ENV        /* extra body vars -> reset slots to VAL_UNINIT */
+.Lpfb_patch_b:
+    sb      t6, 0(t5)
+    sb      zero, 1(t5)             /* OP_NOP */
+    li      a0, ITTY_ERR_OK
+    mv      a1, s3                  /* return body_scope (reused!) */
+    j       .Lpfb_ret
+
+.Lpfb_per_iter:
     lw      t4, COMP_OFF_CODE_BUF(s0)
     add     t4, t4, s4
     sb      t2, 1(t4)
-
     mv      a0, s0
     li      a1, OP_POP_ENV
     call    _emit_u8
+    li      a1, -1                  /* not reused */
     j       .Lpfb_ret
 
 .Lpfb_oom:
@@ -1173,6 +1210,8 @@ _parse_for_body:
 .Lpfb_err_a1:
     mv      a0, a1
 .Lpfb_ret:
+    lw      s7, 12(sp)
+    lw      s6, 16(sp)
     lw      s5, 20(sp)
     lw      s4, 24(sp)
     lw      s3, 28(sp)
@@ -1261,11 +1300,20 @@ _parse_for:
 .Lpf_range_rparen:
     mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpf_ret
 
+    /* Reserve 2-byte slot A before OP_FOR_RANGE_INIT for hoisted OP_PUSH_ENV */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      t0, 0(sp)               /* slot_a_off */
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpf_ret
+
     mv      a0, s0; li a1, OP_FOR_RANGE_INIT; call _emit_jmp; bnez a1, .Lpf_err_a1
     mv      s3, a0                  /* j_init_exit */
     lw      s4, COMP_OFF_CODE_LEN(s0) /* loop_top */
 
-    mv      a0, s0; mv a1, s1; mv a2, s2; call _parse_for_body; bnez a0, .Lpf_ret
+    mv      a0, s0; mv a1, s1; mv a2, s2; lw a3, 0(sp)
+    call    _parse_for_body
+    bnez    a0, .Lpf_ret
+    sw      a1, 4(sp)               /* reused body_scope or -1 */
 
     lw      s5, COMP_OFF_CODE_LEN(s0) /* loop_step (continue target) */
     addi    t0, s5, 3
@@ -1278,6 +1326,11 @@ _parse_for:
 
     lw      s4, COMP_OFF_CODE_LEN(s0) /* break_cleanup */
     mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpf_ret
+    lw      t0, 4(sp)
+    bltz    t0, .Lpf_range_pops
+    mv      s6, t0                  /* reused: break/continue stop at body_scope */
+    mv      a0, s0; li a1, OP_POP_ENV; call _emit_u8; bnez a0, .Lpf_ret
+.Lpf_range_pops:
     mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
     mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
     mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
@@ -1286,7 +1339,7 @@ _parse_for:
     mv      a1, s7                  /* base_idx */
     mv      a2, s5                  /* cont_target = loop_step */
     mv      a3, s4                  /* break_target = break_cleanup */
-    mv      a4, s6                  /* outer_scope */
+    mv      a4, s6                  /* target scope (outer_scope or body_scope) */
     call    _patch_loop_jmps
     j       .Lpf_ret
 
@@ -1295,6 +1348,12 @@ _parse_for:
     mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpf_ret
     mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpf_ret
     mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpf_ret
+
+    /* Reserve 2-byte slot A before OP_FOR_ITER_NEXT for hoisted OP_PUSH_ENV */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    sw      t0, 0(sp)               /* slot_a_off */
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_NOP; call _emit_u8; bnez a0, .Lpf_ret
 
     lw      s4, COMP_OFF_CODE_LEN(s0) /* loop_step (continue target) */
     mv      a0, s0; li a1, OP_FOR_ITER_NEXT; call _emit_u8; bnez a0, .Lpf_ret
@@ -1312,7 +1371,10 @@ _parse_for:
     mv      s5, a0                  /* j_gen_exit */
 
 .Lpf_iter_body:
-    mv      a0, s0; mv a1, s1; mv a2, s2; call _parse_for_body; bnez a0, .Lpf_ret
+    mv      a0, s0; mv a1, s1; mv a2, s2; lw a3, 0(sp)
+    call    _parse_for_body
+    bnez    a0, .Lpf_ret
+    sw      a1, 4(sp)               /* reused body_scope or -1 */
 
     /* Backward OP_JMP to loop_step */
     lw      t0, COMP_OFF_CODE_LEN(s0)
@@ -1325,8 +1387,13 @@ _parse_for:
 
     lw      s1, COMP_OFF_CODE_LEN(s0) /* break_cleanup */
     mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpf_ret
-    bltz    s5, .Lpf_iter_pops
+    bltz    s5, .Lpf_iter_env_pop
     mv      a0, s0; mv a1, s5; call _patch_jmp; bnez a0, .Lpf_ret
+.Lpf_iter_env_pop:
+    lw      t0, 4(sp)
+    bltz    t0, .Lpf_iter_pops
+    mv      s6, t0                  /* reused: break/continue stop at body_scope */
+    mv      a0, s0; li a1, OP_POP_ENV; call _emit_u8; bnez a0, .Lpf_ret
 .Lpf_iter_pops:
     mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
     mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
@@ -1335,7 +1402,7 @@ _parse_for:
     mv      a1, s7                  /* base_idx */
     mv      a2, s4                  /* cont_target = loop_step */
     mv      a3, s1                  /* break_target = break_cleanup */
-    mv      a4, s6                  /* outer_scope */
+    mv      a4, s6                  /* target scope (outer_scope or body_scope) */
     call    _patch_loop_jmps
     j       .Lpf_ret
 

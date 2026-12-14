@@ -92,6 +92,7 @@
 #define OP_FOR_RANGE_STEP           0x20        /* 3B: s16 top -> advance [cur,end,step] */
 #define OP_FOR_ITER_NEXT            0x21        /* 4B: u8 two_vars, s16 exit -> next item */
 #define OP_FOR_GEN_CHECK            0x22        /* 3B: s16 exit -> exit if gen returned null */
+#define OP_RESET_ENV                0x23        /* 1B: reset cur_env slots to VAL_UNINIT */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
