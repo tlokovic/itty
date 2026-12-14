@@ -13,7 +13,9 @@ INT31_MAX = (1 << 30) - 1
 INT31_MASK = (1 << 31) - 1
 INT31_SIGN = 1 << 30
 
-KEYWORDS = frozenset({"imp", "fun", "var", "ret", "if", "else", "while"})
+KEYWORDS = frozenset(
+    {"imp", "fun", "var", "ret", "if", "else", "while", "true", "false"}
+)
 
 _UNINIT = object()
 
@@ -418,6 +420,11 @@ class IntExpr:
 
 
 @dataclass(slots=True)
+class BoolExpr:
+    value: bool
+
+
+@dataclass(slots=True)
 class StrExpr:
     data: bytes
 
@@ -731,6 +738,12 @@ class Parser:
         if tok.kind == "str":
             self.advance()
             return StrExpr(tok.value)
+        if tok.kind == "true":
+            self.advance()
+            return BoolExpr(True)
+        if tok.kind == "false":
+            self.advance()
+            return BoolExpr(False)
         if tok.kind == "fun":
             self.advance()
             self.expect("(")
@@ -878,6 +891,12 @@ def _check_min_arity(name: str, args: list[Any], minimum: int) -> None:
         )
 
 
+def _expect_bool(name: str, val: Any) -> bool:
+    if type(val) is not bool:
+        raise IttyError(f"{name}() expects a boolean argument", ERR_TYPE)
+    return val
+
+
 def _expect_int(name: str, val: Any) -> int:
     if type(val) is not int:
         raise IttyError(f"{name}() expects an integer argument", ERR_TYPE)
@@ -931,6 +950,8 @@ def _trunc_div(a: int, b: int) -> int:
 
 def _format_value(val: Any) -> bytes:
     t = type(val)
+    if t is bool:
+        return b"true" if val else b"false"
     if t is int:
         return str(val).encode("ascii")
     if t is bytearray:
@@ -942,18 +963,20 @@ def _format_value(val: Any) -> bytes:
     return b"<fun>"
 
 
-def _eq_values(a: Any, b: Any) -> int:
+def _eq_values(a: Any, b: Any) -> bool:
     ta = type(a)
     if ta is not type(b):
-        return 0
+        return False
+    if ta is bool:
+        return a is b
     if ta is int:
-        return 1 if a == b else 0
+        return a == b
     if ta is bytearray:
-        return 1 if a == b else 0
+        return a == b
     if ta is list or ta is dict:
-        return 1 if a is b else 0
+        return a is b
     # Function objects (Closure or BuiltinFun) never compare equal
-    return 0
+    return False
 
 
 def build_std_module(argv_vec: list[bytearray]) -> Env:
@@ -978,25 +1001,29 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         return 0
 
     # Type predicates
+    def fn_isbool(args: list[Any]) -> Any:
+        _check_arity("isbool", args, 1)
+        return type(args[0]) is bool
+
     def fn_isint(args: list[Any]) -> Any:
         _check_arity("isint", args, 1)
-        return 1 if type(args[0]) is int else 0
+        return type(args[0]) is int
 
     def fn_isstr(args: list[Any]) -> Any:
         _check_arity("isstr", args, 1)
-        return 1 if type(args[0]) is bytearray else 0
+        return type(args[0]) is bytearray
 
     def fn_isvec(args: list[Any]) -> Any:
         _check_arity("isvec", args, 1)
-        return 1 if type(args[0]) is list else 0
+        return type(args[0]) is list
 
     def fn_ismap(args: list[Any]) -> Any:
         _check_arity("ismap", args, 1)
-        return 1 if type(args[0]) is dict else 0
+        return type(args[0]) is dict
 
     def fn_isfun(args: list[Any]) -> Any:
         _check_arity("isfun", args, 1)
-        return 1 if isinstance(args[0], (Closure, BuiltinFun)) else 0
+        return isinstance(args[0], (Closure, BuiltinFun))
 
     # Math & bitwise
     def fn_muldiv(args: list[Any]) -> Any:
@@ -1155,7 +1182,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         _check_arity("mhas", args, 2)
         m = _expect_map("mhas", args[0])
         k = _map_key("mhas", args[1])
-        return 1 if k in m else 0
+        return k in m
 
     def fn_mgetdef(args: list[Any]) -> Any:
         _check_arity("mgetdef", args, 3)
@@ -1169,8 +1196,8 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         k = _map_key("mdel", args[1])
         if k in m:
             del m[k]
-            return 1
-        return 0
+            return True
+        return False
 
     def fn_mkeys(args: list[Any]) -> Any:
         _check_arity("mkeys", args, 1)
@@ -1187,6 +1214,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         "argv": fn_argv,
         "exit": fn_exit,
         "print": fn_print,
+        "isbool": fn_isbool,
         "isint": fn_isint,
         "isstr": fn_isstr,
         "isvec": fn_isvec,
@@ -1228,28 +1256,28 @@ def build_opfuncs_module() -> Env:
 
     def fn_ne(args: list[Any]) -> Any:
         _check_arity("ne", args, 2)
-        return 0 if _eq_values(args[0], args[1]) else 1
+        return not _eq_values(args[0], args[1])
 
-    # Boolean logic (all arguments must be ints; eager)
+    # Boolean logic (all arguments must be bools; eager)
     def fn_and(args: list[Any]) -> Any:
         _check_min_arity("and", args, 2)
-        res = 1
+        res = True
         for a in args:
-            if _expect_int("and", a) == 0:
-                res = 0
+            if not _expect_bool("and", a):
+                res = False
         return res
 
     def fn_or(args: list[Any]) -> Any:
         _check_min_arity("or", args, 2)
-        res = 0
+        res = False
         for a in args:
-            if _expect_int("or", a) != 0:
-                res = 1
+            if _expect_bool("or", a):
+                res = True
         return res
 
     def fn_not(args: list[Any]) -> Any:
         _check_arity("not", args, 1)
-        return 1 if _expect_int("not", args[0]) == 0 else 0
+        return not _expect_bool("not", args[0])
 
     # Integer arithmetic
     def fn_add(args: list[Any]) -> Any:
@@ -1302,19 +1330,19 @@ def build_opfuncs_module() -> Env:
     # Integer comparisons
     def fn_lt(args: list[Any]) -> Any:
         _check_arity("lt", args, 2)
-        return 1 if _expect_int("lt", args[0]) < _expect_int("lt", args[1]) else 0
+        return _expect_int("lt", args[0]) < _expect_int("lt", args[1])
 
     def fn_le(args: list[Any]) -> Any:
         _check_arity("le", args, 2)
-        return 1 if _expect_int("le", args[0]) <= _expect_int("le", args[1]) else 0
+        return _expect_int("le", args[0]) <= _expect_int("le", args[1])
 
     def fn_gt(args: list[Any]) -> Any:
         _check_arity("gt", args, 2)
-        return 1 if _expect_int("gt", args[0]) > _expect_int("gt", args[1]) else 0
+        return _expect_int("gt", args[0]) > _expect_int("gt", args[1])
 
     def fn_ge(args: list[Any]) -> Any:
         _check_arity("ge", args, 2)
-        return 1 if _expect_int("ge", args[0]) >= _expect_int("ge", args[1]) else 0
+        return _expect_int("ge", args[0]) >= _expect_int("ge", args[1])
 
     # Indexing
     def fn_sget(args: list[Any]) -> Any:
@@ -1485,36 +1513,36 @@ def eval_expr(node: Any, env: Env) -> Any:
     t = type(node)
     if t is IntExpr:
         return node.value
+    if t is BoolExpr:
+        return node.value
     if t is StrExpr:
         # Fresh mutable string on every evaluation
         return bytearray(node.data)
     if t is IdExpr:
         return env.get(node.name)
     if t is UnaryExpr:
-        v = _expect_int(node.op, eval_expr(node.operand, env))
         if node.op == "-":
+            v = _expect_int("-", eval_expr(node.operand, env))
             return _check_i31(-v, "-")
-        return 1 if v == 0 else 0
+        return not _expect_bool("!", eval_expr(node.operand, env))
     if t is BinExpr:
         op = node.op
         if op == "&&":
-            lv = _expect_int("&&", eval_expr(node.left, env))
-            if lv == 0:
-                return 0
-            rv = _expect_int("&&", eval_expr(node.right, env))
-            return 1 if rv != 0 else 0
+            lv = _expect_bool("&&", eval_expr(node.left, env))
+            if not lv:
+                return False
+            return _expect_bool("&&", eval_expr(node.right, env))
         if op == "||":
-            lv = _expect_int("||", eval_expr(node.left, env))
-            if lv != 0:
-                return 1
-            rv = _expect_int("||", eval_expr(node.right, env))
-            return 1 if rv != 0 else 0
+            lv = _expect_bool("||", eval_expr(node.left, env))
+            if lv:
+                return True
+            return _expect_bool("||", eval_expr(node.right, env))
         lv = eval_expr(node.left, env)
         rv = eval_expr(node.right, env)
         if op == "==":
             return _eq_values(lv, rv)
         if op == "!=":
-            return 0 if _eq_values(lv, rv) else 1
+            return not _eq_values(lv, rv)
         a = _expect_int(op, lv)
         b = _expect_int(op, rv)
         if op == "+":
@@ -1536,13 +1564,13 @@ def eval_expr(node: Any, env: Env) -> Any:
                 return 0
             return a - _trunc_div(a, b) * b
         if op == "<":
-            return 1 if a < b else 0
+            return a < b
         if op == "<=":
-            return 1 if a <= b else 0
+            return a <= b
         if op == ">":
-            return 1 if a > b else 0
+            return a > b
         if op == ">=":
-            return 1 if a >= b else 0
+            return a >= b
         raise IttyError(f"internal error: unknown binop {op!r}")
     if t is FunExpr:
         return Closure(node.params, node.body, env)
@@ -1683,18 +1711,18 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
             raise _ReturnSignal(val)
         elif t is IfStmt:
             cond = eval_expr(stmt.cond, env)
-            if type(cond) is not int:
-                raise IttyError("if condition must be an integer", ERR_TYPE)
-            if cond != 0:
+            if type(cond) is not bool:
+                raise IttyError("if condition must be a boolean", ERR_TYPE)
+            if cond:
                 exec_block(stmt.then_block, env)
             elif stmt.else_block is not None:
                 exec_block(stmt.else_block, env)
         elif t is WhileStmt:
             while True:
                 cond = eval_expr(stmt.cond, env)
-                if type(cond) is not int:
-                    raise IttyError("while condition must be an integer", ERR_TYPE)
-                if cond == 0:
+                if type(cond) is not bool:
+                    raise IttyError("while condition must be a boolean", ERR_TYPE)
+                if not cond:
                     break
                 # Fresh scope frame per iteration
                 exec_block(stmt.body, env)

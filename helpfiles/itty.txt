@@ -50,7 +50,10 @@ The following example illustrates the main syntactic constructs:
 2. VALUE TYPES
 --------------
 
-Itty has five value types, all managed by garbage collection:
+Itty has six value types, all managed by garbage collection:
+
+- Booleans: `true` and `false`. Strict boolean type with no implicit
+  conversion from integers or other types.
 
 - Integers: 31-bit signed two's-complement integers, range -1,073,741,824 to
   1,073,741,823. Signed arithmetic overflow and division or modulo by zero
@@ -79,9 +82,10 @@ Itty has five value types, all managed by garbage collection:
 
 - Functions: user-defined closures and standard library builtins.
 
-Value equality (`eq`, `==`) compares integers by value, strings byte-for-byte
-by value, and vectors and maps by reference identity. Comparing values of
-different types, or comparing any function object, always returns 0.
+Value equality (`eq`, `==`) compares integers and booleans by value, strings
+byte-for-byte by value, and vectors and maps by reference identity. Comparing
+values of different types (e.g. `true == 1`), or comparing any function
+object, always returns `false`.
 
 
 3. EXECUTION AND ERROR MODEL
@@ -110,9 +114,10 @@ implementation begin with `ERROR:`.
                       scope, module-scope/alias collision, bare module alias,
                       unknown/private module export, or assigning to a
                       read-only imported binding.
-  5     ERR_TYPE      Wrong argument type, non-integer condition in
-                      `if`/`while`, calling a non-function, bad map key,
-                      indexing a non-container, or field access on a non-map.
+  5     ERR_TYPE      Wrong argument type, non-boolean condition in
+                      `if`/`while` or logical operator, calling a
+                      non-function, bad map key, indexing a non-container,
+                      or field access on a non-map.
   6     ERR_CALL      Wrong argument count, `ret` outside a function,
                       falling off the end of a function without `ret`.
   7     ERR_DOMAIN    31-bit signed overflow, division or modulo by zero,

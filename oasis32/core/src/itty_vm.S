@@ -322,6 +322,17 @@ itty_vm_run:
     addi    s10, s10, 1
     j       .Lvm_mod_run
 
+.Lop_const_false:
+    li      t0, ITTY_VAL_FALSE
+    j       .Lop_push_imm
+.Lop_const_true:
+    li      t0, ITTY_VAL_TRUE
+.Lop_push_imm:
+    bgeu    s2, s4, .Lvm_oom
+    sw      t0, 0(s2)
+    addi    s2, s2, 4
+    j       .Lvm_next
+
 .Lop_const_i8:
     lb      t0, 0(s1)
     addi    s1, s1, 1
@@ -561,9 +572,10 @@ itty_vm_run:
     or      t0, t0, t1
     addi    s2, s2, -4
     lw      t2, 0(s2)
-    andi    t3, t2, 1
-    bnez    t3, .Lvm_err_type       /* condition must be integer */
-    bnez    t2, .Lvm_next
+    li      t3, ITTY_VAL_TRUE
+    beq     t2, t3, .Lvm_next
+    li      t3, ITTY_VAL_FALSE
+    bne     t2, t3, .Lvm_err_type   /* condition must be boolean */
     add     s1, s1, t0
     j       .Lvm_next
 
@@ -1050,3 +1062,5 @@ _vm_op_jtab:
     .word .Lop_index_set            /* 0x18 OP_INDEX_SET */
     .word .Lop_get_field            /* 0x19 OP_GET_FIELD */
     .word .Lop_set_field            /* 0x1A OP_SET_FIELD */
+    .word .Lop_const_false          /* 0x1B OP_CONST_FALSE */
+    .word .Lop_const_true           /* 0x1C OP_CONST_TRUE */

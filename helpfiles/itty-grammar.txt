@@ -26,6 +26,8 @@ Notation:
   if             = "if" ;
   else           = "else" ;
   while          = "while" ;
+  true           = "true" ;
+  false          = "false" ;
 
   lparen         = "(" ;
   rparen         = ")" ;
@@ -101,8 +103,8 @@ Lexical helpers (not standalone tokens):
                    { lparen [ expr { comma expr } ] rparen
                    | lbrack expr rbrack
                    | dot id } ;
-  primary        = id | int_literal | string_literal | funexpr
-                 | lparen expr rparen ;
+  primary        = id | int_literal | string_literal | true | false
+                 | funexpr | lparen expr rparen ;
   funexpr        = fun lparen [ id { comma id } ] rparen
                    lcurly stmts rcurly ;
 

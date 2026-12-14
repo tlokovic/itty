@@ -334,7 +334,7 @@ src_vm4_end:
 exp_vm4:        .asciz "3:Xello-world"
 
 src_vm_dot:
-    .ascii "imp s \"std\"; imp op \"opfuncs\"; var m = s.map(\"a\", 1); m.b = 2; m.a = 10; if (1) { var op = m; op.a = 30; s.print(op.a, \",\"); } s.print(op.add(m.a, m.b), \",\", s.mgetdef(m, \"z\", 9));"
+    .ascii "imp s \"std\"; imp op \"opfuncs\"; var m = s.map(\"a\", 1); m.b = 2; m.a = 10; if (true) { var op = m; op.a = 30; s.print(op.a, \",\"); } s.print(op.add(m.a, m.b), \",\", s.mgetdef(m, \"z\", 9));"
 src_vm_dot_end:
 exp_vm_dot:     .asciz "30,32,9"
 

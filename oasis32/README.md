@@ -138,6 +138,8 @@ Heap Object Header (tag 101, bit 7 = 1, stored at -3(ptr)):
 | `0x05` | `VAL_UNINIT` | Uninitialized `var` slot sentinel (triggers `ERR_NAME` on read/assign). |
 | `0x0D` | `VAL_EMPTY_BUF` | Sentinel for 0-capacity `Str`/`Vec` backing buffer (and module-scope `parent_env`). |
 | `(id << 8) \| 0x15` | `VAL_BUILTIN` | Standard library function ID (`0..N-1`); indexes a jump table in `.rodata`. |
+| `0x1D` | `VAL_FALSE` | Boolean `false` (strict boolean type). |
+| `0x25` | `VAL_TRUE` | Boolean `true` (strict boolean type). |
 
 #### Heap Objects (`tag = 011`, Header at `-3(p)`, Payload Word 0 at `+1(p)`)
 | Class (`P`) | Subtype | Name | Payload Layout | Aligned Size | Notes |
@@ -159,7 +161,7 @@ When `len == cap`, allocate a new `RawBuf` (min 8 B, else `cap * 2`) or `ValBuf`
 ### 5.1 Lexer (`itty_lex`)
 Operates over a module's raw CP437 byte buffer tracking `(line, col)`:
 - **Whitespace & Comments:** `0x09`, `0x0A`, `0x0D`, `0x20`; `//` skips any bytes to `0x0A` or EOF; lone `/` -> `ERR_LEX`. Outside strings/comments, bytes outside `0x21..0x7E` -> `ERR_LEX`.
-- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 7 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`).
+- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 9 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`, `true`, `false`).
 - **31-bit signed integer literals (`[ "-" ] digit { digit }`):**
   - `-` must immediately precede a digit (`ERR_LEX` otherwise); base 10 only.
   - Accumulate `acc` as `uint32_t` with limit `1073741823` (positive) or `1073741824` (`0x40000000`, negative). Before each digit `d`: check `acc > 107374182` or `(acc == 107374182 && d > limit_last_digit)` -> `ERR_LEX`.
@@ -208,7 +210,7 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_GET_MOD` | 3 B | `m8, s8` | Load `mod_envs[m].slot[s]`; check `!= VAL_UNINIT`; push. |
 | `OP_PUSH_ENV` | 2 B | `u8` | Allocate `Env(cur_env, u8)` filled with `VAL_UNINIT`; set `cur_env`. |
 | `OP_JMP` | 3 B | `s16` | `ip += s16` (signed byte offset). |
-| `OP_JMP_IF_FALSE` | 3 B | `s16` | Pop cond; check `(cond & 1) == 0` (`ERR_TYPE`); if `cond == 0`, `ip += s16`. |
+| `OP_JMP_IF_FALSE` | 3 B | `s16` | Pop cond; require `VAL_TRUE`/`VAL_FALSE` (`ERR_TYPE` otherwise); if `VAL_FALSE`, `ip += s16`. |
 | `OP_CALL` | 2 B | `u8` | Call with `argc = u8` args above `callee` on `vstack`. |
 | `OP_UNOP` | 2 B | `u8` | Unary operator (`bi_id`). |
 | `OP_BINOP` | 2 B | `u8` | Binary operator (`bi_id`). |
@@ -216,6 +218,8 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_INDEX_SET` | 1 B | — | Pop `val`, `key`, `obj`; store `obj[key] = val`. |
 | `OP_GET_FIELD` | 3 B | `u16` | Pop `map`; push `map[cstrs[u16]]` (zero-alloc raw-slice lookup). |
 | `OP_SET_FIELD` | 3 B | `u16` | Pop `val`, `map`; set `map[cstrs[u16]] = val` (allocs `Str` key only on new insert). |
+| `OP_CONST_FALSE` | 1 B | — | Push immediate `VAL_FALSE` (`0x1D`). |
+| `OP_CONST_TRUE` | 1 B | — | Push immediate `VAL_TRUE` (`0x25`). |
 
 ---
 

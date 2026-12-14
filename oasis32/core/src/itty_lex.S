@@ -406,7 +406,7 @@ itty_lex_next:
 .Llex_id_done:
     sub     t2, s2, t1                      /* len */
 
-    /* Match 7 keywords by length (2, 3, 4, 5) */
+    /* Match 9 keywords by length (2, 3, 4, 5) */
     li      t3, 2
     beq     t2, t3, .Lkw_len2
     li      t3, 3
@@ -471,7 +471,7 @@ itty_lex_next:
 .Lkw_len4:
     lbu     t3, 0(t1)
     li      t4, 'e'
-    bne     t3, t4, .Llex_emit_id
+    bne     t3, t4, .Lkw_true
     lbu     t3, 1(t1)
     li      t4, 'l'
     bne     t3, t4, .Llex_emit_id
@@ -483,11 +483,25 @@ itty_lex_next:
     bne     t3, t4, .Llex_emit_id
     li      t0, TOK_KW_ELSE
     j       .Llex_emit_kw
+.Lkw_true:
+    li      t4, 't'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 1(t1)
+    li      t4, 'r'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 2(t1)
+    li      t4, 'u'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 3(t1)
+    li      t4, 'e'
+    bne     t3, t4, .Llex_emit_id
+    li      t0, TOK_KW_TRUE
+    j       .Llex_emit_kw
 
 .Lkw_len5:
     lbu     t3, 0(t1)
     li      t4, 'w'
-    bne     t3, t4, .Llex_emit_id
+    bne     t3, t4, .Lkw_false
     lbu     t3, 1(t1)
     li      t4, 'h'
     bne     t3, t4, .Llex_emit_id
@@ -501,6 +515,23 @@ itty_lex_next:
     li      t4, 'e'
     bne     t3, t4, .Llex_emit_id
     li      t0, TOK_KW_WHILE
+    j       .Llex_emit_kw
+.Lkw_false:
+    li      t4, 'f'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 1(t1)
+    li      t4, 'a'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 2(t1)
+    li      t4, 'l'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 3(t1)
+    li      t4, 's'
+    bne     t3, t4, .Llex_emit_id
+    lbu     t3, 4(t1)
+    li      t4, 'e'
+    bne     t3, t4, .Llex_emit_id
+    li      t0, TOK_KW_FALSE
     j       .Llex_emit_kw
 
 .Llex_emit_kw:

@@ -1032,11 +1032,10 @@ _parse_or:
     bne     t0, t1, .Lpor_ok
     mv      a0, s0; call _p_advance; bnez a0, .Lpor_ret
 
-    /* if lhs == 0 -> try_b; else push 1; jmp end */
+    /* if lhs == false -> try_b; else push true; jmp end */
     mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpor_ea1
     mv      s1, a0                  /* j_try_b */
-    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
-    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_CONST_TRUE; call _emit_u8; bnez a0, .Lpor_ret
     mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpor_ea1
     mv      s2, a0                  /* j_end1 */
 
@@ -1045,14 +1044,12 @@ _parse_or:
 
     mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpor_ea1
     mv      s1, a0                  /* j_false */
-    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
-    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_CONST_TRUE; call _emit_u8; bnez a0, .Lpor_ret
     mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpor_ea1
     mv      s3, a0                  /* j_end2 */
 
     mv      a0, s0; mv a1, s1; call _patch_jmp; bnez a0, .Lpor_ret
-    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpor_ret
-    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpor_ret
+    mv      a0, s0; li a1, OP_CONST_FALSE; call _emit_u8; bnez a0, .Lpor_ret
 
     mv      a0, s0; mv a1, s2; call _patch_jmp; bnez a0, .Lpor_ret
     mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpor_ret
@@ -1087,21 +1084,19 @@ _parse_and:
     bne     t0, t1, .Lpand_ok
     mv      a0, s0; call _p_advance; bnez a0, .Lpand_ret
 
-    /* if lhs == 0 -> false; eval rhs; if rhs == 0 -> false; push 1; jmp end; false: push 0 */
+    /* if lhs == false -> false; eval rhs; if rhs == false -> false; push true; jmp end; false: push false */
     mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpand_ea1
     mv      s1, a0                  /* j_false1 */
     mv      a0, s0; call _parse_eq; bnez a0, .Lpand_ret
     mv      a0, s0; li a1, OP_JMP_IF_FALSE; call _emit_jmp; bnez a1, .Lpand_ea1
     mv      s2, a0                  /* j_false2 */
-    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpand_ret
-    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, OP_CONST_TRUE; call _emit_u8; bnez a0, .Lpand_ret
     mv      a0, s0; li a1, OP_JMP;      call _emit_jmp; bnez a1, .Lpand_ea1
     mv      s3, a0                  /* j_end */
 
     mv      a0, s0; mv a1, s1; call _patch_jmp; bnez a0, .Lpand_ret
     mv      a0, s0; mv a1, s2; call _patch_jmp; bnez a0, .Lpand_ret
-    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpand_ret
-    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpand_ret
+    mv      a0, s0; li a1, OP_CONST_FALSE; call _emit_u8; bnez a0, .Lpand_ret
     mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpand_ret
     j       .Lpand_loop
 .Lpand_ok:
@@ -1383,6 +1378,10 @@ _parse_postfix:
     beq     t0, t1, .Lpex_int
     li      t1, TOK_STR
     beq     t0, t1, .Lpex_str
+    li      t1, TOK_KW_TRUE
+    beq     t0, t1, .Lpex_true
+    li      t1, TOK_KW_FALSE
+    beq     t0, t1, .Lpex_false
     li      t1, TOK_KW_FUN
     beq     t0, t1, .Lpex_fun
     li      a0, ITTY_ERR_SYNTAX
@@ -1448,6 +1447,22 @@ _parse_postfix:
     mv      a1, s1
     call    _emit_u16
     bnez    a0, .Lpex_done
+    j       .Lpex_calls
+
+.Lpex_true:
+    li      s1, OP_CONST_TRUE
+    j       .Lpex_bool
+.Lpex_false:
+    li      s1, OP_CONST_FALSE
+.Lpex_bool:
+    mv      a0, s0
+    call    _p_advance
+    bnez    a0, .Lpex_ret
+    mv      a0, s0
+    mv      a1, s1
+    call    _emit_u8
+    bnez    a0, .Lpex_ret
+    sw      zero, COMP_OFF_LAST_EXPR_KIND(s0)
     j       .Lpex_calls
 
 /* --- funexpr: 'fun' '(' [id {',' id}] ')' '{' stmts '}' --- */

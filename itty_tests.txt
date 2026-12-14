@@ -274,7 +274,7 @@ var x = (1;
 @TEST syntax_err_else_if
 imp "std";
 print("SHOULD_NOT_PRINT\n");
-if (1) {} else if (1) {}
+if (true) {} else if (true) {}
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
@@ -391,7 +391,7 @@ print(gt(1073741823, -1073741824), gt(2, 2), gt(1, 2), ",");
 print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-100,110,100,110
+truefalsefalse,truetruefalse,truefalsefalse,truetruefalse
 @END_TEST
 
 @TEST arith_err_add_overflow
@@ -524,55 +524,55 @@ shr_u(1, -1);
 @TEST booleans_and_control_flow
 imp "std";
 imp "opfuncs";
-if (-5) { print("T"); } else { print("F"); }
-if (0) { print("T"); } else { print("F"); }
-print(and(2, -3, 1), and(2, 0, 1), or(0, 0, -9), or(0, 0), not(0), not(-9), "\n");
+if (true) { print("T"); } else { print("F"); }
+if (false) { print("T"); } else { print("F"); }
+print(and(true, true, true), and(true, false, true), or(false, false, true), or(false, false), not(false), not(true), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-TF101010
+TFtruefalsetruefalsetruefalse
 @END_TEST
 
 @TEST booleans_eager_evaluation
 imp "std";
 imp "opfuncs";
 var side = fun(tag, v) { print(tag); ret v; };
-print(and(side("a", 0), side("b", 1)), ",");
-print(or(side("c", 1), side("d", 0)), "\n");
+print(and(side("a", false), side("b", true)), ",");
+print(or(side("c", true), side("d", false)), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-ab0,cd1
+abfalse,cdtrue
 @END_TEST
 
-@TEST ctrl_err_if_non_int
+@TEST ctrl_err_if_non_bool
 imp "std";
 if ("") {}
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST ctrl_err_while_non_int
+@TEST ctrl_err_while_non_bool
 imp "std";
 while (vec()) {}
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST ctrl_err_and_non_int_second_arg
+@TEST ctrl_err_and_non_bool_second_arg
 imp "opfuncs";
-and(0, "x");
+and(false, "x");
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST ctrl_err_or_non_int_second_arg
+@TEST ctrl_err_or_non_bool_second_arg
 imp "std";
 imp "opfuncs";
-or(1, vec());
+or(true, vec());
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST ctrl_err_not_non_int
+@TEST ctrl_err_not_non_bool
 imp "opfuncs";
 not("");
 @EXPECT_RC ERR_TYPE
@@ -703,7 +703,7 @@ var p = vpop(v);
 print(eq(p, v), ",", vlen(v), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-2,10,hi;0,0,3,-7,1;1,2
+2,10,hi;0,0,3,-7,true;true,2
 @END_TEST
 
 @TEST vector_err_vget_neg
@@ -745,13 +745,14 @@ imp "std";
 var f = fun() { ret 0; };
 var v = vec();
 var s = "a";
-print(isint(1), isint(s), isint(v), isint(f), isint(print), ",");
+print(isbool(true), isbool(false), isbool(1), isbool(s), isbool(v), isbool(f), ",");
+print(isint(1), isint(true), isint(s), isint(v), isint(f), isint(print), ",");
 print(isstr(1), isstr(s), isstr(v), isstr(f), isstr(print), ",");
 print(isvec(1), isvec(s), isvec(v), isvec(f), isvec(print), ",");
 print(isfun(1), isfun(s), isfun(v), isfun(f), isfun(print), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-10000,01000,00100,00011
+truetruefalsefalsefalsefalse,truefalsefalsefalsefalsefalse,falsetruefalsefalsefalse,falsefalsetruefalsefalse,falsefalsefalsetruetrue
 @END_TEST
 
 @TEST equality_semantics
@@ -770,7 +771,7 @@ print(eq(f, f), ne(f, f), eq(print, print), ne(print, print), eq(f, print), ",")
 print(eq(0, ""), eq(0, vec()), eq("", vec()), eq(f, 0), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-101,100,101,01010,0000
+truefalsetrue,truefalsefalse,truefalsetrue,falsetruefalsetruefalse,falsefalsefalsefalse
 @END_TEST
 
 # ---------------------------------------------------------------------------
@@ -804,7 +805,7 @@ var x = x;
 
 @TEST scope_err_inner_shadow_uninit_read
 var x = 1;
-if (1) {
+if (true) {
   var y = x;
   var x = 2;
 }
@@ -814,7 +815,7 @@ if (1) {
 
 @TEST scope_err_inner_shadow_uninit_assign
 var x = 1;
-if (1) {
+if (true) {
   x = 2;
   var x = 3;
 }
@@ -850,12 +851,12 @@ var f = fun(a) { var a = 1; ret a; };
 @TEST nested_shadowing_preserves_outer
 imp "std";
 var x = 1;
-if (1) {
+if (true) {
   var x = 2;
   print(x, ",");
 }
 var f = fun(x) {
-  if (1) {
+  if (true) {
     var x = 4;
     print(x, ",");
   }
@@ -951,7 +952,7 @@ ret 0;
 @END_TEST
 
 @TEST call_err_ret_in_top_level_if
-if (1) { ret 0; }
+if (true) { ret 0; }
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
@@ -1112,7 +1113,7 @@ imp "std";
 imp "opfuncs";
 imp "m.ity";
 vpush(shared_vec, 42);
-if (1) {
+if (true) {
   var x = 10;
   x = 20;
   print(x, ",");
@@ -1217,7 +1218,7 @@ var ok = ge(plen, 8);
 var i = 0;
 while (and(ok, lt(i, 8))) {
   if (ne(sget(p0, add(sub(plen, 8), i)), sget(suffix, i))) {
-    ok = 0;
+    ok = false;
   }
   i = add(i, 1);
 }
@@ -1227,7 +1228,7 @@ vpush(a1, "extra");
 print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-1,3,hello,world,1;Xello,4,extra
+true,3,hello,world,true;Xello,4,extra
 @END_TEST
 
 @TEST sys_err_argv_extra_arg
@@ -1245,10 +1246,10 @@ argv(0);
 imp "std";
 print(1 + 2 * 3, ",", (1 + 2) * 3, ",", 10 - 3 - 2, ",", 20 / 3 / 2, ",");
 print(-7 / 2, ",", -7 % 2, ",", 7 % -2, ",", -1073741824 % -1, ",");
-print(-2 * -3, ",", --5, ",", !0, ",", !5, ",", !!5, "\n");
+print(-2 * -3, ",", --5, ",", !false, ",", !true, ",", !!true, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-7,9,5,3,-3,-1,1,0,6,5,1,0,1
+7,9,5,3,-3,-1,1,0,6,5,true,false,true
 @END_TEST
 
 @TEST ops_comparisons_and_equality
@@ -1260,20 +1261,20 @@ print(1 < 2, 2 < 2, 2 <= 2, 3 <= 2, 3 > 2, 2 > 2, 2 >= 2, 1 >= 2, ",");
 print(5 == 5, 5 != 5, "ab" == "ab", "ab" != "ac", v1 == v1, v1 == v2, f == f, 0 == "", "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-10101010,10111000
+truefalsetruefalsetruefalsetruefalse,truefalsetruetruetruefalsefalsefalse
 @END_TEST
 
 @TEST ops_short_circuit_logic
 imp "std";
 var log = fun(tag, v) { print(tag); ret v; };
-print(log("a", 0) && log("b", 1), ",");
-print(log("c", 2) && log("d", -3), ",");
-print(log("e", 5) || log("f", 0), ",");
-print(log("g", 0) || log("h", 0), ",");
-print(0 && "skipped_non_int", ",", 1 || "skipped_non_int", "\n");
+print(log("a", false) && log("b", true), ",");
+print(log("c", true) && log("d", true), ",");
+print(log("e", true) || log("f", false), ",");
+print(log("g", false) || log("h", false), ",");
+print(false && "skipped_non_bool", ",", true || "skipped_non_bool", "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-a0,cd1,e1,gh0,0,1
+afalse,cdtrue,etrue,ghfalse,false,true
 @END_TEST
 
 @TEST ops_readme_style_with_operators
@@ -1331,7 +1332,7 @@ var x = 1 + "a";
 @END_TEST
 
 @TEST ops_err_type_and_rhs
-var x = 1 && "a";
+var x = true && "a";
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
@@ -1356,7 +1357,7 @@ print(mhas(m, "x"), mhas(m, "z"), ",", mgetdef(m, "z", -99), ",", mgetdef(m, "x"
 print(m, ",", fmt(m), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-1000,4,30,20,one,str_one,10,-99,30,<map>,<map>
+truefalsefalsefalse,4,30,20,one,str_one,truefalse,-99,30,<map>,<map>
 @END_TEST
 
 @TEST map_mutation_delete_and_rehash
@@ -1385,7 +1386,7 @@ while (j < 25) {
 print(sum, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-50,1010,48,00,31750
+50,truefalsetruefalse,48,falsefalse,31750
 @END_TEST
 
 @TEST map_string_key_snapshot_and_mkeys
@@ -1402,7 +1403,7 @@ sset(vget(ks, 0), 0, 88);
 print(mhas(m, "abc"), mhas(m, "Xbc"), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-10,42,1,abc,10
+truefalse,42,1,abc,truefalse
 @END_TEST
 
 @TEST map_equality_and_cycle
@@ -1414,7 +1415,7 @@ mset(m1, "self", m1);
 print(eq(m1, m1), eq(m1, m2), m1 == m1, m1 == m2, m1 != m2, ",", mget(m1, "self") == m1, "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-10101,1
+truefalsetruefalsetrue,true
 @END_TEST
 
 @TEST map_err_odd_args
@@ -1497,12 +1498,12 @@ print(fns[0](5), ",", fns[1](5), "\n");
 var m = map("k", 7);
 var getm = fun() { ret m; };
 getm()["k"] = 77;
-print(m["k"], ",", -grid[0][0], ",", !0, ",", !grid[0][0], "\n");
+print(m["k"], ",", -grid[0][0], ",", !false, ",", !(grid[0][0] == 1), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
 1,20,30,4
 6,10
-77,-1,1,0
+77,-1,true,false
 @END_TEST
 
 @TEST index_eval_order
@@ -1603,10 +1604,10 @@ var obj = map("cfg", cfg, "arr", vec(map("v", 7)), "fn", fun(a) { ret a * 3; });
 var get_obj = fun() { ret obj; };
 get_obj().cfg.port = 8080;
 obj.arr[0].v = 77;
-print(obj.cfg.port, ",", obj.arr[0].v, ",", obj.fn(5), ",", -obj.arr[0].v, ",", !obj.cfg.port, "\n");
+print(obj.cfg.port, ",", obj.arr[0].v, ",", obj.fn(5), ",", -obj.arr[0].v, ",", !(obj.cfg.port == 8080), "\n");
 @EXPECT_RC 0
 @EXPECT_OUTPUT
-30,20,40;8080,77,15,-77,0
+30,20,40;8080,77,15,-77,false
 @END_TEST
 
 @TEST dot_map_eval_order
@@ -1786,7 +1787,7 @@ var m = 2;
 imp "std";
 imp m "mod.ity";
 print(m.x, ",");
-if (1) {
+if (true) {
   var m = map("x", 20);
   m.x = 21;
   print(m.x, ",");
@@ -1796,11 +1797,11 @@ var f = fun(m) {
   ret m.x + m.y;
 };
 print(f(map("x", 2)), ",");
-var done = 0;
+var done = false;
 while (!done) {
   var m = map("x", 40);
   print(m.x, ",");
-  done = 1;
+  done = true;
 }
 var hoisted = fun() {
   var g = fun() { ret m.x; };
@@ -1818,7 +1819,7 @@ var x = 10;
 @TEST dot_module_err_hoisted_shadow_uninit
 imp "std";
 imp m "mod.ity";
-if (1) {
+if (true) {
   var v = m.x;
   var m = map("x", 1);
 }
@@ -1866,5 +1867,132 @@ imp "sys";
 @TEST stdlib_err_removed_val
 imp "val";
 @EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 16. Strict Booleans (true / false)
+# ---------------------------------------------------------------------------
+
+@TEST bool_literals_fmt_and_equality
+imp "std";
+imp "opfuncs";
+print(true, ",", false, ",", fmt(true, "|", false), ";");
+print(true == true, false == false, true == false, true != false, ";");
+print(true == 1, false == 0, true != 1, false != 0, eq(true, 1), eq(false, 0), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+true,false,true|false;truetruefalsetrue;falsefalsetruetruefalsefalse
+@END_TEST
+
+@TEST bool_short_circuit_skips_non_bool_int
+imp "std";
+print(false && 1, ",", true || 1, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+false,true
+@END_TEST
+
+@TEST bool_err_if_int
+if (1) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_while_int
+while (0) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_and_lhs_int
+var x = 1 && true;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_and_rhs_int
+var x = true && 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_or_lhs_int
+var x = 0 || true;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_or_rhs_int
+var x = false || 0;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_bang_int
+var x = !0;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_opfuncs_and_int
+imp "opfuncs";
+and(false, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_opfuncs_or_int
+imp "opfuncs";
+or(true, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_opfuncs_not_int
+imp "opfuncs";
+not(0);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_map_key_literal
+imp "std";
+var m = map(true, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_map_key_index
+imp "std";
+var m = map();
+m[false] = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_arith_add
+var x = true + 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_cmp_lt
+var x = false < true;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_syntax_var_true
+var true = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bool_err_syntax_dot_false
+imp "std";
+var m = map();
+m.false = 1;
+@EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
