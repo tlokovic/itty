@@ -148,7 +148,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Track source line on `CompFixup`, `CompVar`, `CompImp`, and deferred Phase 1 errors (0 B runtime cost), and emit `ERROR: <ERR_*> at <file>:<line>\n` via `host_ops->write_error` in `itty_compile`.
   - Wire `ittyc.S`'s `host_ops->write_error` to `DOS_CONSOLE_PUTS` + `/tmp/ittycrash`, update unit tests & `oasis32/README.md`, and verify `ittytest`, `ittyc`, and `/tmp/ittycrash` on Oasis32.
 
-### Language Evolution — Ergonomics & Control Flow (Queued)
+### Language Evolution — Ergonomics & Control Flow
 
 *(Follow the standard 4-stage workflow per feature: align/spec in `helpfiles/` → conformance tests in `itty_tests.txt` → Python reference in `python/itty.py` → Oasis32 RV32 asm in `oasis32/` + hardware `ittytest` confirmation.)*
 
@@ -167,11 +167,11 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 - [x] **Add `else if` chaining:**
   - Allow `if (c1) { ... } else if (c2) { ... } else { ... }` (arbitrary chaining; desugars to `else { if (c2) { ... } }`, keeping `{ ... }` mandatory on bodies).
   - Note: existing test `syntax_err_else_if` in `itty_tests.txt` must be replaced with valid `else if` tests (and verify `else` without `{` or `if` is still `ERR_SYNTAX`).
-- [ ] **Add `break` and `continue`:**
+- [x] **Add `break` and `continue`:**
   - New keywords `break` and `continue` (`break;` / `continue;` statements inside loops).
   - **Agreed error code:** `break`/`continue` outside a loop (or across a `fun` boundary inside a loop) produces `ERR_SYNTAX` (caught statically at parse time).
   - **Oasis32 note:** must emit the right number of `OP_POP_ENV`s for any enclosing `if`/`else` block frames that have `has_env` (bit 1 of `CSCOPE_OFF_IS_FUN`) before jumping to the loop exit / loop header, and patch forward `break` jumps cleanly (compile-time loop stack in `CompCtx` scratch).
-- [ ] **Add unified `for (... in ...)` loop** *(depends on `bool`, `null` & `break`/`continue`)*:
+- [x] **Add unified `for (... in ...)` loop** *(depends on `bool`, `null` & `break`/`continue`)*:
   - New keywords `for`, `in`, and `by` (plus `..` token `TOK_DOTDOT` in lexer, syntax-only inside `for` header so no Range heap object is needed).
   - Four agreed forms (all give each iteration a fresh lexical scope frame for closures, and `continue` safely advances the loop):
     1. `for (i in m..M [by s]) { ... }` — half-open integer range (`s` defaults to `1`; `ERR_TYPE` if `m`/`M`/`s` not ints; `s == 0` → `ERR_DOMAIN`; `s > 0` runs while `i < M`; `s < 0` runs while `i > M`, supporting descending ranges like `10..0 by -1`; zero heap allocation).

@@ -22,6 +22,9 @@ KEYWORDS = frozenset(
         "if",
         "else",
         "while",
+        "for",
+        "in",
+        "by",
         "break",
         "continue",
         "true",
@@ -98,7 +101,6 @@ _PUNCT = {
     ord("{"): "{",
     ord("}"): "}",
     ord(","): ",",
-    ord("."): ".",
     ord(";"): ";",
     ord("+"): "+",
     ord("-"): "-",
@@ -167,7 +169,17 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
                 ERR_LEX,
             )
 
-        # Two-char / ambiguous operators: ==, =, !=, !, <=, <, >=, >, &&, ||
+        # Two-char / ambiguous operators: .., ., ==, =, !=, !, <=, <, >=, >, &&, ||
+        if b == 0x2E:  # '.'
+            if i + 1 < n and src[i + 1] == 0x2E:
+                tokens.append(Token("..", "..", line, col))
+                i += 2
+                col += 2
+            else:
+                tokens.append(Token(".", ".", line, col))
+                i += 1
+                col += 1
+            continue
         if b == 0x3D:  # '='
             if i + 1 < n and src[i + 1] == 0x3D:
                 tokens.append(Token("==", "==", line, col))
@@ -423,6 +435,27 @@ class WhileStmt:
 
 
 @dataclass(slots=True)
+class ForRangeStmt:
+    var_name: str
+    start: Any
+    end: Any
+    step: Any | None
+    body: Block
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
+class ForIterStmt:
+    var1: str
+    var2: str | None
+    iterable: Any
+    body: Block
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
 class BreakStmt:
     line: int
     col: int
@@ -648,6 +681,66 @@ class Parser:
                 self.loop_depth -= 1
             self.expect("}")
             return WhileStmt(cond, Block(body_stmts, body_vars), tok.line, tok.col)
+        if kind == "for":
+            self.advance()
+            self.expect("(")
+            v1_tok = self.expect("id")
+            v2_tok: Token | None = None
+            if self.peek().kind == ",":
+                self.advance()
+                v2_tok = self.expect("id")
+                if v2_tok.value == v1_tok.value:
+                    raise IttyError(
+                        f"{self.filename}:{v2_tok.line}:{v2_tok.col}: duplicate loop variable '{v2_tok.value}'",
+                        ERR_NAME,
+                    )
+            self.expect("in")
+            first_expr = self.parse_expr()
+            if v2_tok is None and self.peek().kind == "..":
+                self.advance()
+                end_expr = self.parse_expr()
+                step_expr: Any | None = None
+                if self.peek().kind == "by":
+                    self.advance()
+                    step_expr = self.parse_expr()
+                self.expect(")")
+                self.expect("{")
+                self.loop_depth += 1
+                try:
+                    body_stmts, body_vars = self.parse_stmts(
+                        "}", in_fun=in_fun, initial_decls=[v1_tok.value]
+                    )
+                finally:
+                    self.loop_depth -= 1
+                self.expect("}")
+                return ForRangeStmt(
+                    v1_tok.value,
+                    first_expr,
+                    end_expr,
+                    step_expr,
+                    Block(body_stmts, body_vars),
+                    tok.line,
+                    tok.col,
+                )
+            self.expect(")")
+            self.expect("{")
+            init_decls = [v1_tok.value] if v2_tok is None else [v1_tok.value, v2_tok.value]
+            self.loop_depth += 1
+            try:
+                body_stmts, body_vars = self.parse_stmts(
+                    "}", in_fun=in_fun, initial_decls=init_decls
+                )
+            finally:
+                self.loop_depth -= 1
+            self.expect("}")
+            return ForIterStmt(
+                v1_tok.value,
+                v2_tok.value if v2_tok is not None else None,
+                first_expr,
+                Block(body_stmts, body_vars),
+                tok.line,
+                tok.col,
+            )
         if kind == "break":
             if self.loop_depth == 0:
                 raise IttyError(
@@ -1816,6 +1909,114 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
                     break
                 except _ContinueSignal:
                     continue
+        elif t is ForRangeStmt:
+            cur = _expect_int("for", eval_expr(stmt.start, env))
+            end = _expect_int("for", eval_expr(stmt.end, env))
+            step = (
+                _expect_int("for", eval_expr(stmt.step, env))
+                if stmt.step is not None
+                else 1
+            )
+            if step == 0:
+                raise IttyError("for range step cannot be 0", ERR_DOMAIN)
+            while (cur < end) if step > 0 else (cur > end):
+                slots: dict[str, Any] = {name: _UNINIT for name in stmt.body.var_names}
+                slots[stmt.var_name] = cur
+                iter_env = Env(slots, env)
+                try:
+                    exec_stmts(stmt.body.stmts, iter_env)
+                except _BreakSignal:
+                    break
+                except _ContinueSignal:
+                    pass
+                cur += step
+        elif t is ForIterStmt:
+            iterable = eval_expr(stmt.iterable, env)
+            it_t = type(iterable)
+            if it_t is list:
+                idx = 0
+                while idx < len(iterable):
+                    val = iterable[idx]
+                    slots = {name: _UNINIT for name in stmt.body.var_names}
+                    if stmt.var2 is None:
+                        slots[stmt.var1] = val
+                    else:
+                        slots[stmt.var1] = idx
+                        slots[stmt.var2] = val
+                    idx += 1
+                    try:
+                        exec_stmts(stmt.body.stmts, Env(slots, env))
+                    except _BreakSignal:
+                        break
+                    except _ContinueSignal:
+                        continue
+            elif it_t is bytearray:
+                idx = 0
+                while idx < len(iterable):
+                    val = iterable[idx]
+                    slots = {name: _UNINIT for name in stmt.body.var_names}
+                    if stmt.var2 is None:
+                        slots[stmt.var1] = val
+                    else:
+                        slots[stmt.var1] = idx
+                        slots[stmt.var2] = val
+                    idx += 1
+                    try:
+                        exec_stmts(stmt.body.stmts, Env(slots, env))
+                    except _BreakSignal:
+                        break
+                    except _ContinueSignal:
+                        continue
+            elif it_t is dict:
+                for raw_k, val in list(iterable.items()):
+                    slots = {name: _UNINIT for name in stmt.body.var_names}
+                    if stmt.var2 is None:
+                        slots[stmt.var1] = val
+                    else:
+                        kind, raw = raw_k
+                        slots[stmt.var1] = raw if kind == 0 else bytearray(raw)
+                        slots[stmt.var2] = val
+                    try:
+                        exec_stmts(stmt.body.stmts, Env(slots, env))
+                    except _BreakSignal:
+                        break
+                    except _ContinueSignal:
+                        continue
+            elif it_t is Closure or it_t is BuiltinFun:
+                if stmt.var2 is not None:
+                    raise IttyError(
+                        "2-variable for loop cannot iterate a function generator",
+                        ERR_TYPE,
+                    )
+                while True:
+                    if it_t is BuiltinFun:
+                        val = iterable.fn([])
+                    else:
+                        if len(iterable.params) != 0:
+                            raise IttyError(
+                                f"function expects {len(iterable.params)} argument(s), got 0",
+                                ERR_CALL,
+                            )
+                        cslots: dict[str, Any] = {
+                            name: _UNINIT for name in iterable.body.var_names
+                        }
+                        try:
+                            exec_stmts(iterable.body.stmts, Env(cslots, iterable.env))
+                            val = None
+                        except _ReturnSignal as ret:
+                            val = ret.value
+                    if val is None:
+                        break
+                    slots = {name: _UNINIT for name in stmt.body.var_names}
+                    slots[stmt.var1] = val
+                    try:
+                        exec_stmts(stmt.body.stmts, Env(slots, env))
+                    except _BreakSignal:
+                        break
+                    except _ContinueSignal:
+                        continue
+            else:
+                raise IttyError("for target is not iterable", ERR_TYPE)
         elif t is BreakStmt:
             raise _BreakSignal()
         elif t is ContinueStmt:

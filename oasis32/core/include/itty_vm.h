@@ -40,9 +40,9 @@
 
 /* Stack sizes */
 #define VM_VSTACK_BYTES_LARGE       8192    /* 2048 words */
-#define VM_CSTACK_BYTES_LARGE       4096    /* 512 frames */
+#define VM_CSTACK_BYTES_LARGE       6144    /* 512 frames * 12 B */
 #define VM_VSTACK_BYTES_SMALL       2048    /* 512 words (for small test arenas) */
-#define VM_CSTACK_BYTES_SMALL       1024    /* 128 frames */
+#define VM_CSTACK_BYTES_SMALL       1536    /* 128 frames * 12 B */
 #define VM_YIELD_INTERVAL           1024
 
 #endif /* ITTY_VM_H */

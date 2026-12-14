@@ -162,7 +162,7 @@ When `len == cap`, allocate a new `RawBuf` (min 8 B, else `cap * 2`) or `ValBuf`
 ### 5.1 Lexer (`itty_lex`)
 Operates over a module's raw CP437 byte buffer tracking `(line, col)`:
 - **Whitespace & Comments:** `0x09`, `0x0A`, `0x0D`, `0x20`; `//` skips any bytes to `0x0A` or EOF; lone `/` -> `ERR_LEX`. Outside strings/comments, bytes outside `0x21..0x7E` -> `ERR_LEX`.
-- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 12 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`, `break`, `continue`, `true`, `false`, `null`).
+- **Keywords vs. IDs:** `letter { letter | digit }`; match against the 15 keywords (`imp`, `fun`, `var`, `ret`, `if`, `else`, `while`, `for`, `in`, `by`, `break`, `continue`, `true`, `false`, `null`).
 - **31-bit signed integer literals (`[ "-" ] digit { digit }`):**
   - `-` must immediately precede a digit (`ERR_LEX` otherwise); base 10 only.
   - Accumulate `acc` as `uint32_t` with limit `1073741823` (positive) or `1073741824` (`0x40000000`, negative). Before each digit `d`: check `acc > 107374182` or `(acc == 107374182 && d > limit_last_digit)` -> `ERR_LEX`.
@@ -223,6 +223,10 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_CONST_TRUE` | 1 B | — | Push immediate `VAL_TRUE` (`0x25`). |
 | `OP_CONST_NULL` | 1 B | — | Push immediate `VAL_NULL` (`0x2D`). |
 | `OP_POP_ENVS` | 2 B | `u8` | Pop `cur_env = cur_env.parent` `u8` times (used by `break`/`continue`). |
+| `OP_FOR_RANGE_INIT` | 3 B | `s16` | Validate `[cur, end, step]` ints (`step != 0`); exit via `s16` if empty, else push `cur`. |
+| `OP_FOR_RANGE_STEP` | 3 B | `s16` | Advance `cur += step` (32-bit safe); if still in range push `cur` and jump `s16`, else fall through. |
+| `OP_FOR_ITER_NEXT` | 4 B | `u8, s16` | Advance `Vec`/`Str`/`Map`/`Fun` iterator (`u8` = 2-var flag); exit via `s16` when done. |
+| `OP_FOR_GEN_CHECK` | 3 B | `s16` | Exit via `s16` if 0-arg generator closure returned `VAL_NULL`. |
 
 ---
 

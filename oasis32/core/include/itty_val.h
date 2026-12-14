@@ -143,9 +143,10 @@
 #define ITTY_GC_OFF_SCRATCH3        0x3C
 #define ITTY_GC_CTX_SIZE            0x40
 
-/* Call stack frame layout (8 bytes per frame) */
+/* Call stack frame layout (12 bytes per frame) */
 #define ITTY_CFRAME_OFF_IP          0x00
 #define ITTY_CFRAME_OFF_ENV         0x04
-#define ITTY_CFRAME_SIZE            0x08
+#define ITTY_CFRAME_OFF_VSP         0x08
+#define ITTY_CFRAME_SIZE            0x0C
 
 #endif /* ITTY_VAL_H */

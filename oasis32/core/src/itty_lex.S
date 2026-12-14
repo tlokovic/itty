@@ -183,14 +183,14 @@ itty_lex_next:
     li      t1, '{'; li t2, TOK_LCURLY;  beq t0, t1, .Llex_punct
     li      t1, '}'; li t2, TOK_RCURLY;  beq t0, t1, .Llex_punct
     li      t1, ','; li t2, TOK_COMMA;   beq t0, t1, .Llex_punct
-    li      t1, '.'; li t2, TOK_DOT;     beq t0, t1, .Llex_punct
     li      t1, ';'; li t2, TOK_SEMI;    beq t0, t1, .Llex_punct
     li      t1, '+'; li t2, TOK_PLUS;    beq t0, t1, .Llex_punct
     li      t1, '-'; li t2, TOK_MINUS;   beq t0, t1, .Llex_punct
     li      t1, '*'; li t2, TOK_STAR;    beq t0, t1, .Llex_punct
     li      t1, '%'; li t2, TOK_PERCENT; beq t0, t1, .Llex_punct
 
-    /* --- 3b. Two-char / ambiguous operators: ==/=, !=/!, <=/<, >=/>, &&, || --- */
+    /* --- 3b. Two-char / ambiguous operators: ../., ==/=, !=/!, <=/<, >=/>, &&, || --- */
+    li      t1, '.'; beq t0, t1, .Llex_op_dot
     li      t1, '='; beq t0, t1, .Llex_op_eq
     li      t1, '!'; beq t0, t1, .Llex_op_bang
     li      t1, '<'; beq t0, t1, .Llex_op_lt
@@ -213,6 +213,11 @@ itty_lex_next:
     bnez    a0, .Llex_id
     j       .Llex_err
 
+.Llex_op_dot:
+    li      t2, TOK_DOT
+    li      t3, TOK_DOTDOT
+    li      t4, '.'
+    j       .Llex_opt_2ch
 .Llex_op_eq:
     li      t2, TOK_EQUAL
     li      t3, TOK_EQEQ
@@ -406,7 +411,7 @@ itty_lex_next:
 .Llex_id_done:
     sub     t2, s2, t1                      /* len */
 
-    /* Match 12 keywords by length (2, 3, 4, 5, 8) */
+    /* Match 15 keywords by length (2, 3, 4, 5, 8) */
     li      t3, 2
     beq     t2, t3, .Lkw_len2
     li      t3, 3
@@ -421,12 +426,24 @@ itty_lex_next:
 
 .Lkw_len2:
     lbu     t3, 0(t1)
-    li      t4, 'i'
-    bne     t3, t4, .Llex_emit_id
-    lbu     t3, 1(t1)
-    li      t4, 'f'
-    bne     t3, t4, .Llex_emit_id
+    lbu     t4, 1(t1)
+    li      t5, 'i'
+    bne     t3, t5, .Lkw_by
+    li      t5, 'f'
+    beq     t4, t5, .Lkw_hit_if
+    li      t5, 'n'
+    bne     t4, t5, .Llex_emit_id
+    li      t0, TOK_KW_IN
+    j       .Llex_emit_kw
+.Lkw_hit_if:
     li      t0, TOK_KW_IF
+    j       .Llex_emit_kw
+.Lkw_by:
+    li      t5, 'b'
+    bne     t3, t5, .Llex_emit_id
+    li      t5, 'y'
+    bne     t4, t5, .Llex_emit_id
+    li      t0, TOK_KW_BY
     j       .Llex_emit_kw
 
 .Lkw_len3:
@@ -446,10 +463,17 @@ itty_lex_next:
     li      t6, 'f'
     bne     t3, t6, .Lkw_var
     li      t6, 'u'
-    bne     t4, t6, .Llex_emit_id
+    bne     t4, t6, .Lkw_for
     li      t6, 'n'
     bne     t5, t6, .Llex_emit_id
     li      t0, TOK_KW_FUN
+    j       .Llex_emit_kw
+.Lkw_for:
+    li      t6, 'o'
+    bne     t4, t6, .Llex_emit_id
+    li      t6, 'r'
+    bne     t5, t6, .Llex_emit_id
+    li      t0, TOK_KW_FOR
     j       .Llex_emit_kw
 .Lkw_var:
     li      t6, 'v'

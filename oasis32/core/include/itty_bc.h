@@ -88,6 +88,10 @@
 #define OP_CONST_TRUE               0x1C        /* 1B: push ITTY_VAL_TRUE */
 #define OP_CONST_NULL               0x1D        /* 1B: push ITTY_VAL_NULL */
 #define OP_POP_ENVS                 0x1E        /* 2B: u8 n -> pop cur_env n times */
+#define OP_FOR_RANGE_INIT           0x1F        /* 3B: s16 exit -> check [cur,end,step] */
+#define OP_FOR_RANGE_STEP           0x20        /* 3B: s16 top -> advance [cur,end,step] */
+#define OP_FOR_ITER_NEXT            0x21        /* 4B: u8 two_vars, s16 exit -> next item */
+#define OP_FOR_GEN_CHECK            0x22        /* 3B: s16 exit -> exit if gen returned null */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -198,6 +202,10 @@
 #define TOK_KW_NULL                 37          /* null */
 #define TOK_KW_BREAK                38          /* break */
 #define TOK_KW_CONTINUE             39          /* continue */
+#define TOK_KW_FOR                  40          /* for */
+#define TOK_KW_IN                   41          /* in */
+#define TOK_KW_BY                   42          /* by */
+#define TOK_DOTDOT                  43          /* .. */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)

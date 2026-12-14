@@ -2274,3 +2274,192 @@ m.continue = 1;
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
+
+# ---------------------------------------------------------------------------
+# 20. Unified for (... in ...) Loops
+# ---------------------------------------------------------------------------
+
+@TEST for_range_basic_and_step
+imp "std";
+var log = fun(tag, v) { print(tag); ret v; };
+for (i in log("a", 0)..log("b", 5)) {
+  print(i, ",");
+  i = 999; // mutating loop var does not affect progression
+}
+print(";");
+for (i in 0..10 by 3) { print(i, ","); }
+print(";");
+for (i in 5..0 by -2) { print(i, ","); }
+print(";");
+// Empty ranges
+for (i in 5..5) { print("X"); }
+for (i in 5..0) { print("Y"); }
+for (i in 0..5 by -1) { print("Z"); }
+// Near INT31_MAX / INT31_MIN without overflow
+for (i in 1073741820..1073741823 by 2) { print(i, ","); }
+for (i in -1073741822..-1073741824 by -2) { print(i, ","); }
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ab0,1,2,3,4,;0,3,6,9,;5,3,1,;1073741820,1073741822,-1073741822,
+@END_TEST
+
+@TEST for_vec_and_str_1var_2var
+imp "std";
+for (x in vec(10, 20, 30)) { print(x, ","); }
+print(";");
+for (i, x in vec("a", "b")) { print(i, ":", x, ","); }
+print(";");
+for (b in "ABC") { print(b, ","); }
+print(";");
+for (i, b in "hi") { print(i, ":", b, ","); }
+print(";");
+for (x in vec()) { print("X"); }
+for (b in "") { print("Y"); }
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,20,30,;0:a,1:b,;65,66,67,;0:104,1:105,;ok
+@END_TEST
+
+@TEST for_map_1var_2var_and_key_snapshot
+imp "std";
+var m = map("abc", 10, "xy", 20, 7, 30);
+var sum1 = 0;
+for (v in m) { sum1 = sum1 + v; }
+var sum2 = 0;
+var cnt = 0;
+for (k, v in m) {
+  if (isstr(k)) { k[0] = 90; } // must not corrupt map key
+  sum2 = sum2 + v;
+  cnt = cnt + 1;
+}
+for (v in map()) { print("X"); }
+print(sum1, ",", sum2, ",", cnt, ",", mhas(m, "abc"), ",", mhas(m, "Zbc"), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+60,60,3,true,false
+@END_TEST
+
+@TEST for_generator_closure
+imp "std";
+var items = vec(10, 0, false, "hi", null, 99);
+var idx = 0;
+var gen = fun() {
+  var v = items[idx];
+  idx = idx + 1;
+  ret v;
+};
+for (x in gen) { print(x, ","); }
+var empty_gen = fun() {};
+for (x in empty_gen) { print("X"); }
+print("done\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,0,false,hi,done
+@END_TEST
+
+@TEST for_closures_break_continue_and_ret
+imp "std";
+var fns = vec();
+for (i in 0..5) {
+  if (i == 1) {
+    var tmp = 99;
+    continue;
+  }
+  if (i == 4) {
+    break;
+  }
+  vpush(fns, fun() { ret i; });
+  var after = i * 2;
+}
+for (f in fns) { print(f(), ","); }
+print(";");
+var find_pair = fun() {
+  for (a in 0..4) {
+    for (b in vec(10, 20, 30)) {
+      if (a == 2 && b == 20) { ret a * 100 + b; }
+    }
+  }
+  ret -1;
+};
+print(1000 + find_pair(), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0,2,3,;1220
+@END_TEST
+
+@TEST for_err_range_zero_step
+for (i in 0..5 by 0) {}
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_range_non_int_start
+for (i in "a"..5) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_range_non_int_step
+for (i in 0..5 by true) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_iter_non_iterable
+for (x in 42) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_2var_generator
+var g = fun() { ret null; };
+for (k, v in g) {}
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_generator_arity
+var g = fun(a) { ret null; };
+for (x in g) {}
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_dup_loop_vars
+imp "std";
+for (x, x in vec()) {}
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_body_var_collides_loop_var
+for (i in 0..3) { var i = 1; }
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_syntax_2var_range
+for (i, j in 0..5) {}
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_syntax_var_for
+var for = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_syntax_var_in
+var in = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST for_err_syntax_var_by
+var by = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST

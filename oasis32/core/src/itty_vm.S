@@ -326,8 +326,8 @@ itty_vm_run:
     addi    s3, s3, -ITTY_CFRAME_SIZE
     lw      s1, ITTY_CFRAME_OFF_IP(s3)
     lw      t1, ITTY_CFRAME_OFF_ENV(s3)
+    lw      s2, ITTY_CFRAME_OFF_VSP(s3)
     sw      t1, VM_OFF_CUR_ENV(s0)
-    bgeu    s2, s4, .Lvm_oom
     sw      t0, 0(s2)
     addi    s2, s2, 4
     j       .Lvm_next
@@ -661,10 +661,11 @@ itty_vm_run:
     /* Pop callee + args from vstack */
     addi    s2, t1, -4
 
-    /* Push { saved_ip, saved_env } onto cstack */
+    /* Push { saved_ip, saved_env, saved_vsp } onto cstack */
     sw      s1, ITTY_CFRAME_OFF_IP(s3)
     lw      t3, VM_OFF_CUR_ENV(s0)
     sw      t3, ITTY_CFRAME_OFF_ENV(s3)
+    sw      s2, ITTY_CFRAME_OFF_VSP(s3)
     addi    s3, s3, ITTY_CFRAME_SIZE
 
     /* Activate new_env & jump to FnMeta.entry_ip */
@@ -825,6 +826,290 @@ itty_vm_run:
     mv      a0, s0
     li      a1, ITTY_ERR_OK
     j       itty_vm_unwind
+
+.Lop_for_range_init:
+    lbu     t0, 0(s1)
+    lb      t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1              /* t0 = exit_rel */
+    lw      t2, -12(s2)             /* cur */
+    lw      t3, -8(s2)              /* end */
+    lw      t4, -4(s2)              /* step */
+    or      t5, t2, t3
+    or      t5, t5, t4
+    andi    t5, t5, 1
+    bnez    t5, .Lvm_err_type       /* all 3 must be ints */
+    beqz    t4, .Lvm_err_domain     /* step == 0 -> ERR_DOMAIN */
+    bltz    t4, .Lfri_neg
+    bge     t2, t3, .Lfri_exit      /* step > 0: exit if cur >= end */
+    j       .Lfri_go
+.Lfri_neg:
+    ble     t2, t3, .Lfri_exit      /* step < 0: exit if cur <= end */
+.Lfri_go:
+    bgeu    s2, s4, .Lvm_oom
+    sw      t2, 0(s2)               /* push initial cur for OP_INIT_LOCAL 0 */
+    addi    s2, s2, 4
+    j       .Lvm_next
+.Lfri_exit:
+    add     s1, s1, t0
+    j       .Lvm_next
+
+.Lop_for_range_step:
+    lbu     t0, 0(s1)
+    lb      t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1              /* t0 = top_rel (negative) */
+    lw      t2, -12(s2)             /* cur_fix */
+    lw      t3, -8(s2)              /* end_fix */
+    lw      t4, -4(s2)              /* step_fix */
+    srai    t2, t2, 1               /* cur_raw */
+    srai    t3, t3, 1               /* end_raw */
+    srai    t4, t4, 1               /* step_raw */
+    add     t2, t2, t4              /* next_raw (32-bit signed: never overflows!) */
+    bltz    t4, .Lfrs_neg
+    bge     t2, t3, .Lvm_next       /* done -> fall through to break_cleanup */
+    j       .Lfrs_cont
+.Lfrs_neg:
+    ble     t2, t3, .Lvm_next       /* done -> fall through to break_cleanup */
+.Lfrs_cont:
+    slli    t2, t2, 1               /* valid 31-bit tagged fixnum */
+    sw      t2, -12(s2)             /* update cur */
+    bgeu    s2, s4, .Lvm_oom
+    sw      t2, 0(s2)               /* push cur for OP_INIT_LOCAL 0 */
+    addi    s2, s2, 4
+    add     s1, s1, t0              /* jump back to loop_top */
+    /* Backward jump -> periodic yield */
+    lw      t2, VM_OFF_YIELD_CNT(s0)
+    addi    t2, t2, -1
+    bgtz    t2, .Ljmp_no_y
+    li      t2, VM_YIELD_INTERVAL
+    sw      t2, VM_OFF_YIELD_CNT(s0)
+    lw      t3, VM_OFF_HOST_OPS(s0)
+    lw      t4, ITTY_HOST_OFF_YIELD(t3)
+    beqz    t4, .Lvm_next
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    jalr    ra, t4, 0
+    j       .Lvm_next
+
+.Lop_for_iter_next:
+    lbu     t6, 0(s1)               /* t6 = two_vars (0 or 1) */
+    lbu     t0, 1(s1)
+    lb      t1, 2(s1)
+    addi    s1, s1, 3
+    slli    t1, t1, 8
+    or      s11, t0, t1             /* s11 = exit_rel */
+
+    /* Sync stacks before GC-capable Map key copy or Closure/Builtin call */
+    sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
+    sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+
+    lw      t2, -8(s2)              /* t2 = iter_obj */
+    lw      t3, -4(s2)              /* t3 = cursor_fix */
+    srai    t3, t3, 1               /* t3 = cursor_raw */
+
+    /* Builtin generator? */
+    andi    t4, t2, ITTY_IMM_TAG_MASK
+    li      t5, ITTY_VAL_BUILTIN_TAG
+    beq     t4, t5, .Lfin_builtin
+
+    /* Must be Heap Object */
+    andi    t4, t2, ITTY_TAG_MASK
+    li      t5, ITTY_TAG_OBJ
+    bne     t4, t5, .Lvm_err_type
+    lw      t4, ITTY_OBJ_OFF_HDR(t2)
+    andi    t4, t4, ITTY_HDR_TYPE_MASK
+    li      t5, ITTY_HDR_VEC
+    beq     t4, t5, .Lfin_vec
+    li      t5, ITTY_HDR_STR
+    beq     t4, t5, .Lfin_str
+    li      t5, ITTY_HDR_MAP
+    beq     t4, t5, .Lfin_map
+    li      t5, ITTY_HDR_CLOSURE
+    beq     t4, t5, .Lfin_closure
+    j       .Lvm_err_type
+
+.Lfin_vec:
+    lw      t4, ITTY_VEC_OFF_LEN(t2)
+    srli    t4, t4, 1               /* len */
+    bgeu    t3, t4, .Lfin_exit
+    lw      t5, ITTY_VEC_OFF_BUF(t2)
+    addi    t5, t5, ITTY_VALBUF_OFF_DATA
+    slli    t0, t3, 2
+    add     t5, t5, t0
+    lw      t0, 0(t5)               /* elem */
+    addi    t1, t3, 1
+    slli    t1, t1, 1
+    sw      t1, -4(s2)              /* cursor = idx + 1 */
+    beqz    t6, .Lfin_push1_skip3
+    /* 2-var: push idx_fix, elem */
+    addi    t4, s2, 8
+    bgtu    t4, s4, .Lvm_oom
+    slli    t3, t3, 1
+    sw      t3, 0(s2)
+    sw      t0, 4(s2)
+    addi    s2, s2, 8
+    j       .Lvm_next
+
+.Lfin_str:
+    lw      t4, ITTY_STR_OFF_LEN(t2)
+    srli    t4, t4, 1               /* len */
+    bgeu    t3, t4, .Lfin_exit
+    lw      t5, ITTY_STR_OFF_BUF(t2)
+    addi    t5, t5, ITTY_RAWBUF_OFF_DATA
+    add     t5, t5, t3
+    lbu     t0, 0(t5)
+    slli    t0, t0, 1               /* byte_fix */
+    addi    t1, t3, 1
+    slli    t1, t1, 1
+    sw      t1, -4(s2)              /* cursor = idx + 1 */
+    beqz    t6, .Lfin_push1_skip3
+    addi    t4, s2, 8
+    bgtu    t4, s4, .Lvm_oom
+    slli    t3, t3, 1
+    sw      t3, 0(s2)
+    sw      t0, 4(s2)
+    addi    s2, s2, 8
+    j       .Lvm_next
+
+.Lfin_map:
+    lw      t4, ITTY_MAP_OFF_LEN(t2)
+    beqz    t4, .Lfin_exit
+    lw      t5, ITTY_MAP_OFF_BUF(t2)
+    lw      t4, ITTY_OBJ_OFF_HDR(t5)
+    srli    t4, t4, (ITTY_HDR_CNT_SHIFT + 1) /* cap_entries = words / 2 */
+    addi    t5, t5, ITTY_VALBUF_OFF_DATA
+    li      a3, ITTY_VAL_UNINIT
+.Lfin_map_scan:
+    bgeu    t3, t4, .Lfin_exit
+    slli    t0, t3, 3               /* slot * 8 */
+    add     t1, t5, t0
+    lw      a4, 0(t1)               /* key */
+    bne     a4, a3, .Lfin_map_hit
+    addi    t3, t3, 1
+    j       .Lfin_map_scan
+.Lfin_map_hit:
+    lw      t0, 4(t1)               /* val */
+    addi    t1, t3, 1
+    slli    t1, t1, 1
+    sw      t1, -4(s2)              /* cursor = slot + 1 */
+    beqz    t6, .Lfin_push1_skip3
+    /* 2-var: if key is Str, clone a fresh copy (GC-safe!) */
+    andi    t4, a4, 1
+    beqz    t4, .Lfin_map_push2     /* int key: no copy needed */
+    lw      a1, ITTY_STR_OFF_LEN(a4)
+    srli    a1, a1, 1               /* byte len */
+    mv      a0, s0
+    li      a2, 0
+    call    itty_str_new
+    bnez    a1, .Lvm_fatal_a1
+    /* Reload map & slot from rooted vstack after possible GC */
+    lw      t2, -8(s2)              /* fresh map */
+    lw      t3, -4(s2)
+    srai    t3, t3, 1
+    addi    t3, t3, -1              /* slot */
+    lw      t5, ITTY_MAP_OFF_BUF(t2)
+    addi    t5, t5, ITTY_VALBUF_OFF_DATA
+    slli    t0, t3, 3
+    add     t5, t5, t0
+    lw      a4, 0(t5)               /* orig Str key */
+    lw      t0, 4(t5)               /* fresh val */
+    lw      t1, ITTY_STR_OFF_LEN(a4)
+    srli    t1, t1, 1               /* byte len */
+    beqz    t1, .Lfin_map_str_done
+    lw      t2, ITTY_STR_OFF_BUF(a4)
+    addi    t2, t2, ITTY_RAWBUF_OFF_DATA /* src */
+    lw      t3, ITTY_STR_OFF_BUF(a0)
+    addi    t3, t3, ITTY_RAWBUF_OFF_DATA /* dst */
+    add     t4, t2, t1
+.Lfin_map_scpy:
+    lbu     t5, 0(t2)
+    sb      t5, 0(t3)
+    addi    t2, t2, 1
+    addi    t3, t3, 1
+    bltu    t2, t4, .Lfin_map_scpy
+.Lfin_map_str_done:
+    mv      a4, a0                  /* cloned Str key */
+.Lfin_map_push2:
+    addi    t4, s2, 8
+    bgtu    t4, s4, .Lvm_oom
+    sw      a4, 0(s2)
+    sw      t0, 4(s2)
+    addi    s2, s2, 8
+    j       .Lvm_next
+
+.Lfin_builtin:
+    bnez    t6, .Lvm_err_type       /* 2-var on generator -> ERR_TYPE */
+    srli    a1, t2, 8               /* bi_id */
+    mv      a0, s0
+    mv      a2, s2                  /* args_ptr */
+    li      a3, 0                   /* argc = 0 */
+    call    itty_call_builtin
+    bnez    a1, .Lvm_fatal_a1
+    li      t1, ITTY_VAL_NULL
+    beq     a0, t1, .Lfin_exit
+    mv      t0, a0
+    j       .Lfin_push1_skip3
+
+.Lfin_closure:
+    bnez    t6, .Lvm_err_type       /* 2-var on generator -> ERR_TYPE */
+    bgeu    s2, s4, .Lvm_oom        /* ensure vstack room for return value */
+    lw      t3, ITTY_CLO_OFF_FNID(t2)
+    srli    t3, t3, 1
+    slli    t3, t3, 3
+    lw      t4, VM_OFF_FNS_BASE(s0)
+    add     t4, t4, t3              /* &FnMeta */
+    lhu     t5, ITBC_FN_OFF_PARAM_COUNT(t4)
+    bnez    t5, .Lvm_err_call       /* generator must be 0-arg */
+    bgeu    s3, s5, .Lvm_oom        /* cstack overflow */
+    lhu     a2, ITBC_FN_OFF_VAR_COUNT(t4)
+    mv      a0, s0
+    call    _vm_alloc_env
+    bnez    a1, .Lvm_fatal_a1
+    lw      t2, -8(s2)              /* reload Closure after possible GC */
+    lw      t3, ITTY_CLO_OFF_ENV(t2)
+    sw      t3, ITTY_ENV_OFF_PARENT(a0)
+    /* Push CallFrame with saved_ip = s1 (points at OP_FOR_GEN_CHECK) and saved_vsp = s2 */
+    sw      s1, ITTY_CFRAME_OFF_IP(s3)
+    lw      t3, VM_OFF_CUR_ENV(s0)
+    sw      t3, ITTY_CFRAME_OFF_ENV(s3)
+    sw      s2, ITTY_CFRAME_OFF_VSP(s3)
+    addi    s3, s3, ITTY_CFRAME_SIZE
+    sw      a0, VM_OFF_CUR_ENV(s0)
+    lw      t3, ITTY_CLO_OFF_FNID(t2)
+    srli    t3, t3, 1
+    slli    t3, t3, 3
+    lw      t4, VM_OFF_FNS_BASE(s0)
+    add     t4, t4, t3
+    lw      t5, ITBC_FN_OFF_ENTRY_IP(t4)
+    lw      t6, VM_OFF_CODE_BASE(s0)
+    add     s1, t6, t5
+    j       .Lvm_next
+
+.Lfin_push1_skip3:
+    bgeu    s2, s4, .Lvm_oom
+    sw      t0, 0(s2)
+    addi    s2, s2, 4
+    addi    s1, s1, 3               /* skip 3-byte OP_FOR_GEN_CHECK */
+    j       .Lvm_next
+
+.Lfin_exit:
+    add     s1, s1, s11
+    j       .Lvm_next
+
+.Lop_for_gen_check:
+    lbu     t0, 0(s1)
+    lb      t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1              /* t0 = exit_rel */
+    lw      t2, -4(s2)              /* generator return value */
+    li      t3, ITTY_VAL_NULL
+    bne     t2, t3, .Lvm_next       /* non-null -> keep on vstack for OP_INIT_LOCAL 0 */
+    addi    s2, s2, -4              /* pop null */
+    add     s1, s1, t0              /* jump to break_cleanup */
+    j       .Lvm_next
 
 .Lvm_err_name:
     li      a1, ITTY_ERR_NAME
@@ -1083,3 +1368,7 @@ _vm_op_jtab:
     .word .Lop_const_true           /* 0x1C OP_CONST_TRUE */
     .word .Lop_const_null           /* 0x1D OP_CONST_NULL */
     .word .Lop_pop_envs             /* 0x1E OP_POP_ENVS */
+    .word .Lop_for_range_init       /* 0x1F OP_FOR_RANGE_INIT */
+    .word .Lop_for_range_step       /* 0x20 OP_FOR_RANGE_STEP */
+    .word .Lop_for_iter_next        /* 0x21 OP_FOR_ITER_NEXT */
+    .word .Lop_for_gen_check        /* 0x22 OP_FOR_GEN_CHECK */

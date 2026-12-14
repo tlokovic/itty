@@ -625,6 +625,8 @@ _parse_stmt:
     beq     t0, t1, .Lpst_if
     li      t1, TOK_KW_WHILE
     beq     t0, t1, .Lpst_while
+    li      t1, TOK_KW_FOR
+    beq     t0, t1, .Lpst_for
     li      t1, TOK_KW_BREAK
     beq     t0, t1, .Lpst_break
     li      t1, TOK_KW_CONTINUE
@@ -917,6 +919,12 @@ _parse_stmt:
     call    _patch_loop_jmps
     j       .Lpst_done
 
+/* --- forstmt: delegated to _parse_for --- */
+.Lpst_for:
+    mv      a0, s0
+    call    _parse_for
+    j       .Lpst_done
+
 /* --- breakstmt / contstmt: 'break' ';' | 'continue' ';' --- */
 .Lpst_break:
     li      s1, 1                   /* is_break = 1 */
@@ -1072,6 +1080,286 @@ _parse_stmt:
     addi    sp, sp, 32
     ret
 .size _parse_stmt, . - _parse_stmt
+
+
+/* _parse_for_body(a0 = comp, a1 = v1_sym, a2 = v2_sym_or_none) -> a0 = err
+ *   Parses `{ stmts }` for a `for` loop with a fresh per-iteration Env frame
+ *   whose slot 0 is v1_sym (and slot 1 is v2_sym if != COMP_NONE).
+ */
+.type   _parse_for_body, @function
+_parse_for_body:
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+    sw      s5, 20(sp)
+
+    mv      s0, a0                  /* comp */
+    mv      s1, a1                  /* v1_sym */
+    mv      s2, a2                  /* v2_sym or COMP_NONE */
+
+    mv      a0, s0
+    li      a1, TOK_LCURLY
+    call    _p_expect
+    bnez    a0, .Lpfb_ret
+
+    /* Inherit in_fun (bit 0) and always set has_env (bit 1 = 0x02) */
+    lw      t0, COMP_OFF_CUR_SCOPE(s0)
+    lw      t1, COMP_OFF_SCOPES(s0)
+    li      t2, CSCOPE_SIZE
+    mul     t2, t0, t2
+    add     t1, t1, t2
+    lhu     a1, CSCOPE_OFF_IS_FUN(t1)
+    andi    a1, a1, 1
+    ori     a1, a1, 2
+    mv      a0, s0
+    call    _scope_push
+    bnez    a1, .Lpfb_err_a1
+    mv      s3, a0                  /* body_scope */
+
+    lw      s4, COMP_OFF_CODE_LEN(s0) /* push_env_off */
+    mv      a0, s0; li a1, OP_PUSH_ENV; call _emit_u8; bnez a0, .Lpfb_ret
+    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpfb_ret
+
+    mv      a0, s0; mv a1, s1; call _scope_add_var; bnez a1, .Lpfb_err_a1
+    li      t0, COMP_NONE
+    beq     s2, t0, .Lpfb_init1
+    mv      a0, s0; mv a1, s2; call _scope_add_var; bnez a1, .Lpfb_err_a1
+    mv      a0, s0; li a1, OP_INIT_LOCAL; call _emit_u8; bnez a0, .Lpfb_ret
+    mv      a0, s0; li a1, 1;             call _emit_u8; bnez a0, .Lpfb_ret
+.Lpfb_init1:
+    mv      a0, s0; li a1, OP_INIT_LOCAL; call _emit_u8; bnez a0, .Lpfb_ret
+    mv      a0, s0; li a1, 0;             call _emit_u8; bnez a0, .Lpfb_ret
+
+    lw      s5, COMP_OFF_LOOP_DEPTH(s0)
+    addi    t0, s5, 1
+    sw      t0, COMP_OFF_LOOP_DEPTH(s0)
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _parse_stmts
+    sw      s5, COMP_OFF_LOOP_DEPTH(s0)
+    bnez    a0, .Lpfb_ret
+
+    mv      a0, s0
+    li      a1, TOK_RCURLY
+    call    _p_expect
+    bnez    a0, .Lpfb_ret
+
+    /* Patch OP_PUSH_ENV slot count and pop scope */
+    lw      t0, COMP_OFF_SCOPES(s0)
+    li      t1, CSCOPE_SIZE
+    mul     t1, s3, t1
+    add     t0, t0, t1
+    lhu     t2, CSCOPE_OFF_VAR_COUNT(t0)
+    lhu     t3, CSCOPE_OFF_PARENT(t0)
+    sw      t3, COMP_OFF_CUR_SCOPE(s0)
+    li      t4, 255
+    bgtu    t2, t4, .Lpfb_oom
+    lw      t4, COMP_OFF_CODE_BUF(s0)
+    add     t4, t4, s4
+    sb      t2, 1(t4)
+
+    mv      a0, s0
+    li      a1, OP_POP_ENV
+    call    _emit_u8
+    j       .Lpfb_ret
+
+.Lpfb_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    j       .Lpfb_ret
+.Lpfb_err_a1:
+    mv      a0, a1
+.Lpfb_ret:
+    lw      s5, 20(sp)
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size _parse_for_body, . - _parse_for_body
+
+
+/* _parse_for(a0 = comp) -> a0 = err */
+.type   _parse_for, @function
+_parse_for:
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+    sw      s5, 20(sp)
+    sw      s6, 16(sp)
+    sw      s7, 12(sp)
+
+    mv      s0, a0                  /* comp */
+    lw      s6, COMP_OFF_CUR_SCOPE(s0)    /* outer_scope */
+    lw      s7, COMP_OFF_NUM_LOOP_JMPS(s0)/* base_jmp_idx */
+
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret  /* consume 'for' */
+    mv      a0, s0; li a1, TOK_LPAREN; call _p_expect; bnez a0, .Lpf_ret
+
+    /* First loop variable */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpf_syn
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpf_err_a1
+    mv      s1, a0                  /* v1_sym */
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret
+
+    /* Optional second loop variable: ',' id */
+    li      s2, COMP_NONE           /* v2_sym */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_COMMA
+    bne     t0, t1, .Lpf_in
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_ID
+    bne     t0, t1, .Lpf_syn
+    mv      a0, s0
+    lw      a1, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_VAL)(s0)
+    lw      a2, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_LEN)(s0)
+    call    comp_intern_sym
+    bnez    a1, .Lpf_err_a1
+    mv      s2, a0                  /* v2_sym */
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret
+
+.Lpf_in:
+    mv      a0, s0; li a1, TOK_KW_IN; call _p_expect; bnez a0, .Lpf_ret
+    mv      a0, s0; call _parse_expr; bnez a0, .Lpf_ret
+
+    /* Range form if 1-var and next token is '..' */
+    li      t0, COMP_NONE
+    bne     s2, t0, .Lpf_iter
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_DOTDOT
+    bne     t0, t1, .Lpf_iter
+
+    /* --- Range form: m..M [by s] --- */
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret  /* consume '..' */
+    mv      a0, s0; call _parse_expr; bnez a0, .Lpf_ret /* push M */
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_KW_BY
+    bne     t0, t1, .Lpf_def_step
+    mv      a0, s0; call _p_advance; bnez a0, .Lpf_ret  /* consume 'by' */
+    mv      a0, s0; call _parse_expr; bnez a0, .Lpf_ret /* push s */
+    j       .Lpf_range_rparen
+.Lpf_def_step:
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, 1;           call _emit_u8; bnez a0, .Lpf_ret
+.Lpf_range_rparen:
+    mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpf_ret
+
+    mv      a0, s0; li a1, OP_FOR_RANGE_INIT; call _emit_jmp; bnez a1, .Lpf_err_a1
+    mv      s3, a0                  /* j_init_exit */
+    lw      s4, COMP_OFF_CODE_LEN(s0) /* loop_top */
+
+    mv      a0, s0; mv a1, s1; mv a2, s2; call _parse_for_body; bnez a0, .Lpf_ret
+
+    lw      s5, COMP_OFF_CODE_LEN(s0) /* loop_step (continue target) */
+    addi    t0, s5, 3
+    sub     t1, s4, t0              /* rel = loop_top - (loop_step + 3) */
+    li      t2, -32768
+    blt     t1, t2, .Lpf_oom
+    mv      s4, t1                  /* save rel */
+    mv      a0, s0; li a1, OP_FOR_RANGE_STEP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; mv a1, s4;                call _emit_u16; bnez a0, .Lpf_ret
+
+    lw      s4, COMP_OFF_CODE_LEN(s0) /* break_cleanup */
+    mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
+
+    mv      a0, s0
+    mv      a1, s7                  /* base_idx */
+    mv      a2, s5                  /* cont_target = loop_step */
+    mv      a3, s4                  /* break_target = break_cleanup */
+    mv      a4, s6                  /* outer_scope */
+    call    _patch_loop_jmps
+    j       .Lpf_ret
+
+    /* --- Container / Generator form --- */
+.Lpf_iter:
+    mv      a0, s0; li a1, TOK_RPAREN; call _p_expect; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_CONST_I8; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, 0;           call _emit_u8; bnez a0, .Lpf_ret
+
+    lw      s4, COMP_OFF_CODE_LEN(s0) /* loop_step (continue target) */
+    mv      a0, s0; li a1, OP_FOR_ITER_NEXT; call _emit_u8; bnez a0, .Lpf_ret
+    lw      s3, COMP_OFF_CODE_LEN(s0) /* j_iter_exit = offset of flags byte (s16 at +1/+2) */
+    li      t0, COMP_NONE
+    sub     a1, s2, t0
+    snez    a1, a1                  /* flags: 0 = 1-var, 1 = 2-var */
+    mv      a0, s0; call _emit_u8;  bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, 0; call _emit_u16; bnez a0, .Lpf_ret
+
+    li      s5, -1                  /* j_gen_exit (-1 if 2-var) */
+    li      t0, COMP_NONE
+    bne     s2, t0, .Lpf_iter_body
+    mv      a0, s0; li a1, OP_FOR_GEN_CHECK; call _emit_jmp; bnez a1, .Lpf_err_a1
+    mv      s5, a0                  /* j_gen_exit */
+
+.Lpf_iter_body:
+    mv      a0, s0; mv a1, s1; mv a2, s2; call _parse_for_body; bnez a0, .Lpf_ret
+
+    /* Backward OP_JMP to loop_step */
+    lw      t0, COMP_OFF_CODE_LEN(s0)
+    addi    t0, t0, 3
+    sub     s1, s4, t0
+    li      t1, -32768
+    blt     s1, t1, .Lpf_oom
+    mv      a0, s0; li a1, OP_JMP; call _emit_u8;  bnez a0, .Lpf_ret
+    mv      a0, s0; mv a1, s1;     call _emit_u16; bnez a0, .Lpf_ret
+
+    lw      s1, COMP_OFF_CODE_LEN(s0) /* break_cleanup */
+    mv      a0, s0; mv a1, s3; call _patch_jmp; bnez a0, .Lpf_ret
+    bltz    s5, .Lpf_iter_pops
+    mv      a0, s0; mv a1, s5; call _patch_jmp; bnez a0, .Lpf_ret
+.Lpf_iter_pops:
+    mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
+    mv      a0, s0; li a1, OP_POP; call _emit_u8; bnez a0, .Lpf_ret
+
+    mv      a0, s0
+    mv      a1, s7                  /* base_idx */
+    mv      a2, s4                  /* cont_target = loop_step */
+    mv      a3, s1                  /* break_target = break_cleanup */
+    mv      a4, s6                  /* outer_scope */
+    call    _patch_loop_jmps
+    j       .Lpf_ret
+
+.Lpf_syn:
+    li      a0, ITTY_ERR_SYNTAX
+    j       .Lpf_ret
+.Lpf_oom:
+    li      a0, ITTY_ERR_RESOURCE
+    j       .Lpf_ret
+.Lpf_err_a1:
+    mv      a0, a1
+.Lpf_ret:
+    lw      s7, 12(sp)
+    lw      s6, 16(sp)
+    lw      s5, 20(sp)
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size _parse_for, . - _parse_for
 
 
 /* _emit_int_val(a0 = comp, a1 = tagged_fixnum) -> a0 = err */

@@ -15,10 +15,27 @@ inputs. Supplying any other type (including integers) produces ERR_TYPE. All
 predicates, comparisons, equality checks, and logical operators return a
 boolean (`true` or `false`). `if` statements support arbitrary `else if`
 chaining (`if (c1) { ... } else if (c2) { ... } else { ... }`); braces
-`{ ... }` are mandatory on all branch bodies. Inside loops, `break;` exits
-the innermost enclosing loop and `continue;` advances to its next iteration;
-using `break;` or `continue;` outside a loop (or across a `fun` boundary
-inside a loop) produces ERR_SYNTAX.
+`{ ... }` are mandatory on all branch bodies. Inside loops, `break;` exits the innermost enclosing loop and `continue;`
+advances to its next iteration; using `break;` or `continue;` outside a loop
+(or across a `fun` boundary inside a loop) produces ERR_SYNTAX.
+
+`for (... in ...)` supports four forms; header expressions are evaluated
+once left-to-right before iteration begins:
+- `for (i in m..M [by s]) { ... }`: half-open integer range (`s` defaults to
+  1; ERR_TYPE if `m`, `M`, or `s` is not an int; ERR_DOMAIN if `s == 0`).
+  Runs while `i < M` when `s > 0`, or while `i > M` when `s < 0`.
+- `for (x in container) { ... }`: iterates vector elements, string bytes
+  (0..255), or map values (unspecified key order; ERR_TYPE on other types).
+- `for (k, v in container) { ... }`: iterates `(index, elem)` for vectors and
+  strings, or `(key, val)` for maps (string keys are fresh copies).
+- `for (x in fn) { ... }`: calls 0-arg function `fn()` each iteration,
+  stopping when it returns `null` (1-var form only; 2-var -> ERR_TYPE).
+
+In-place value updates (`v[i] = x`, `s[i] = b`, overwriting an existing map
+key) during `for` iteration are safe. Structural mutations (`vpush`/`vpop`,
+`spush`/`spop`, inserting/deleting map keys) during `for (... in container)`
+have unspecified iteration coverage while remaining memory-safe; use `while`
+for resizing a vector/string or `for (k in mkeys(m))` for mutating map keys.
 
 Unlike eager `and`/`or` in `opfuncs`, `&&` and `||` short-circuit:
 - `a && b`: evaluates `a` (ERR_TYPE if not a bool). If `a` is `false`, returns
@@ -75,10 +92,10 @@ be an `id` (keywords are disallowed).
 2. LEXICAL SCOPING AND ENVIRONMENTS
 -----------------------------------
 
-`fun` bodies, `if`/`else` blocks, and `while` bodies each introduce a nested
-lexical scope. All `var` declarations directly inside a scope exist as slots
-in that scope's frame from entry, initially uninitialized (function
-parameters start initialized with their argument values). Identifier
+`fun` bodies, `if`/`else` blocks, and `while`/`for` bodies each introduce a
+nested lexical scope. All `var` declarations directly inside a scope exist
+as slots in that scope's frame from entry, initially uninitialized (function
+parameters and `for` loop variables start initialized with their values). Identifier
 resolution binds statically outward from the innermost scope to module scope
 and then direct imports.
 
@@ -97,9 +114,9 @@ long as those variables are initialized before the closure accesses them:
   var j = 7;
   f();         // Valid: prints 7
 
-Each iteration of a `while` loop gets a fresh scope frame, so closures
-created in different iterations capture distinct instances of loop-local
-variables.
+Each iteration of a `while` or `for` loop gets a fresh scope frame, so
+closures created in different iterations capture distinct instances of
+loop-local variables (including `for` loop variables).
 
 
 3. VARIABLE BINDINGS

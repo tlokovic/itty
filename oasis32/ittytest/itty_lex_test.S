@@ -114,6 +114,18 @@ test_itty_lex_unit:
     /* "continue" */
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_CONTINUE, lbl_kw_continue
+    /* "for" */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_FOR, lbl_kw_for
+    /* "in" */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_IN, lbl_kw_in
+    /* "by" */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_BY, lbl_kw_by
+    /* ".." */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_DOTDOT, lbl_dotdot
 
     /* Punctuation: ( ) { } , ; = on line 2 after comment */
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
@@ -232,7 +244,7 @@ test_itty_lex_unit:
 
 .section .rodata
 src_tokens:
-    .ascii "imp fun var ret if else while true false null break continue // comment \x80\xff\n  (){},.;= ifx _var while1"
+    .ascii "imp fun var ret if else while true false null break continue for in by .. // comment \x80\xff\n  (){},.;= ifx _var while1"
 src_tokens_end:
 
 src_ints:
@@ -290,6 +302,10 @@ lbl_kw_false:   .asciz "lex_kw_false"
 lbl_kw_null:    .asciz "lex_kw_null"
 lbl_kw_break:   .asciz "lex_kw_break"
 lbl_kw_continue:.asciz "lex_kw_continue"
+lbl_kw_for:     .asciz "lex_kw_for"
+lbl_kw_in:      .asciz "lex_kw_in"
+lbl_kw_by:      .asciz "lex_kw_by"
+lbl_dotdot:     .asciz "lex_dotdot"
 lbl_lp:         .asciz "lex_lp"
 lbl_lp_ln:      .asciz "lex_lp_ln"
 lbl_lp_col:     .asciz "lex_lp_col"
