@@ -20,10 +20,21 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 
 Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-specific DOS/BIOS/Video subsystems. (Raw pointer/hardware hazards—`BIOS_SYS_SET_OS_ECALL_HANDLER`, raw `BIOS_BLK_DISK` sector I/O, and arbitrary memory peek/poke—are intentionally excluded.)
 
+**Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
+
 *(Follow the standard workflow: align on each module's API and spec in `helpfiles/` / `oasis32/helpfiles/` → tests → Python implementation for portable modules → Oasis32 RV32 asm + hardware verification.)*
 
+### Prerequisites (`std`)
+- [ ] **Container capacity management (`sreserve`, `sclear`, `vreserve`, `vclear`):** Expose existing `Str`/`Vec` capacity (`RawBuf`/`ValBuf` `cap`) vs. active `len` separation in `std` so callers can pre-reserve and reuse buffers across hot loops without allocating (`sreserve`/`vreserve` validate `cap >= 0` and are no-ops in Python; `vclear` clears vacated slots for GC safety).
+
 ### Portable Modules (Python + Oasis32)
-- [ ] **`file`:** File I/O (open/close/read/write/seek or whole-file helpers), directory operations (`mkdir`, `listdir`, `unlink`, `rename`, `stat`), and CWD (`getcwd`, `chdir`), backed by `lib/oafs` + `DOS_GET_CWD`/`DOS_SET_CWD` on Oasis32.
+- [ ] **`file`:** Portable binary file, directory, and CWD module (backed by `lib/oafs` + `DOS_GET_CWD`/`DOS_SET_CWD` on Oasis32, Python stdlib on host).
+  - **Handles & ownership:** Generation-tagged integer FDs (zero heap alloc) indexing a small fixed table (e.g., 16 slots) owned by `itty_vm_stub` (with one lazily initialized `oafs_disk`), auto-cleaned on exit, invalidated on disk removal (`BIOS_DISK_STATUS`), and enforcing `oafs` single-writer aliasing (`ERR_BUSY`).
+  - **Error model:** Programming bugs (wrong types, negative `max_len`, invalid `mode`/`whence`) raise `ERR_TYPE`/`ERR_DOMAIN`. All I/O/FS failures are recoverable and return negative `int` error codes directly—including from object-returning functions (`isint(r)` = error, no global `last_err`).
+  - **Constants & helpers:** `SEEK_SET` (`0`), `SEEK_CUR` (`1`), `SEEK_END` (`2`); `OK` (`0`), `ERR_IO` (`-1`), `ERR_NOT_FOUND` (`-2`), `ERR_EXISTS` (`-3`), `ERR_IS_DIR` (`-4`), `ERR_NOT_DIR` (`-5`), `ERR_NOT_EMPTY` (`-6`), `ERR_NO_SPACE` (`-7`), `ERR_READ_ONLY` (`-8`), `ERR_NO_DEVICE` (`-9`), `ERR_TOO_MANY` (`-10`), `ERR_BUSY` (`-11`), `ERR_BAD_FD` (`-12`), `ERR_INVALID` (`-13`); `err_str(code)`.
+  - **Stream I/O (binary modes `"r"`, `"w"`, `"a"`, `"r+"`, `"w+"`):** `open(path, mode)` → `fd >= 0 | <0`, `close(fd)` → `0 | <0`, `read_into(fd, buf, max_len)` → `n >= 0 | <0` (reuses `buf` capacity, sets `slen(buf) = n`), `write(fd, buf)` → `n >= 0 | <0`, `seek(fd, off, whence)` → `pos >= 0 | <0` (`< 0` → `ERR_INVALID`, `> EOF` clamps to EOF), `tell(fd)` → `pos >= 0 | <0`, `truncate(fd)` → `0 | <0` (at current cursor).
+  - **Whole-file conveniences:** `read_all(path)` → `str | <0`, `read_all_into(path, buf)` → `n >= 0 | <0`, `write_all(path, buf)` → `0 | <0`.
+  - **Directories, metadata & CWD:** `stat(path)` → `map { is_dir, size } | <0`, `listdir(path)` → `vec<str> | <0` (excluding `.`/`..`), `mkdir(path)` → `0 | <0`, `remove(path)` → `0 | <0` (file or empty dir), `rename(old, new)` → `0 | <0` (supports cross-dir move), `getcwd()` → `str | <0`, `chdir(path)` → `0 | <0`.
 - [ ] **`time`:** Monotonic clock (`ms`/`us` deltas fitting in 31-bit `int`) and `sleep`, backed by `BIOS_TIME_US` on Oasis32 and `time.monotonic_ns`/`time.sleep` in Python.
 
 ### Oasis32-Specific Modules (`oasis32-*`)
