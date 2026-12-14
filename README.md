@@ -19,7 +19,7 @@ Oasis32-specific documentation lives in [`oasis32/helpfiles/`](oasis32/helpfiles
 ## Repository Layout
 
 - `helpfiles/` — Portable Itty language specification (7-bit ASCII, <= 80 cols)
-- `itty_tests.txt` — Shared data-driven conformance test suite
+- `ittytests/` — Shared data-driven `.ittytest` conformance test suites (`lang.ittytest`, `types.ittytest`, `modules.ittytest`)
 - `python/` — Reference Python interpreter (`itty.py`) and test driver (`itty_test.py`)
 - `oasis32/` — Bare-metal RV32IMAC compiler (`ittyc`), VM stub, test runner (`ittytest`), design notes (`oasis32/README.md`), and Oasis32 helpfiles (`oasis32/helpfiles/`)
 

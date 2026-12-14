@@ -22,19 +22,19 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 
 **Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
 
-**Testing Strategy:** Split conformance test suites into `.ittytest` files so `itty_conformance.S` reuses `conf_test_buf` sequentially without growing past 128 KB (and keeps core tests fast):
-- `ittytests/core.ittytest` *(optionally split by subsystem)* — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
+- **Testing Strategy:** Split conformance test suites into `.ittytest` files so `itty_conformance.S` reuses `conf_test_buf` (32 KB) sequentially (and keeps core tests fast):
+  - `ittytests/lang.ittytest`, `ittytests/types.ittytest`, `ittytests/modules.ittytest` — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
 - `ittytests/io.ittytest` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
 - `oasis32/ittytests/*.ittytest` — Oasis32-specific module tests (`oasis32-*`), one file or split by subsystem.
 
 *(Follow the standard workflow: align on each module's API and spec in `helpfiles/` / `oasis32/helpfiles/` → tests → Python implementation for portable modules → Oasis32 RV32 asm + hardware verification.)*
 
 ### Prerequisites (`std`, `ittyc` & Test Harness)
-- [ ] **Reorganize conformance tests to `.ittytest` suites & wildcard `ittytest` runner:**
-  - Switch conformance test file extension to `.ittytest`.
-  - Update `ittytest` (via `lib/glob`) and `python/itty_test.py` to accept multiple paths / wildcard patterns (e.g., `ittytest /lib/ittytests/*.ittytest`).
-  - Move `itty_tests.txt` → `ittytests/core.ittytest` (optionally split into smaller per-subsystem `.ittytest` files); plan upcoming portable I/O tests as `ittytests/io.ittytest` and Oasis32-specific tests as `oasis32/ittytests/*.ittytest`.
-  - Update `itty` installer packaging to install `ittyc` and `ittytest` into `/bin/` and both `ittytests/*.ittytest` and `oasis32/ittytests/*.ittytest` into `/lib/ittytests/`.
+- [x] **Reorganize conformance tests to `.ittytest` suites & wildcard `ittytest` runner:**
+  - Switched conformance test file extension to `.ittytest`.
+  - Updated `ittytest` (via `lib/glob`, shrinking `CONF_FILE_BUF_CAP` from 128 KB to 32 KB) and `python/itty_test.py` to accept multiple paths / wildcard patterns and print each file as it runs; `ittytest` defaults to `/lib/ittytest/*.ittytest` when invoked with no path.
+  - Split `itty_tests.txt` (254 tests) into `ittytests/lang.ittytest` (126), `ittytests/types.ittytest` (71), and `ittytests/modules.ittytest` (57).
+  - Updated `itty` installer packaging to install `ittyc` into `/bin/ittyc`, `ittytest` into `/lib/ittytest/ittytest`, and both `ittytests/*.ittytest` and `oasis32/ittytests/*.ittytest` into `/lib/ittytest/`.
 - [ ] **Container capacity management (`sreserve`, `sclear`, `vreserve`, `vclear`):** Expose existing `Str`/`Vec` capacity (`RawBuf`/`ValBuf` `cap`) vs. active `len` separation in `std` so callers can pre-reserve and reuse buffers across hot loops without allocating (`sreserve`/`vreserve` validate `cap >= 0` and are no-ops in Python; `vclear` clears vacated slots for GC safety).
 - [ ] **Compile-time built-in integer constants (`ittyc` Phase 2):** Allow built-in modules (`file`, `oasis32-gfx`, `oasis32-input`, `oasis32-keycodes`, `oasis32-cp437`, `oasis32-led`, etc.) to export integer constants resolved statically at compile time directly to integer-literal opcodes (0 B in `itty_vm_stub`, 0 B runtime heap/`Env`, and 0 B in `"ITBC"` for unused constants).
 

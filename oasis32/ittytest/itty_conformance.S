@@ -13,10 +13,11 @@
 #include "dos_abi.h"
 #include "oafs.h"
 #include "path.h"
+#include "glob.h"
 #include "itty_vm.h"
 #include "test_harness.h"
 
-#define CONF_FILE_BUF_CAP       131072  /* 128 KB for itty_tests.txt */
+#define CONF_FILE_BUF_CAP       32768   /* 32 KB per .ittytest file */
 #define CONF_MAX_FILES          16
 #define CONF_FILES_DATA_CAP     8192
 #define CONF_MAX_ARGS           16
@@ -26,10 +27,9 @@
 .balign 16
 conf_oafs_disk:     .space  OAFS_DISK_SIZE
 conf_oafs_file:     .space  OAFS_FILE_SIZE
-conf_oafs_dir:      .space  OAFS_FILE_SIZE
+conf_glob_ctx:      .space  GLOB_CTX_SIZE
 conf_cwd_buf:       .space  PATH_BUF_SIZE
 conf_abs_path:      .space  PATH_BUF_SIZE
-conf_comp_buf:      .space  PATH_COMPONENT_BUF_SIZE
 
 conf_test_buf:      .space  CONF_FILE_BUF_CAP
 conf_test_name:     .space  64
@@ -148,77 +148,44 @@ _conf_yield:
 
 
 /* ----------------------------------------------------------------------------
- * _oafs_read_file_abs(a0 = abs_path, a1 = dst_buf, a2 = max_bytes)
+ * _oafs_read_file_lba(a0 = head_lba, a1 = dst_buf, a2 = max_bytes)
  *   -> a0 = bytes_read (>= 0) or < 0 on error
+ *   Uses already-opened `conf_oafs_disk`.
  * ---------------------------------------------------------------------------- */
-.type   _oafs_read_file_abs, @function
-_oafs_read_file_abs:
+.type   _oafs_read_file_lba, @function
+_oafs_read_file_lba:
     addi    sp, sp, -32
     sw      ra, 28(sp)
     sw      s0, 24(sp)
     sw      s1, 20(sp)
-    sw      s2, 16(sp)
-    mv      s0, a0                  /* path cursor */
-    mv      s1, a1                  /* dst_buf */
-    mv      s2, a2                  /* max_bytes */
+    mv      s0, a1                  /* dst_buf */
+    mv      s1, a2                  /* max_bytes */
 
+    mv      a2, a0                  /* head_lba */
     la      a0, conf_oafs_disk
-    li      a1, DOS_USER_FS_SUPER_LBA
-    call    oafs_disk_open
-    bltz    a0, .Lorf_ret
-
-    la      a0, conf_oafs_disk
-    la      a1, conf_oafs_dir
-    call    oafs_file_open_root
-    bltz    a0, .Lorf_ret
-
-    /* Walk path components */
-.Lorf_walk:
-    beqz    s0, .Lorf_eof_path      /* finished last component */
-    mv      a0, s0
-    la      a1, conf_comp_buf
-    li      a2, PATH_COMPONENT_BUF_SIZE
-    call    path_next_component     /* a0 = next_cursor (or 0), a1 = comp_len */
-    bltz    a0, .Lorf_ret
-    beqz    a1, .Lorf_eof_path      /* empty component (e.g. "/") */
-    mv      s0, a0                  /* advance cursor (0 if this was last comp) */
-
-    la      a0, conf_oafs_dir
     la      a1, conf_oafs_file
-    la      a2, conf_comp_buf
-    call    oafs_dir_open
+    call    oafs_file_open_lba
     bltz    a0, .Lorf_ret
 
-    /* Copy conf_oafs_file -> conf_oafs_dir (16 B) */
-    la      t0, conf_oafs_file
-    la      t1, conf_oafs_dir
-    lw      t2,  0(t0); sw t2,  0(t1)
-    lw      t2,  4(t0); sw t2,  4(t1)
-    lw      t2,  8(t0); sw t2,  8(t1)
-    lw      t2, 12(t0); sw t2, 12(t1)
-    j       .Lorf_walk
-
-.Lorf_eof_path:
-    la      a0, conf_oafs_dir
+    la      a0, conf_oafs_file
     call    oafs_file_stat
     bltz    a0, .Lorf_ret
-    bgtu    a1, s2, .Lorf_too_big
+    bgtu    a1, s1, .Lorf_too_big
     mv      a2, a1                  /* size_bytes */
-    la      a0, conf_oafs_dir
-    mv      a1, s1
+    la      a0, conf_oafs_file
+    mv      a1, s0
     call    oafs_file_read
     j       .Lorf_ret
 
 .Lorf_too_big:
     li      a0, -2
 .Lorf_ret:
-    lw      s2, 16(sp)
     lw      s1, 20(sp)
     lw      s0, 24(sp)
     lw      ra, 28(sp)
     addi    sp, sp, 32
     ret
-.size _oafs_read_file_abs, . - _oafs_read_file_abs
+.size _oafs_read_file_lba, . - _oafs_read_file_lba
 
 
 /* ----------------------------------------------------------------------------
@@ -562,11 +529,12 @@ _run_one_conformance_test:
 
 
 /* ----------------------------------------------------------------------------
- * Public: itty_run_conformance_file(a0 = path_arg_cstr) -> a0 = 0 (pass) | 1 (fail)
+ * Internal: _run_conformance_buf(a0 = buf_len) -> a0 = 0 (ok) | 1 (parse err)
+ *   Parses and runs every @TEST block in `conf_test_buf[0..buf_len)`,
+ *   accumulating into `conf_passed` and `conf_failed`.
  * ---------------------------------------------------------------------------- */
-.global itty_run_conformance_file
-.type   itty_run_conformance_file, @function
-itty_run_conformance_file:
+.type   _run_conformance_buf, @function
+_run_conformance_buf:
     addi    sp, sp, -48
     sw      ra, 44(sp)
     sw      s0, 40(sp)
@@ -577,38 +545,13 @@ itty_run_conformance_file:
     sw      s5, 20(sp)
     sw      s6, 16(sp)
 
-    mv      s0, a0                  /* path_arg_cstr */
-
-    /* Resolve path_arg against DOS CWD */
-    la      a0, conf_cwd_buf
-    li      a1, PATH_BUF_SIZE
-    li      a7, DOS_GET_CWD
-    ecall
-    bltz    a0, .Lrcf_io_err
-
-    la      a0, conf_cwd_buf
-    mv      a1, s0
-    la      a2, conf_abs_path
-    li      a3, PATH_BUF_SIZE
-    call    path_resolve
-    bltz    a0, .Lrcf_io_err
-
-    /* Read entire test file into conf_test_buf */
-    la      a0, conf_abs_path
-    la      a1, conf_test_buf
-    li      a2, CONF_FILE_BUF_CAP
-    call    _oafs_read_file_abs
-    bltz    a0, .Lrcf_io_err
-
     la      s0, conf_test_buf       /* cur */
     add     s1, s0, a0              /* end */
     li      s6, 0                   /* line_no */
-    la      t0, conf_passed; sw zero, 0(t0)
-    la      t0, conf_failed; sw zero, 0(t0)
 
     /* === Outer loop: scan for @TEST <name> === */
 .Lrcf_outer:
-    bgeu    s0, s1, .Lrcf_summary
+    bgeu    s0, s1, .Lrcf_buf_done
     mv      s2, s0                  /* line_start */
     mv      a0, s0
     mv      a1, s1
@@ -857,41 +800,16 @@ itty_run_conformance_file:
     call    _run_one_conformance_test
     j       .Lrcf_outer
 
-    /* === Print summary === */
-.Lrcf_summary:
-    la      a0, _str_sum_pfx
-    call    test_puts
-    la      t0, conf_passed
-    lw      a0, 0(t0)
-    la      a1, conf_dec_buf
-    li      a2, 16
-    call    str_u32_to_dec
-    la      a0, conf_dec_buf
-    call    test_puts
-    la      a0, _str_sum_mid
-    call    test_puts
-    la      t0, conf_failed
-    lw      a0, 0(t0)
-    la      a1, conf_dec_buf
-    li      a2, 16
-    call    str_u32_to_dec
-    la      a0, conf_dec_buf
-    call    test_puts
-    la      a0, _str_sum_end
-    call    test_puts
-
-    la      t0, conf_failed
-    lw      t1, 0(t0)
-    snez    a0, t1
-    j       .Lrcf_ret
-
-.Lrcf_io_err:
-    la      a0, _str_io_err
-    call    test_puts
-    li      a0, 1
+.Lrcf_buf_done:
+    li      a0, 0
     j       .Lrcf_ret
 
 .Lrcf_parse_err:
+    la      t0, conf_failed
+    lw      t1, 0(t0)
+    addi    t1, t1, 1
+    sw      t1, 0(t0)
+
     la      a0, _str_parse_err
     call    test_puts
     mv      a0, s6
@@ -936,7 +854,181 @@ itty_run_conformance_file:
     lw      ra, 44(sp)
     addi    sp, sp, 48
     ret
-.size itty_run_conformance_file, . - itty_run_conformance_file
+.size _run_conformance_buf, . - _run_conformance_buf
+
+
+/* ----------------------------------------------------------------------------
+ * Public: itty_run_conformance_args(a0 = argc, a1 = argv) -> a0 = 0 | 1
+ *   Expands each path/wildcard argument via `lib/glob` (or defaults to
+ *   `/lib/ittytest/*.ittytest` when `argc < 2`), prints each file as it runs,
+ *   and prints the aggregated pass/fail summary.
+ * ---------------------------------------------------------------------------- */
+.global itty_run_conformance_args
+.type   itty_run_conformance_args, @function
+itty_run_conformance_args:
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)              /* argc / remaining pattern count */
+    sw      s1, 36(sp)              /* argv / current arg ptr */
+    sw      s2, 32(sp)              /* cur pattern cstr */
+    sw      s3, 28(sp)              /* matched count for current pattern */
+    sw      s4, 24(sp)              /* arg index */
+
+    mv      s0, a0
+    mv      s1, a1
+
+    la      t0, conf_passed; sw zero, 0(t0)
+    la      t0, conf_failed; sw zero, 0(t0)
+
+    /* Get DOS CWD and open user OasisFS volume */
+    la      a0, conf_cwd_buf
+    li      a1, PATH_BUF_SIZE
+    li      a7, DOS_GET_CWD
+    ecall
+    bltz    a0, .Lrca_io_err
+
+    la      a0, conf_oafs_disk
+    li      a1, DOS_USER_FS_SUPER_LBA
+    call    oafs_disk_open
+    bltz    a0, .Lrca_io_err
+
+    /* Default pattern if no CLI paths were provided */
+    li      t0, 2
+    bge     s0, t0, .Lrca_cli_args
+    la      s2, _str_default_glob
+    li      s4, 1
+    li      s0, 2
+    j       .Lrca_run_pat
+
+.Lrca_cli_args:
+    li      s4, 1
+.Lrca_arg_loop:
+    bge     s4, s0, .Lrca_summary
+    slli    t0, s4, 2
+    add     t0, s1, t0
+    lw      s2, 0(t0)
+
+.Lrca_run_pat:
+    la      a0, conf_glob_ctx
+    la      a1, conf_oafs_disk
+    la      a2, conf_cwd_buf
+    mv      a3, s2
+    call    glob_open
+    bltz    a0, .Lrca_glob_err
+
+    li      s3, 0                   /* matched_files = 0 */
+.Lrca_next_match:
+    la      a0, conf_glob_ctx
+    la      a1, conf_abs_path
+    li      a2, PATH_BUF_SIZE
+    call    glob_next
+    bltz    a0, .Lrca_glob_err
+    beqz    a0, .Lrca_pat_done
+
+    /* Skip directories */
+    andi    t0, a1, OAFS_FLAG_DIR
+    bnez    t0, .Lrca_next_match
+
+    addi    s3, s3, 1
+    addi    sp, sp, -16
+    sw      a3, 0(sp)
+
+    /* Print file banner to console and serial */
+    la      a0, _str_file_pfx
+    call    test_puts
+    la      a0, conf_abs_path
+    call    test_puts
+    la      a0, _str_file_sfx
+    call    test_puts
+
+    lw      a0, 0(sp)               /* head_lba */
+    addi    sp, sp, 16
+    la      a1, conf_test_buf
+    li      a2, CONF_FILE_BUF_CAP
+    call    _oafs_read_file_lba
+    bltz    a0, .Lrca_read_err
+
+    call    _run_conformance_buf
+    j       .Lrca_next_match
+
+.Lrca_read_err:
+    la      t0, conf_failed
+    lw      t1, 0(t0)
+    addi    t1, t1, 1
+    sw      t1, 0(t0)
+    la      a0, _str_io_err
+    call    test_puts
+    j       .Lrca_next_match
+
+.Lrca_glob_err:
+    la      t0, conf_failed
+    lw      t1, 0(t0)
+    addi    t1, t1, 1
+    sw      t1, 0(t0)
+    la      a0, _str_io_err
+    call    test_puts
+    j       .Lrca_next_arg
+
+.Lrca_pat_done:
+    bnez    s3, .Lrca_next_arg
+    la      t0, conf_failed
+    lw      t1, 0(t0)
+    addi    t1, t1, 1
+    sw      t1, 0(t0)
+    la      a0, _str_no_match
+    call    test_puts
+    mv      a0, s2
+    call    test_puts
+    la      a0, _str_nl
+    call    test_puts
+
+.Lrca_next_arg:
+    addi    s4, s4, 1
+    j       .Lrca_arg_loop
+
+    /* === Print aggregated summary === */
+.Lrca_summary:
+    la      a0, _str_sum_pfx
+    call    test_puts
+    la      t0, conf_passed
+    lw      a0, 0(t0)
+    la      a1, conf_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, conf_dec_buf
+    call    test_puts
+    la      a0, _str_sum_mid
+    call    test_puts
+    la      t0, conf_failed
+    lw      a0, 0(t0)
+    la      a1, conf_dec_buf
+    li      a2, 16
+    call    str_u32_to_dec
+    la      a0, conf_dec_buf
+    call    test_puts
+    la      a0, _str_sum_end
+    call    test_puts
+
+    la      t0, conf_failed
+    lw      t1, 0(t0)
+    snez    a0, t1
+    j       .Lrca_ret
+
+.Lrca_io_err:
+    la      a0, _str_io_err
+    call    test_puts
+    li      a0, 1
+
+.Lrca_ret:
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size itty_run_conformance_args, . - itty_run_conformance_args
 
 .section .rodata.itty_conformance_str, "a", @progbits
 _str_root_slash:    .asciz "/"
@@ -956,5 +1048,9 @@ _str_sum_pfx:       .asciz "Conformance: "
 _str_sum_mid:       .asciz " passed, "
 _str_sum_end:       .asciz " failed.\n"
 _str_io_err:        .asciz "[FAIL] cannot open/read conformance test file\n"
+_str_no_match:      .asciz "[FAIL] no test files matched: "
+_str_default_glob:  .asciz "/lib/ittytest/*.ittytest"
+_str_file_pfx:      .asciz "Running "
+_str_file_sfx:      .asciz " ...\n"
 _str_parse_err:     .asciz "[FAIL] malformed conformance test file at line "
 _str_colon_sp:      .asciz ": "

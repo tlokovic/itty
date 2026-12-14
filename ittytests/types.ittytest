@@ -1,0 +1,763 @@
+# itty conformance test suite (CP437 encoded)
+#
+# Format:
+#   @TEST <name>
+#   [@ARGS <arg1> <arg2> ...]
+#   [@FILE <rel_path>]          (optional; first file is entry, defaults to main.ity)
+#   <source lines>
+#   @EXPECT_RC <rc>             (integer exit code or symbolic ERR_* name)
+#   @EXPECT_OUTPUT
+#   <expected output lines>
+#   @END_TEST
+#
+# Exit codes:
+#   0 = success
+#   1 = ERR_LOAD
+#   2 = ERR_LEX
+#   3 = ERR_SYNTAX
+#   4 = ERR_NAME
+#   5 = ERR_TYPE
+#   6 = ERR_CALL
+#   7 = ERR_DOMAIN
+#   8 = ERR_RESOURCE
+
+# ---------------------------------------------------------------------------
+# 3. Integers & Arithmetic
+# ---------------------------------------------------------------------------
+
+@TEST arith_add_sub_mul_neg
+imp "std";
+imp "opfuncs";
+print(add(1, 2), ",", add(1, 2, 3, -10), ";");
+print(sub(10, 3), ",", sub(10, 3, 2, 1), ";");
+print(mul(2, 3), ",", mul(2, -3, 4), ";");
+print(neg(0), ",", neg(42), ",", neg(-42), ",", neg(1073741823), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,-4;7,4;6,-24;0,-42,42,-1073741823
+@END_TEST
+
+@TEST arith_div_mod_truncation
+imp "std";
+imp "opfuncs";
+print(div(7, 2), ",", mod(7, 2), ";");
+print(div(-7, 2), ",", mod(-7, 2), ";");
+print(div(7, -2), ",", mod(7, -2), ";");
+print(div(-7, -2), ",", mod(-7, -2), ";");
+print(mod(-1073741824, -1), ";");
+print(div(-1073741824, 2), ",", mod(-1073741824, 2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,1;-3,-1;-3,1;3,-1;0;-536870912,0
+@END_TEST
+
+@TEST arith_muldiv_64bit
+imp "std";
+print(muldiv(1073741823, 2, 2), ",");
+print(muldiv(-1073741824, -1073741824, -1073741824), ",");
+print(muldiv(-7, 3, 2), ",");
+print(muldiv(7, -3, 2), ",");
+print(muldiv(-7, -3, 2), ",");
+print(muldiv(7, 3, -2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1073741823,-1073741824,-10,-10,10,-10
+@END_TEST
+
+@TEST arith_comparisons
+imp "std";
+imp "opfuncs";
+print(lt(-1073741824, 1073741823), lt(2, 2), lt(3, 2), ",");
+print(le(2, 2), le(1, 2), le(3, 2), ",");
+print(gt(1073741823, -1073741824), gt(2, 2), gt(1, 2), ",");
+print(ge(2, 2), ge(3, 2), ge(1, 2), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalsefalse,truetruefalse,truefalsefalse,truetruefalse
+@END_TEST
+
+@TEST arith_err_add_overflow
+imp "opfuncs";
+add(1073741823, 1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_add_intermediate_overflow
+imp "opfuncs";
+add(1073741823, 1, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_sub_overflow
+imp "opfuncs";
+sub(-1073741824, 1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_sub_intermediate_overflow
+imp "opfuncs";
+sub(-1073741824, 1, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_mul_intermediate_overflow
+imp "opfuncs";
+mul(1073741823, 2, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_neg_min
+imp "opfuncs";
+neg(-1073741824);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_div_min_neg1
+imp "opfuncs";
+div(-1073741824, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_div_zero
+imp "opfuncs";
+div(1, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_mod_zero
+imp "opfuncs";
+mod(1, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_muldiv_zero
+imp "std";
+muldiv(1, 1, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST arith_err_muldiv_overflow
+imp "std";
+muldiv(-1073741824, -1, 1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 4. Bitwise Operations
+# ---------------------------------------------------------------------------
+
+@TEST bitwise_ops
+imp "std";
+print(band(15, 7, 3), ",");
+print(bor(1, 2, 4), ",");
+print(bxor(15, 3, 5), ",");
+print(bnot(0), ",", bnot(-1), ",", bnot(1073741823), ",", bnot(-1073741824), ";");
+print(shl(1, 0), ",", shl(1, 30), ",", shl(-1, 30), ";");
+print(shr_s(-1073741824, 30), ",", shr_s(-1073741824, 1), ",", shr_s(-1, 5), ",", shr_s(7, 0), ";");
+print(shr_u(-1073741824, 30), ",", shr_u(-1, 1), ",", shr_u(-1, 0), ",", shr_u(-1, 30), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+3,7,9,-1,0,-1073741824,1073741823;1,-1073741824,-1073741824;-1,-536870912,-1,7;1,1073741823,-1,1
+@END_TEST
+
+@TEST bitwise_err_shl_neg
+imp "std";
+shl(1, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shl_31
+imp "std";
+shl(1, 31);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shr_s_31
+imp "std";
+shr_s(1, 31);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST bitwise_err_shr_u_neg
+imp "std";
+shr_u(1, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 6. Strings
+# ---------------------------------------------------------------------------
+
+@TEST string_operations
+imp "std";
+imp "opfuncs";
+var s = str(3, 65);
+print(s, ",", slen(s), ";");
+var r1 = sset(s, 1, 0);
+var r2 = spush(s, -1);
+print(r1, ",", r2, ",", slen(s), ";");
+print(sget(s, 0), ",", sget(s, 1), ",", sget(s, 2), ",", sget(s, 3), ";");
+var popped = spop(s);
+print(popped, ",", slen(s), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+AAA,3;null,null,4;65,0,65,255;255,3
+@END_TEST
+
+@TEST string_literal_freshness
+imp "std";
+imp "opfuncs";
+var get_lit = fun() { ret "abc"; };
+var a = get_lit();
+sset(a, 0, 90);
+var b = get_lit();
+print(a, ",", b, ",");
+var i = 0;
+while (lt(i, 2)) {
+  var s = "xy";
+  print(s);
+  sset(s, 0, 33);
+  i = add(i, 1);
+}
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+Zbc,abc,xyxy
+@END_TEST
+
+@TEST string_scat_and_fmt
+imp "std";
+imp "opfuncs";
+var a = "hi";
+var b = scat(a);
+sset(b, 0, 72);
+print(a, ",", b, ";");
+var c = fmt(a);
+sset(c, 0, 88);
+print(a, ",", c, ";");
+var f = fun() { ret 0; };
+var v = vec(1, 2);
+print(fmt(-42, "|", "ok", "|", v, "|", f, "|", print), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+hi,Hi;hi,Xi;-42|ok|<vec>|<fun>|<fun>
+@END_TEST
+
+@TEST string_err_neg_len
+imp "std";
+str(-1, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_sget_neg
+imp "opfuncs";
+sget("a", -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_sget_oob
+imp "opfuncs";
+sget("a", 1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_spop_empty
+imp "std";
+spop("");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_scat_no_args
+imp "std";
+scat();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_scat_non_str
+imp "std";
+scat(1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST string_err_fmt_no_args
+imp "std";
+fmt();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 7. Vectors
+# ---------------------------------------------------------------------------
+
+@TEST vector_operations
+imp "std";
+imp "opfuncs";
+var v = vec(10, "hi");
+print(vlen(v), ",", vget(v, 0), ",", vget(v, 1), ";");
+var r1 = vset(v, 1, -7);
+var r2 = vpush(v, v);
+print(r1, ",", r2, ",", vlen(v), ",", vget(v, 1), ",", eq(vget(v, 2), v), ";");
+var p = vpop(v);
+print(eq(p, v), ",", vlen(v), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+2,10,hi;null,null,3,-7,true;true,2
+@END_TEST
+
+@TEST vector_err_vget_neg
+imp "std";
+imp "opfuncs";
+vget(vec(1), -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vget_oob
+imp "std";
+imp "opfuncs";
+vget(vec(1), 1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vpop_empty
+imp "std";
+vpop(vec());
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vector_err_vlen_non_vec
+imp "std";
+vlen("abc");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 8. Equality & Type Predicates
+# ---------------------------------------------------------------------------
+
+@TEST type_predicates
+imp "std";
+var f = fun() { ret 0; };
+var v = vec();
+var s = "a";
+print(isnull(null), isnull(false), isnull(0), isnull(s), isnull(v), isnull(f), ",");
+print(isbool(true), isbool(false), isbool(null), isbool(1), isbool(s), isbool(v), isbool(f), ",");
+print(isint(1), isint(true), isint(null), isint(s), isint(v), isint(f), isint(print), ",");
+print(isstr(1), isstr(s), isstr(v), isstr(f), isstr(print), ",");
+print(isvec(1), isvec(s), isvec(v), isvec(f), isvec(print), ",");
+print(isfun(1), isfun(s), isfun(v), isfun(f), isfun(print), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalsefalsefalsefalsefalse,truetruefalsefalsefalsefalsefalse,truefalsefalsefalsefalsefalsefalse,falsetruefalsefalsefalse,falsefalsetruefalsefalse,falsefalsefalsetruetrue
+@END_TEST
+
+@TEST equality_semantics
+imp "std";
+imp "opfuncs";
+var f = fun() { ret 0; };
+var v1 = vec(1);
+var v2 = vec(1);
+var s1 = "a\x00b";
+var s2 = "a\x00b";
+var s3 = "a\x00c";
+print(eq(5, 5), eq(5, 6), ne(5, 6), ",");
+print(eq(s1, s2), eq(s1, s3), ne(s1, s2), ",");
+print(eq(v1, v1), eq(v1, v2), ne(v1, v2), ",");
+print(eq(f, f), ne(f, f), eq(print, print), ne(print, print), eq(f, print), ",");
+print(eq(0, ""), eq(0, vec()), eq("", vec()), eq(f, 0), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalsetrue,truefalsefalse,truefalsetrue,falsetruefalsetruefalse,falsefalsefalsefalse
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 11. std Process & I/O (argv, exit, print)
+# ---------------------------------------------------------------------------
+
+@TEST sys_print_return_value
+imp "std";
+var r = print("a", 1, "b");
+print("|", r, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+a1b|null
+@END_TEST
+
+@TEST sys_err_print_no_args
+imp "std";
+print();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_exit_code_42
+imp "std";
+print("before\n");
+exit(42);
+print("after\n");
+@EXPECT_RC 42
+@EXPECT_OUTPUT
+before
+@END_TEST
+
+@TEST sys_exit_code_0
+imp "std";
+exit(0);
+print("nope\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_err_exit_non_int
+imp "std";
+exit("0");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_argv_shared_and_contents
+@ARGS hello world
+imp "std";
+imp "opfuncs";
+var a1 = argv();
+var a2 = argv();
+var p0 = vget(a1, 0);
+var plen = slen(p0);
+// Verify argv()[0] ends with "main.ity" (8 bytes)
+var suffix = "main.ity";
+var ok = ge(plen, 8);
+var i = 0;
+while (and(ok, lt(i, 8))) {
+  if (ne(sget(p0, add(sub(plen, 8), i)), sget(suffix, i))) {
+    ok = false;
+  }
+  i = add(i, 1);
+}
+print(eq(a1, a2), ",", vlen(a1), ",", vget(a1, 1), ",", vget(a1, 2), ",", ok, ";");
+sset(vget(a1, 1), 0, 88);
+vpush(a1, "extra");
+print(vget(argv(), 1), ",", vlen(argv()), ",", vget(argv(), 3), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+true,3,hello,world,true;Xello,4,extra
+@END_TEST
+
+@TEST sys_err_argv_extra_arg
+imp "std";
+argv(0);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 13. Maps
+# ---------------------------------------------------------------------------
+
+@TEST map_basic_and_literal
+imp "std";
+imp "opfuncs";
+var m = map("x", 10, "y", 20, "x", 30, 1, "one", "1", "str_one");
+print(ismap(m), ismap(1), ismap(vec()), ismap("a"), ",");
+print(mlen(m), ",", mget(m, "x"), ",", mget(m, "y"), ",", mget(m, 1), ",", mget(m, "1"), ",");
+print(mhas(m, "x"), mhas(m, "z"), ",", mgetdef(m, "z", -99), ",", mgetdef(m, "x", -99), ",");
+print(m, ",", fmt(m), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalsefalsefalse,4,30,20,one,str_one,truefalse,-99,30,<map>,<map>
+@END_TEST
+
+@TEST map_mutation_delete_and_rehash
+imp "std";
+imp "opfuncs";
+var m = map();
+var i = 0;
+while (i < 25) {
+  mset(m, i, i * 10);
+  mset(m, fmt("k", i), i * 100);
+  i = i + 1;
+}
+print(mlen(m), ",");
+var d1 = mdel(m, 5);
+var d2 = mdel(m, 5);
+var d3 = mdel(m, "k12");
+var d4 = mdel(m, "missing");
+print(d1, d2, d3, d4, ",", mlen(m), ",", mhas(m, 5), mhas(m, "k12"), ",");
+// Verify remaining entries survived backward-shift delete & rehash
+var sum = 0;
+var j = 0;
+while (j < 25) {
+  sum = sum + mgetdef(m, j, 0) + mgetdef(m, fmt("k", j), 0);
+  j = j + 1;
+}
+print(sum, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+50,truefalsetruefalse,48,falsefalse,31750
+@END_TEST
+
+@TEST map_string_key_snapshot_and_mkeys
+imp "std";
+imp "opfuncs";
+var k = "abc";
+var m = map();
+mset(m, k, 42);
+sset(k, 0, 90);
+print(mhas(m, "abc"), mhas(m, "Zbc"), ",", mget(m, "abc"), ",");
+var ks = mkeys(m);
+print(vlen(ks), ",", vget(ks, 0), ",");
+sset(vget(ks, 0), 0, 88);
+print(mhas(m, "abc"), mhas(m, "Xbc"), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalse,42,1,abc,truefalse
+@END_TEST
+
+@TEST map_equality_and_cycle
+imp "std";
+imp "opfuncs";
+var m1 = map("a", 1);
+var m2 = map("a", 1);
+mset(m1, "self", m1);
+print(eq(m1, m1), eq(m1, m2), m1 == m1, m1 == m2, m1 != m2, ",", mget(m1, "self") == m1, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+truefalsetruefalsetrue,true
+@END_TEST
+
+@TEST map_err_odd_args
+imp "std";
+var m = map("a", 1, "b");
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_missing_key
+imp "std";
+imp "opfuncs";
+var m = map("a", 1);
+mget(m, "b");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_vec
+imp "std";
+imp "opfuncs";
+var m = map();
+mset(m, vec(), 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_map
+imp "std";
+var m = map();
+mhas(m, m);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_bad_key_fun
+imp "std";
+var m = map();
+mdel(m, fun() { ret 0; });
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_mget_arity
+imp "std";
+imp "opfuncs";
+mget(map());
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_vec_str_map
+imp "std";
+var v = vec(10, 20, 30);
+v[1] = 25;
+print(v[0], ",", v[1], ",", v[2], "\n");
+var s = "abc";
+s[1] = 66;
+s[2] = 256 + 67;
+print(s[0], ",", s, "\n");
+var m = map("x", 1);
+m["y"] = 2;
+m[3] = "three";
+print(m["x"], ",", m["y"], ",", m[3], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,25,30
+97,aBC
+1,2,three
+@END_TEST
+
+@TEST index_chained_and_calls
+imp "std";
+var grid = vec(vec(1, 2), vec(3, 4));
+grid[1][0] = 30;
+(grid[0])[1] = 20;
+print(grid[0][0], ",", grid[0][1], ",", grid[1][0], ",", grid[1][1], "\n");
+var fns = vec(fun(x) { ret x + 1; }, fun(x) { ret x * 2; });
+print(fns[0](5), ",", fns[1](5), "\n");
+var m = map("k", 7);
+var getm = fun() { ret m; };
+getm()["k"] = 77;
+print(m["k"], ",", -grid[0][0], ",", !false, ",", !(grid[0][0] == 1), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1,20,30,4
+6,10
+77,-1,true,false
+@END_TEST
+
+@TEST index_eval_order
+imp "std";
+var v = vec(10, 20);
+var step = fun(tag, r) { print(tag); ret r; };
+var x = step("a", v)[step("b", 1)];
+print(":", x, "\n");
+step("c", v)[step("d", 0)] = step("e", 99);
+print(":", v[0], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ab:20
+cde:99
+@END_TEST
+
+@TEST index_err_vec_oob
+imp "std";
+var v = vec(1, 2);
+var x = v[2];
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_str_oob
+var s = "ab";
+s[-1] = 65;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_map_missing
+imp "std";
+var m = map("a", 1);
+var x = m["b"];
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_not_indexable
+var x = 42[0];
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_assign_not_indexable
+var x = 42;
+x[0] = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_bad_vec_idx
+imp "std";
+var v = vec(1);
+var x = v["a"];
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_bad_map_key
+imp "std";
+var m = map();
+m[vec()] = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_syntax_paren_lhs
+imp "std";
+var v = vec(1);
+(v[0]) = 2;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST index_err_syntax_call_lhs
+var f = fun() { ret 0; };
+f() = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 15. Standard Library Split (std & opfuncs)
+# ---------------------------------------------------------------------------
+
+@TEST stdlib_opfuncs_namespace_and_mgetdef
+imp s "std";
+imp op "opfuncs";
+var m = s.map("a", 10);
+op.mset(m, "b", 20);
+s.print(op.add(op.mget(m, "a"), s.mgetdef(m, "b", -1), s.mgetdef(m, "missing", 5)), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+35
+@END_TEST
+
+@TEST map_err_mget_three_args
+imp "std";
+imp "opfuncs";
+mget(map(), "a", 0);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST map_err_mgetdef_two_args
+imp "std";
+mgetdef(map(), "a");
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST stdlib_err_removed_sys
+imp "sys";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST stdlib_err_removed_val
+imp "val";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------

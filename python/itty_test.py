@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Data-driven black-box test runner for the itty language.
 
-Reads a CP437-encoded test file (default: itty_tests.txt in the same directory
-as this script) and runs each @TEST in a temporary directory via subprocess,
-checking exact return codes and exact raw stdout bytes (ignoring diagnostic
-lines prefixed with "ERROR:").
+Reads CP437-encoded `.ittytest` files (default: `../ittytests/*.ittytest`
+relative to this script) and runs each @TEST in a temporary directory via
+subprocess, checking exact return codes and exact raw stdout bytes (ignoring
+diagnostic lines prefixed with "ERROR:").
 
 Usage:
-  python itty_test.py [--cmd "python itty.py"] [-v] [test_file]
+  python itty_test.py [--cmd "python itty.py"] [-v] [test_file_or_glob ...]
 
 The interpreter command can also be set via the ITTY_CMD environment variable.
 """
@@ -15,6 +15,7 @@ The interpreter command can also be set via the ITTY_CMD environment variable.
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import shlex
 import subprocess
@@ -25,7 +26,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _DEFAULT_ITTY = [sys.executable, str(_HERE / "itty.py")]
-_DEFAULT_TESTS = _HERE.parent / "itty_tests.txt"
+_DEFAULT_TESTS = _HERE.parent / "ittytests" / "*.ittytest"
 
 _ERROR_CODES = {
     "ERR_LOAD": 1,
@@ -233,10 +234,9 @@ def main() -> None:
         description="Run data-driven itty conformance tests."
     )
     parser.add_argument(
-        "test_file",
-        nargs="?",
-        default=str(_DEFAULT_TESTS),
-        help="Path to test file (default: ../itty_tests.txt relative to itty_test.py)",
+        "test_files",
+        nargs="*",
+        help="Path(s) or wildcard pattern(s) for .ittytest files (default: ../ittytests/*.ittytest)",
     )
     parser.add_argument(
         "--cmd",
@@ -264,24 +264,43 @@ def main() -> None:
     else:
         cmd = list(_DEFAULT_ITTY)
 
-    tests = parse_test_file(Path(ns.test_file))
-    if ns.filter:
-        tests = [t for t in tests if ns.filter in t.name]
+    patterns = ns.test_files if ns.test_files else [str(_DEFAULT_TESTS)]
+    resolved_files: list[Path] = []
+    for pat in patterns:
+        if any(c in pat for c in "*?["):
+            matches = sorted(Path(p) for p in glob.glob(pat) if Path(p).is_file())
+            if not matches:
+                print(f"ERROR: pattern matched no files: {pat}", file=sys.stderr)
+                sys.exit(1)
+            resolved_files.extend(matches)
+        else:
+            p = Path(pat)
+            if not p.is_file():
+                print(f"ERROR: test file not found: {pat}", file=sys.stderr)
+                sys.exit(1)
+            resolved_files.append(p)
 
     passed = 0
     failed = 0
-    for tc in tests:
-        ok, detail = run_test(cmd, tc)
-        if ok:
-            passed += 1
-            if ns.verbose:
-                print(f"PASS  {tc.name}")
-        else:
-            failed += 1
-            print(f"FAIL  {tc.name} (line {tc.line_no})")
-            print(detail)
+    for test_path in resolved_files:
+        tests = parse_test_file(test_path)
+        if ns.filter:
+            tests = [t for t in tests if ns.filter in t.name]
+        if not tests:
+            continue
+        print(f"Running {test_path} ... ({len(tests)} tests)")
+        for tc in tests:
+            ok, detail = run_test(cmd, tc)
+            if ok:
+                passed += 1
+                if ns.verbose:
+                    print(f"PASS  {tc.name}")
+            else:
+                failed += 1
+                print(f"FAIL  {tc.name} (line {tc.line_no})")
+                print(detail)
 
-    print(f"\nRan {passed + failed} tests: {passed} passed, {failed} failed.")
+    print(f"\nRan {passed + failed} tests across {len(resolved_files)} file(s): {passed} passed, {failed} failed.")
     sys.exit(0 if failed == 0 else 1)
 
 

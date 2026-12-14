@@ -1,0 +1,653 @@
+# itty conformance test suite (CP437 encoded)
+#
+# Format:
+#   @TEST <name>
+#   [@ARGS <arg1> <arg2> ...]
+#   [@FILE <rel_path>]          (optional; first file is entry, defaults to main.ity)
+#   <source lines>
+#   @EXPECT_RC <rc>             (integer exit code or symbolic ERR_* name)
+#   @EXPECT_OUTPUT
+#   <expected output lines>
+#   @END_TEST
+#
+# Exit codes:
+#   0 = success
+#   1 = ERR_LOAD
+#   2 = ERR_LEX
+#   3 = ERR_SYNTAX
+#   4 = ERR_NAME
+#   5 = ERR_TYPE
+#   6 = ERR_CALL
+#   7 = ERR_DOMAIN
+#   8 = ERR_RESOURCE
+
+# ---------------------------------------------------------------------------
+# 9. Lexical Scoping, Closures, Loops & Recursion
+# ---------------------------------------------------------------------------
+
+@TEST hoisted_slot_valid_after_init
+imp "std";
+var f = fun() { print(j, "\n"); ret 0; };
+var j = 7;
+f();
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+7
+@END_TEST
+
+@TEST scope_err_hoisted_uninit_call
+imp "std";
+var f = fun() { print(j, "\n"); ret 0; };
+f();
+var j = 7;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_self_init
+var x = x;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_inner_shadow_uninit_read
+var x = 1;
+if (true) {
+  var y = x;
+  var x = 2;
+}
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_inner_shadow_uninit_assign
+var x = 1;
+if (true) {
+  x = 2;
+  var x = 3;
+}
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_undeclared_assign
+x = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_redeclare_same_scope
+var x = 1;
+var x = 2;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_duplicate_param
+var f = fun(a, a) { ret a; };
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST scope_err_param_body_collision
+var f = fun(a) { var a = 1; ret a; };
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST nested_shadowing_preserves_outer
+imp "std";
+var x = 1;
+if (true) {
+  var x = 2;
+  print(x, ",");
+}
+var f = fun(x) {
+  if (true) {
+    var x = 4;
+    print(x, ",");
+  }
+  ret x;
+};
+print(f(3), ",", x, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+2,4,3,1
+@END_TEST
+
+@TEST while_per_iteration_scope_capture
+imp "std";
+imp "opfuncs";
+var fns = vec();
+var i = 0;
+while (lt(i, 4)) {
+  var captured = mul(i, 10);
+  vpush(fns, fun() { ret captured; });
+  i = add(i, 1);
+}
+var j = 0;
+while (lt(j, vlen(fns))) {
+  print(vget(fns, j)(), ",");
+  j = add(j, 1);
+}
+print("\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0,10,20,30,
+@END_TEST
+
+@TEST recursion_and_mutual_recursion
+imp "std";
+imp "opfuncs";
+var fact = fun(n) {
+  if (le(n, 1)) { ret 1; }
+  ret mul(n, fact(sub(n, 1)));
+};
+var is_even = fun(n) {
+  if (eq(n, 0)) { ret 1; }
+  ret is_odd(sub(n, 1));
+};
+var is_odd = fun(n) {
+  if (eq(n, 0)) { ret 0; }
+  ret is_even(sub(n, 1));
+};
+print(fact(6), ",", is_even(10), ",", is_odd(10), ",", is_odd(11), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+720,1,0,1
+@END_TEST
+
+@TEST call_err_non_function
+var x = 1;
+x();
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_wrong_arity_too_few
+var f = fun(a, b) { ret a; };
+f(1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_wrong_arity_too_many
+var f = fun(a) { ret a; };
+f(1, 2);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_builtin_arity
+imp "opfuncs";
+add(1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_fall_off_end_returns_null
+imp "std";
+var f = fun() { var x = 1; };
+var r = f();
+print(r, ",", isnull(r), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null,true
+@END_TEST
+
+@TEST call_err_ret_top_level
+ret 0;
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST call_err_ret_in_top_level_if
+if (true) { ret 0; }
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 10. Modules & Imports
+# ---------------------------------------------------------------------------
+
+@TEST modules_dfs_post_order_and_single_exec
+imp "std";
+imp a "a.ity";
+imp b "b.ity";
+imp a2 "./sub/../a.ity";
+print("main\n");
+@FILE a.ity
+imp "std";
+imp "c.ity";
+imp "d.ity";
+print("a,");
+@FILE b.ity
+imp "std";
+imp "./c.ity";
+print("b,");
+@FILE c.ity
+imp "std";
+print("c,");
+@FILE d.ity
+imp "std";
+print("d,");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+c,d,a,b,main
+@END_TEST
+
+@TEST modules_err_self_cycle
+imp "main.ity";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_two_cycle
+imp "a.ity";
+@FILE a.ity
+imp "main.ity";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_three_cycle
+imp "a.ity";
+@FILE a.ity
+imp "b.ity";
+@FILE b.ity
+imp "a.ity";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_namespace_and_first_wins
+imp s "std";
+imp _o "opfuncs";
+imp "a.ity";
+imp "b.ity";
+imp b "b.ity";
+s.print(x, ",", b.x, ",", _o.add(x, b.x), "\n");
+@FILE a.ity
+var x = 10;
+@FILE b.ity
+var x = 25;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,25,35
+@END_TEST
+
+@TEST modules_non_transitivity_err
+imp "std";
+imp "b.ity";
+print(c_val, "\n");
+@FILE b.ity
+imp "c.ity";
+@FILE c.ity
+var c_val = 99;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_reexport
+imp "std";
+imp "b.ity";
+print(re_c, "\n");
+@FILE b.ity
+imp "c.ity";
+var re_c = c_val;
+@FILE c.ity
+var c_val = 99;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+99
+@END_TEST
+
+@TEST modules_privacy_and_live_bindings
+imp "std";
+imp "counter.ity";
+var _secret = 999;
+print(pub, ",", bump(), ",", pub, ",", _secret, "\n");
+@FILE counter.ity
+imp "opfuncs";
+var _secret = 10;
+var pub = 1;
+var bump = fun() {
+  _secret = add(_secret, 1);
+  pub = add(pub, _secret);
+  ret _secret;
+};
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+1,11,12,999
+@END_TEST
+
+@TEST modules_err_private_unprefixed
+imp "std";
+imp "m.ity";
+print(_priv, "\n");
+@FILE m.ity
+var _priv = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_private_namespace
+imp "std";
+imp p "m.ity";
+print(p._priv, "\n");
+@FILE m.ity
+var _priv = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_assign_imported_user
+imp "m.ity";
+x = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_assign_imported_stdlib
+imp "std";
+print = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_mutate_imported_vec_and_shadow
+imp "std";
+imp "opfuncs";
+imp "m.ity";
+vpush(shared_vec, 42);
+if (true) {
+  var x = 10;
+  x = 20;
+  print(x, ",");
+}
+print(x, ",", vget(shared_vec, 0), "\n");
+@FILE m.ity
+imp "std";
+var x = 1;
+var shared_vec = vec();
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+20,1,42
+@END_TEST
+
+@TEST modules_err_collision_unprefixed
+imp "m.ity";
+var x = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_collision_alias_var
+imp p "m.ity";
+var p = 2;
+@FILE m.ity
+var x = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_collision_stdlib
+imp "std";
+var print = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST modules_err_missing_file
+imp "does_not_exist.ity";
+@EXPECT_RC ERR_LOAD
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 14. Dot Notation & Module Namespaces
+# ---------------------------------------------------------------------------
+
+@TEST dot_map_read_write_and_chaining
+imp "std";
+imp "opfuncs";
+var m = map("x", 10);
+m.y = 20;
+m.x = 30;
+(m).z = 40;
+print(m.x, ",", m["y"], ",", mget(m, "z"), ";");
+var cfg = map("port", 80);
+var obj = map("cfg", cfg, "arr", vec(map("v", 7)), "fn", fun(a) { ret a * 3; });
+var get_obj = fun() { ret obj; };
+get_obj().cfg.port = 8080;
+obj.arr[0].v = 77;
+print(obj.cfg.port, ",", obj.arr[0].v, ",", obj.fn(5), ",", -obj.arr[0].v, ",", !(obj.cfg.port == 8080), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+30,20,40;8080,77,15,-77,false
+@END_TEST
+
+@TEST dot_map_eval_order
+imp "std";
+var m = map("k", 1);
+var step = fun(tag, r) { print(tag); ret r; };
+step("a", m).k = step("b", 42);
+print(":", m.k, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ab:42
+@END_TEST
+
+@TEST dot_err_read_non_map
+var x = 42;
+var y = x.a;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_write_non_map
+var x = "hi";
+x.a = 1;
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_missing_field
+imp "std";
+var m = map("a", 1);
+var x = m.b;
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_syntax_paren_lhs
+imp "std";
+var m = map("a", 1);
+(m.a) = 2;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_syntax_keyword_field
+imp "std";
+var m = map();
+var x = m.if;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_syntax_keyword_assign
+imp "std";
+var m = map();
+m.while = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_err_syntax_int_field
+imp "std";
+var m = map();
+var x = m.0;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_access_live_and_containers
+imp "std";
+imp m "mod.ity";
+imp m2 "mod.ity";
+var x = 500;
+print(x, ",", m.x, ",", m.bump(), ",", (m.x), ";");
+m.cfg.port = 8080;
+m.arr[0] = 99;
+print(m2.cfg.port, ",", m2.arr[0], "\n");
+@FILE mod.ity
+imp "std";
+var x = 1;
+var cfg = map("port", 80);
+var arr = vec(10);
+var bump = fun() {
+  x = x + 5;
+  ret x;
+};
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+500,1,6,6;8080,99
+@END_TEST
+
+@TEST dot_module_err_bare_alias_expr
+imp m "mod.ity";
+var x = m;
+@FILE mod.ity
+var v = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_bare_alias_assign
+imp m "mod.ity";
+m = 1;
+@FILE mod.ity
+var v = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_paren_alias
+imp m "mod.ity";
+var x = (m).v;
+@FILE mod.ity
+var v = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_assign_export
+imp m "mod.ity";
+m.v = 2;
+@FILE mod.ity
+var v = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_assign_stdlib_export
+imp s "std";
+s.print = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_unknown_export
+imp m "mod.ity";
+var x = m.nope;
+@FILE mod.ity
+var v = 1;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_duplicate_alias
+imp m "a.ity";
+imp m "b.ity";
+@FILE a.ity
+var x = 1;
+@FILE b.ity
+var y = 2;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_alias_unqual_collision_before
+imp m "a.ity";
+imp "b.ity";
+@FILE a.ity
+var x = 1;
+@FILE b.ity
+var m = 2;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_err_alias_unqual_collision_after
+imp "b.ity";
+imp m "a.ity";
+@FILE a.ity
+var x = 1;
+@FILE b.ity
+var m = 2;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dot_module_shadow_in_nested_scopes
+imp "std";
+imp m "mod.ity";
+print(m.x, ",");
+if (true) {
+  var m = map("x", 20);
+  m.x = 21;
+  print(m.x, ",");
+}
+var f = fun(m) {
+  m.y = 30;
+  ret m.x + m.y;
+};
+print(f(map("x", 2)), ",");
+var done = false;
+while (!done) {
+  var m = map("x", 40);
+  print(m.x, ",");
+  done = true;
+}
+var hoisted = fun() {
+  var g = fun() { ret m.x; };
+  var m = map("x", 50);
+  ret g();
+};
+print(hoisted(), ",", m.x, "\n");
+@FILE mod.ity
+var x = 10;
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+10,21,32,40,50,10
+@END_TEST
+
+@TEST dot_module_err_hoisted_shadow_uninit
+imp "std";
+imp m "mod.ity";
+if (true) {
+  var v = m.x;
+  var m = map("x", 1);
+}
+@FILE mod.ity
+var x = 10;
+@EXPECT_RC ERR_NAME
+@EXPECT_OUTPUT
+@END_TEST
+# ---------------------------------------------------------------------------
