@@ -163,8 +163,144 @@ comp_intern_sym:
 
 
 /* ----------------------------------------------------------------------------
- * comp_lookup_stdlib(a0 = imp_kind (STD=1|OPFUNCS=2), a1 = ptr, a2 = len)
- *   -> a0 = builtin_id (0..52) or -1 if not found
+ * comp_add_cint(a0 = comp, a1 = tagged_fixnum)
+ *   -> (a0 = cint_idx, a1 = ITTY_ERR_OK | ITTY_ERR_RESOURCE)
+ *   Deduplicates and appends a tagged fixnum to `comp->cints`. Leaf function.
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_add_cint, "ax", @progbits
+.global comp_add_cint
+.type   comp_add_cint, @function
+comp_add_cint:
+    lw      t0, COMP_OFF_NUM_CINTS(a0)
+    lw      t1, COMP_OFF_CINTS(a0)
+    li      t2, 0
+    mv      t3, t1
+.Lcac_scan:
+    bgeu    t2, t0, .Lcac_append
+    lw      t4, 0(t3)
+    beq     t4, a1, .Lcac_found
+    addi    t2, t2, 1
+    addi    t3, t3, 4
+    j       .Lcac_scan
+.Lcac_found:
+    mv      a0, t2
+    li      a1, ITTY_ERR_OK
+    ret
+.Lcac_append:
+    li      t4, COMP_MAX_CINTS
+    bgeu    t0, t4, .Lcac_oom
+    sw      a1, 0(t3)
+    addi    t4, t0, 1
+    sw      t4, COMP_OFF_NUM_CINTS(a0)
+    mv      a0, t0
+    li      a1, ITTY_ERR_OK
+    ret
+.Lcac_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size comp_add_cint, . - comp_add_cint
+
+
+/* ----------------------------------------------------------------------------
+ * comp_patch_const_int(a0 = comp, a1 = bc_ptr, a2 = raw_i32_val)
+ *   -> a0 = ITTY_ERR_OK | ITTY_ERR_RESOURCE
+ *   Patches a 3-byte placeholder slot with either [OP_CONST_I8, s8, OP_NOP]
+ *   (when -128 <= val <= 127) or [OP_CONST_INT, idx_lo, idx_hi].
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_patch_const_int, "ax", @progbits
+.global comp_patch_const_int
+.type   comp_patch_const_int, @function
+comp_patch_const_int:
+    li      t0, -128
+    blt     a2, t0, .Lpci_pool
+    li      t0, 127
+    bgt     a2, t0, .Lpci_pool
+
+    li      t0, OP_CONST_I8
+    sb      t0, 0(a1)
+    sb      a2, 1(a1)
+    sb      zero, 2(a1)             /* OP_NOP */
+    li      a0, ITTY_ERR_OK
+    ret
+
+.Lpci_pool:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    mv      s0, a1                  /* bc_ptr */
+    slli    a1, a2, 1               /* tagged fixnum */
+    call    comp_add_cint
+    bnez    a1, .Lpci_err
+    li      t0, OP_CONST_INT
+    sb      t0, 0(s0)
+    sb      a0, 1(s0)               /* u16 lo */
+    srli    t1, a0, 8
+    sb      t1, 2(s0)               /* u16 hi */
+    li      a0, ITTY_ERR_OK
+    j       .Lpci_ret
+.Lpci_err:
+    mv      a0, a1
+.Lpci_ret:
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size comp_patch_const_int, . - comp_patch_const_int
+
+
+/* ----------------------------------------------------------------------------
+ * comp_lookup_const_tbl(a0 = tbl_ptr, a1 = name_ptr, a2 = name_len)
+ *   -> (a0 = 1 if found else 0, a1 = raw_i32_val)
+ *   Searches a packed constant table of `{ u8 len, char[len], u8 val_le[4] }`
+ *   entries terminated by a 0 length byte. Pure leaf function.
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_lookup_const_tbl, "ax", @progbits
+.global comp_lookup_const_tbl
+.type   comp_lookup_const_tbl, @function
+comp_lookup_const_tbl:
+.Lct_loop:
+    lbu     t0, 0(a0)               /* entry len */
+    beqz    t0, .Lct_miss
+    addi    a0, a0, 1               /* entry name bytes */
+    bne     t0, a2, .Lct_skip
+
+    mv      t1, a0
+    mv      t2, a1
+    add     t3, a1, a2
+.Lct_cmp:
+    bgeu    t2, t3, .Lct_hit
+    lbu     t4, 0(t1)
+    lbu     t5, 0(t2)
+    bne     t4, t5, .Lct_skip
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    j       .Lct_cmp
+
+.Lct_hit:
+    add     t1, a0, t0              /* ptr to 4-byte LE value */
+    lbu     a1, 0(t1)
+    lbu     t2, 1(t1); slli t2, t2, 8;  or a1, a1, t2
+    lbu     t2, 2(t1); slli t2, t2, 16; or a1, a1, t2
+    lbu     t2, 3(t1); slli t2, t2, 24; or a1, a1, t2
+    li      a0, 1
+    ret
+
+.Lct_skip:
+    add     a0, a0, t0
+    addi    a0, a0, 4
+    j       .Lct_loop
+
+.Lct_miss:
+    li      a0, 0
+    li      a1, 0
+    ret
+.size comp_lookup_const_tbl, . - comp_lookup_const_tbl
+
+
+/* ----------------------------------------------------------------------------
+ * comp_lookup_stdlib(a0 = imp_kind, a1 = ptr, a2 = len)
+ *   -> (a0 = STDLIB_SYM_BUILTIN (0) | STDLIB_SYM_INT (1) | -1, a1 = id_or_val)
  * ---------------------------------------------------------------------------- */
 .section .text.comp_lookup_stdlib, "ax", @progbits
 .global comp_lookup_stdlib
@@ -173,13 +309,13 @@ comp_lookup_stdlib:
     li      t0, IMP_KIND_STD
     beq     a0, t0, .Lls_std
     la      t0, _tbl_opfuncs_names
-    li      t1, ITTY_BI_EQ          /* start id = 32 */
-    li      t2, ITTY_BI_COUNT       /* end id = 53 */
+    li      t1, ITTY_BI_EQ
+    li      t2, ITTY_BI_COUNT
     j       .Lls_loop
 .Lls_std:
     la      t0, _tbl_std_names
-    li      t1, ITTY_BI_ARGV        /* start id = 0 */
-    li      t2, ITTY_BI_EQ          /* end id = 32 */
+    li      t1, ITTY_BI_ARGV
+    li      t2, ITTY_BI_EQ
 
 .Lls_loop:
     bgeu    t1, t2, .Lls_not_found
@@ -201,7 +337,8 @@ comp_lookup_stdlib:
     j       .Lls_cmp
 
 .Lls_hit:
-    mv      a0, t1
+    li      a0, STDLIB_SYM_BUILTIN
+    mv      a1, t1
     ret
 
 .Lls_skip:
@@ -211,6 +348,7 @@ comp_lookup_stdlib:
 
 .Lls_not_found:
     li      a0, -1
+    li      a1, 0
     ret
 .size comp_lookup_stdlib, . - comp_lookup_stdlib
 

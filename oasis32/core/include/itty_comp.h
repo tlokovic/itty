@@ -116,6 +116,15 @@
 #define FIX_DOT_GET                 2       /* 6B [3B id][3B OP_GET_FIELD] */
 #define FIX_DOT_SET                 3       /* 3B id base of id.field = rhs */
 
+/* Stdlib symbol kinds returned by comp_lookup_stdlib */
+#define STDLIB_SYM_BUILTIN          0       /* a1 = bi_id */
+#define STDLIB_SYM_INT              1       /* a1 = raw 31-bit signed int */
+
+/* Resolved export kinds returned by _lookup_mod_export / _match_unqual_import */
+#define EXP_KIND_USER_VAR           0       /* a1 = post_idx, a2 = slot_idx */
+#define EXP_KIND_BUILTIN            1       /* a2 = bi_id */
+#define EXP_KIND_CONST_INT          2       /* a2 = raw 31-bit signed int */
+
 /* CompLoopJmp (8 B): pending break/continue jump patched at loop close */
 #define CLJMP_OFF_JMP_OFF           0x00    /* u32: OP_JMP offset (OP_POP_ENVS count at -1) */
 #define CLJMP_OFF_FROM_SCOPE        0x04    /* u16: cur_scope at break/continue */

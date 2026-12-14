@@ -247,6 +247,72 @@ test_itty_compile_unit:
     call    test_assert_streq
 
     /* 11. Check buffer canaries */
+    /* 16. Built-in integer constant table lookup & Phase-2 patching */
+    la      a0, test_const_tbl
+    la      a1, test_cn_neg
+    li      a2, 9
+    call    comp_lookup_const_tbl
+    TEST_ASSERT_EQ_IMM a0, 1, lbl_ct_hit1
+    TEST_ASSERT_EQ_IMM a1, -128, lbl_ct_val1
+
+    la      a0, test_const_tbl
+    la      a1, test_cn_big
+    li      a2, 3
+    call    comp_lookup_const_tbl
+    TEST_ASSERT_EQ_IMM a0, 1, lbl_ct_hit2
+    li      t0, 921600
+    TEST_ASSERT_EQ a1, t0, lbl_ct_val2
+
+    la      a0, test_const_tbl
+    la      a1, test_cn_miss
+    li      a2, 4
+    call    comp_lookup_const_tbl
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_ct_miss
+
+    /* Set up minimal CompCtx cints table inside comp_test_scratch */
+    la      s0, comp_test_scratch
+    addi    t0, s0, 256
+    sw      t0, COMP_OFF_CINTS(s0)
+    sw      zero, COMP_OFF_NUM_CINTS(s0)
+
+    /* Small int (-128) -> OP_CONST_I8 + OP_NOP, 0 cints */
+    mv      a0, s0
+    la      a1, comp_test_out
+    li      a2, -128
+    call    comp_patch_const_int
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_cp_i8_rc
+    la      t0, comp_test_out
+    lbu     t1, 0(t0)
+    TEST_ASSERT_EQ_IMM t1, OP_CONST_I8, lbl_cp_i8_op
+    lb      t1, 1(t0)
+    TEST_ASSERT_EQ_IMM t1, -128, lbl_cp_i8_val
+    lbu     t1, 2(t0)
+    TEST_ASSERT_EQ_IMM t1, OP_NOP, lbl_cp_i8_nop
+    lw      t1, COMP_OFF_NUM_CINTS(s0)
+    TEST_ASSERT_EQ_IMM t1, 0, lbl_cp_i8_nc
+
+    /* Large int (921600) -> OP_CONST_INT idx=0, num_cints=1, deduplicated on 2nd call */
+    mv      a0, s0
+    la      a1, comp_test_out
+    li      a2, 921600
+    call    comp_patch_const_int
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_cp_big_rc
+    la      t0, comp_test_out
+    lbu     t1, 0(t0)
+    TEST_ASSERT_EQ_IMM t1, OP_CONST_INT, lbl_cp_big_op
+    lbu     t1, 1(t0)
+    TEST_ASSERT_EQ_IMM t1, 0, lbl_cp_big_idx
+    lw      t1, COMP_OFF_NUM_CINTS(s0)
+    TEST_ASSERT_EQ_IMM t1, 1, lbl_cp_big_nc
+
+    mv      a0, s0
+    la      a1, comp_test_out
+    li      a2, 921600
+    call    comp_patch_const_int
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_cp_dedup_rc
+    lw      t1, COMP_OFF_NUM_CINTS(s0)
+    TEST_ASSERT_EQ_IMM t1, 1, lbl_cp_dedup_nc
+
     la      a0, comp_test_out
     li      a1, 8192
     la      a2, lbl_out_canary
@@ -409,3 +475,27 @@ lbl_err_loc_rc:     .asciz "comp_err_loc_rc"
 lbl_err_loc_msg:    .asciz "comp_err_loc_msg"
 lbl_out_canary:     .asciz "comp_out_canary"
 lbl_scr_canary:     .asciz "comp_scr_canary"
+
+test_const_tbl:
+    .byte 9; .ascii "NEG_SMALL"; .byte 0x80, 0xFF, 0xFF, 0xFF
+    .byte 3; .ascii "BIG";       .byte 0x00, 0x10, 0x0E, 0x00   /* 921600 */
+    .byte 0
+test_cn_neg:        .ascii "NEG_SMALL"
+test_cn_big:        .ascii "BIG"
+test_cn_miss:       .ascii "NOPE"
+lbl_ct_hit1:        .asciz "ct_hit1"
+lbl_ct_val1:        .asciz "ct_val1"
+lbl_ct_hit2:        .asciz "ct_hit2"
+lbl_ct_val2:        .asciz "ct_val2"
+lbl_ct_miss:        .asciz "ct_miss"
+lbl_cp_i8_rc:       .asciz "cp_i8_rc"
+lbl_cp_i8_op:       .asciz "cp_i8_op"
+lbl_cp_i8_val:      .asciz "cp_i8_val"
+lbl_cp_i8_nop:      .asciz "cp_i8_nop"
+lbl_cp_i8_nc:       .asciz "cp_i8_nc"
+lbl_cp_big_rc:      .asciz "cp_big_rc"
+lbl_cp_big_op:      .asciz "cp_big_op"
+lbl_cp_big_idx:     .asciz "cp_big_idx"
+lbl_cp_big_nc:      .asciz "cp_big_nc"
+lbl_cp_dedup_rc:    .asciz "cp_dedup_rc"
+lbl_cp_dedup_nc:    .asciz "cp_dedup_nc"

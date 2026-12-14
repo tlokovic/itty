@@ -358,25 +358,21 @@ _lookup_mod_export:
     lhu     t3, CIMP_OFF_TARGET_KIND(a1)
     beqz    t3, .Llme_user
 
-    /* Stdlib ("sys" or "val") */
+    /* Built-in module (std / opfuncs / file / time / oasis32-*) */
     addi    sp, sp, -16
     sw      ra, 12(sp)
-    sw      s0,  8(sp)
-    mv      s0, t3                  /* target_kind */
     mv      a0, t3
     mv      a1, t1
     mv      a2, t2
-    call    comp_lookup_stdlib
+    call    comp_lookup_stdlib      /* a0 = STDLIB_SYM_* or -1, a1 = val */
     bltz    a0, .Llme_std_none
-    mv      a2, a0                  /* bi_id */
-    mv      a0, s0
+    mv      a2, a1                  /* bi_id or raw_i32_val */
+    addi    a0, a0, EXP_KIND_BUILTIN /* 0 -> BUILTIN(1), 1 -> CONST_INT(2) */
     li      a1, 0
-    lw      s0,  8(sp)
     lw      ra, 12(sp)
     addi    sp, sp, 16
     ret
 .Llme_std_none:
-    lw      s0,  8(sp)
     lw      ra, 12(sp)
     addi    sp, sp, 16
     j       .Llme_none
@@ -722,19 +718,14 @@ _resolve_all:
     call    _lookup_mod_export
     bltz    a0, .Lra_err_name       /* private or unknown export */
 
-    /* Patch 6-byte [3B id][3B OP_GET_FIELD] -> [3B mod/builtin][3B NOP] */
+    /* Patch 6-byte [3B id][3B OP_GET_FIELD] -> [3B mod/builtin/const][3B NOP] */
     lw      t1, CFIX_OFF_BC_OFF(s3)
     lw      t2, COMP_OFF_CODE_BUF(s0)
     add     t1, t2, t1
     sb      zero, 3(t1)             /* NOP out OP_GET_FIELD */
     sb      zero, 4(t1)
     sb      zero, 5(t1)
-    beqz    a0, .Lra_patch_mod_t1
-    li      t0, OP_CONST_BUILTIN
-    sb      t0, 0(t1)
-    sb      a2, 1(t1)
-    sb      zero, 2(t1)
-    j       .Lra_fix_next
+    j       .Lra_patch_imp_t1
 
 .Lra_try_unqual:
     mv      a0, s0
@@ -750,13 +741,25 @@ _resolve_all:
     lw      t1, CFIX_OFF_BC_OFF(s3)
     lw      t2, COMP_OFF_CODE_BUF(s0)
     add     t1, t2, t1
-    beqz    a0, .Lra_patch_mod_t1
 
-    /* Stdlib builtin */
+.Lra_patch_imp_t1:
+    beqz    a0, .Lra_patch_mod_t1   /* EXP_KIND_USER_VAR (0) */
+    li      t0, EXP_KIND_CONST_INT
+    beq     a0, t0, .Lra_patch_const_int_t1
+
+    /* EXP_KIND_BUILTIN (1) */
     li      t0, OP_CONST_BUILTIN
     sb      t0, 0(t1)
     sb      a2, 1(t1)               /* bi_id */
     sb      zero, 2(t1)             /* OP_NOP */
+    j       .Lra_fix_next
+
+.Lra_patch_const_int_t1:
+    mv      a0, s0                  /* comp */
+    mv      a1, t1                  /* bc_ptr */
+    /* a2 already holds raw_i32_val */
+    call    comp_patch_const_int
+    bnez    a0, .Lra_err_res
     j       .Lra_fix_next
 
 .Lra_patch_mod_t1:
