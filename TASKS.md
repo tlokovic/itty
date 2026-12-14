@@ -189,7 +189,11 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Verify with black-box conformance tests (hoisted `var` `ERR_NAME` on iteration 2, `break`/`continue`/`ret`) and a white-box `itty_vm_test.S` assertion (`gc_count == 0` over 20,000 iterations).
 
 ### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
-- [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/ittycrash`) before printing.
+- [x] **Standardize error log path to `/tmp/error` (`oasis32/vm_stub/itty_vm_stub.S`, `oasis32/ittyc/ittyc.S`, `oasis32/helpfiles/ittyc.txt`):**
+  - Change both `itty_vm_stub` (runtime errors/backtraces) and `ittyc` (compile-time diagnostics) to write `/tmp/error` (`DOS_ERROR_LOG_PATH`) instead of `/tmp/ittycrash`.
+  - Keep CLI usage / I/O errors in `ittyc` console-only (do not clobber `/tmp/error` when there is no `file:line`).
+  - Existing `ERROR: <ERR_*> at <file>:<line>` and `  at <file>:<line>` output already conforms to the Oasis32 `er` end-of-line `at <file>:<line>` convention.
+- [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/error`) before printing.
 
 ---
 

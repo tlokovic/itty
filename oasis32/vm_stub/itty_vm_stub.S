@@ -11,7 +11,7 @@
  * `ram_base`, carves the VM context, stacks, and Cheney semi-spaces from
  * `[ram_base + 1024, sp - 4096)`, and runs `itty_vm_run`. If the VM crashes
  * (non-zero exit with captured error text), the freed VM arena is reused to
- * open OasisFS and best-effort write `/tmp/ittycrash`.
+ * open OasisFS and best-effort write `/tmp/error`.
  * ============================================================================
  */
 
@@ -63,7 +63,7 @@ _start:
     call    itty_vm_run
     mv      s3, a0                  /* preserve exit code */
 
-    /* Flush captured error text to /tmp/ittycrash on crash (best-effort) */
+    /* Flush captured error text to /tmp/error on crash (best-effort) */
     beqz    s3, .Lstub_done
     lw      t0, STUB_CRASH_OFF_LEN(s2)
     beqz    t0, .Lstub_done
@@ -93,7 +93,7 @@ _start:
 
 /* ----------------------------------------------------------------------------
  * _stub_write_crash_file(a0 = crash_ctx, a1 = scratch_base)
- *   Best-effort creates `/tmp` if missing and overwrites `/tmp/ittycrash`.
+ *   Best-effort creates `/tmp` if missing and overwrites `/tmp/error`.
  *   Uses `scratch_base` (freed VM arena) for `oafs_disk` + `oafs_file`s.
  * ---------------------------------------------------------------------------- */
 .section .text._stub_write_crash_file, "ax", @progbits
@@ -149,7 +149,7 @@ _stub_write_crash_file:
     lw      t0,  8(s3); sw t0,  8(s2)
     lw      t0, 12(s3); sw t0, 12(s2)
 
-    /* Open+truncate or create /tmp/ittycrash */
+    /* Open+truncate or create /tmp/error */
     mv      a0, s2
     mv      a1, s3
     la      a2, _stub_str_crash
@@ -277,7 +277,7 @@ _stub_yield:
 .section .rodata._stub_host_ops, "a", @progbits
 _stub_str_oom:      .asciz "ERROR: ERR_RESOURCE\n"
 _stub_str_tmp:      .asciz "tmp"
-_stub_str_crash:    .asciz "ittycrash"
+_stub_str_crash:    .asciz "error"
 .balign 4
 _stub_host_ops:
     .word   0                       /* read_file (unused) */

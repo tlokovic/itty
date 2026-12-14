@@ -265,7 +265,7 @@ _start:
 
 .Lc_comp_err:
     mv      s2, a1                  /* save error code 1..8 */
-    /* Best-effort flush captured error text to /tmp/ittycrash */
+    /* Best-effort flush captured error text to /tmp/error */
     la      t0, ittyc_crash_len
     lw      t1, 0(t0)
     beqz    t1, .Lc_comp_err_ret
@@ -534,7 +534,7 @@ _ittyc_write_error:
 
 
 /* ----------------------------------------------------------------------------
- * _ittyc_write_crash_file() — best-effort creates /tmp & writes /tmp/ittycrash
+ * _ittyc_write_crash_file() — best-effort creates /tmp & writes /tmp/error
  * ---------------------------------------------------------------------------- */
 .section .text._ittyc_write_crash_file, "ax", @progbits
 .type   _ittyc_write_crash_file, @function
@@ -618,7 +618,7 @@ str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
 str_load_err:   .asciz "ERROR: cannot open source file or disk\n"
 str_write_err:  .asciz "ERROR: cannot write output executable\n"
 str_tmp_dir:    .asciz "tmp"
-str_crash_name: .asciz "ittycrash"
+str_crash_name: .asciz "error"
 str_ok_pfx:     .asciz "Compiled "
 str_ok_mid:     .asciz " ("
 str_ok_end:     .asciz " bytes)\n"
