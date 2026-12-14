@@ -1,0 +1,289 @@
+ITTY INTRODUCTION
+=================
+
+An orientation to Itty for readers who already know languages like C++, Java,
+or Python. This document covers Itty's syntax, features, and design choices;
+for complete rules and APIs, see `help itty`, `help itty-lang`,
+`help itty-grammar`, and `help itty-stdlib`.
+
+
+1. SHAPE OF A PROGRAM
+---------------------
+
+Itty is dynamically typed, garbage-collected, and lexically scoped, with
+C-like statement syntax (mandatory braces and semicolons) and `//` line
+comments (no block comments).
+
+There are no global builtins and no `main()` entry point. A file's top-level
+statements execute directly from top to bottom, and every standard function
+must be explicitly imported:
+
+  imp "std";
+
+  var args = argv();        // args[0] is this program's resolved path
+  print("Hello, ", args[0], "\n");
+
+Reaching the end of the entry file exits with status 0. Call `exit(code)` to
+terminate early with a specific status. `print` takes one or more arguments
+and writes them in order with no separator and no trailing newline.
+
+Source files are encoded in CP437. Outside string literals and comments, only
+printable ASCII and standard whitespace (space, tab, CR, LF) are legal.
+
+
+2. TYPES, VALUES, AND MUTABILITY
+--------------------------------
+
+Itty has seven value types: `null`, `bool`, `int`, `str`, `vec`, `map`, and
+`fun`. There are no floats, character types, classes, or user-defined structs.
+
+Booleans (`true`, `false`):
+  Strict. There is no truthiness or implicit conversion from ints, strings,
+  or `null`. Passing a non-boolean to `if`, `while`, `&&`, `||`, or `!` is a
+  fatal type error.
+
+Integers:
+  31-bit signed two's complement (-1,073,741,824 to 1,073,741,823). Integer
+  literals are always base 10 (leading zeros do not mean octal; there are no
+  hex literals). Arithmetic is checked: signed overflow and division/modulo by
+  zero are fatal domain errors rather than wraparound. `/` and `%` truncate
+  toward zero, so the remainder has the dividend's sign. For scaled products
+  that would overflow 31 bits, `std` provides `muldiv(a, b, c)` using a 64-bit
+  signed intermediate. Bitwise ops are functions in `std` (`band`, `bor`,
+  `bxor`, `bnot`, `shl`, `shr_s`, `shr_u`), with shift counts in 0..30.
+
+Strings:
+  Mutable raw byte arrays (0x00..0xFF, with 0x00 as ordinary data), displayed
+  as CP437 text. Indexing `s[i]` yields an int 0..255; `s[i] = b;` writes
+  `b & 0xFF`. Each evaluation of a string literal allocates a fresh mutable
+  string, so mutating it does not affect later evaluations of the same code:
+
+    var buf = "abc";
+    buf[0] = 65;            // "Abc"
+    spush(buf, 33);         // "Abc!" (spop removes and returns last byte)
+
+  String escapes are `\"`, `\\`, `\n`, `\r`, `\t`, `\b`, and `\xHH`. There is
+  no `+` concatenation; use `scat(s1, ...)` to concatenate strings and
+  `fmt(a, ...)` to format arbitrary values using `print` rules. `str(n, b)`
+  allocates an `n`-byte string filled with `b & 0xFF`.
+
+Vectors:
+  Heterogeneous mutable arrays built with `vec(...)` (there is no `[...]`
+  literal syntax). Indexed from 0 via `v[i]` and `v[i] = x;`; resized with
+  `vpush(v, x)` and `vpop(v)`; measured with `vlen(v)`. Out-of-bounds access
+  or popping an empty vector/string is a fatal domain error.
+
+Maps:
+  Heterogeneous mutable hash maps constructed with `map(k1, v1, ...)` (even
+  argument count; no `{...}` literal syntax). Keys must be `int` or `str`,
+  and types are distinct (`1` and `"1"` are different keys). Inserting a
+  string key snapshots its bytes at insertion time, so mutating that string
+  later does not change the key; `mkeys(m)` likewise returns fresh copies.
+
+    var cfg = map("host", "local", "port", 8080);
+    var p = cfg["port"];    // missing key -> fatal ERR_DOMAIN
+    var t = mgetdef(cfg, "timeout", 30);
+    cfg["port"] = 9090;     // inserts or overwrites
+
+  Maps also support dot notation as sugar for string keys whose names are
+  valid non-keyword identifiers: `cfg.port` is `cfg["port"]`, and
+  `cfg.port = 9090;` is `cfg["port"] = 9090;`. Dot access chains with calls
+  and indexing (`a.b[0].c = 1;`). Calling `obj.fn(x)` passes no implicit
+  `this` or `self`--it simply calls the function stored at `obj["fn"]`.
+
+Equality (`==`, `!=`):
+  `null`, ints, and bools compare by value; strings compare byte-for-byte;
+  vectors and maps compare by reference identity. Cross-type comparisons
+  (e.g. `1 == true`, `null == false`) and any comparison involving a function
+  always evaluate to `false`.
+
+
+3. VARIABLES, ASSIGNMENT, AND SCOPING
+-------------------------------------
+
+Variables are declared with `var` and must always be initialized:
+
+  var x = 10;
+  x = x + 1;
+
+Assignment (`x = e;`, `a[i] = e;`, `a.b = e;`) is a statement, not an
+expression--chaining like `a = b = 0;` is invalid, and there are no compound
+assignments (`+=`) or `++`/`--`. All expression evaluation is strictly
+left-to-right (operands, callee before arguments, container before index
+before assigned value).
+
+Every `fun`, `if`/`else`, `while`, and `for` body creates a nested lexical
+scope. Shadowing outer bindings is allowed; redeclaring a name in the same
+scope (or colliding with a parameter) is `ERR_NAME`.
+
+Two scoping rules are worth noting explicitly:
+
+- Hoisted slots with uninitialized checks: every `var` slot in a block exists
+  from block entry in an uninitialized state. Reading or assigning a variable
+  before its `var` statement executes (including `var x = x;`) is `ERR_NAME`.
+  Because slots exist from entry, closures can refer to variables declared
+  later in the same or an enclosing scope--allowing recursive and mutually
+  recursive functions without forward declarations--provided those variables
+  are initialized before the closure runs.
+
+- Per-iteration loop frames: each iteration of a `while` or `for` loop gets a
+  fresh scope frame, so closures created across iterations capture distinct
+  instances of loop-local and `for` loop variables.
+
+
+4. OPERATORS AND `opfuncs`
+--------------------------
+
+Operators follow standard C-like precedence (lowest to highest):
+
+  1  ||                         short-circuit boolean OR
+  2  &&                         short-circuit boolean AND
+  3  ==  !=                     equality / inequality
+  4  <  <=  >  >=               31-bit signed int comparisons
+  5  +  -                       31-bit signed add / sub
+  6  *  /  %                    31-bit signed mul / div / rem
+  7  unary -  !                 int negation, boolean NOT
+  8  f(...)  a[i]  a.b  (e)     call, index, dot access, grouping
+
+`&&` and `||` short-circuit and type-check only the operands they evaluate.
+There is no ternary `?:` operator.
+
+The `opfuncs` module (`imp "opfuncs";`) provides functional (and variadic,
+where applicable) versions of all operators and indexing (`add`, `sub`, `mul`,
+`div`, `mod`, `neg`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`,
+`sget`/`sset`, `vget`/`vset`, `mget`/`mset`) for higher-order code. Unlike
+`&&` and `||`, `opfuncs` `and` and `or` evaluate all arguments eagerly.
+
+
+5. CONTROL FLOW
+---------------
+
+`if` / `else if` / `else` and `while` work as in C/Java, except conditions
+must be booleans and `{ ... }` braces are mandatory on every branch:
+
+  if (n < 0) {
+    print("neg\n");
+  } else if (n == 0) {
+    print("zero\n");
+  } else {
+    print("pos\n");
+  }
+
+`break;` and `continue;` affect the innermost enclosing `while` or `for` loop
+and cannot cross a `fun` boundary.
+
+`for` has four forms; all header expressions are evaluated once left-to-right
+before iteration starts:
+
+  // 1. Half-open integer range (step defaults to 1; step 0 -> ERR_DOMAIN)
+  for (i in 0..10) { ... }              // 0, 1, ..., 9
+  for (i in 10..0 by -2) { ... }        // 10, 8, 6, 4, 2
+
+  // 2. Container values: vec elements, string bytes (0..255), or map values
+  for (ch in "hello") { ... }
+
+  // 3. Container (index, elem) for vec/str, or (key, val) for map
+  for (k, v in cfg) { ... }             // unspecified order for maps
+
+  // 4. Generator function: calls gen() each step until it returns null
+  for (item in next_item) { ... }       // 1-var form only
+
+In-place updates (`v[i] = x`, `s[i] = b`, overwriting an existing map key)
+during `for` are safe. Resizing a vector/string or adding/deleting map keys
+during `for` has unspecified iteration coverage (still memory-safe); use
+`while` for resizing or `for (k in mkeys(m))` when mutating map keys.
+
+
+6. FUNCTIONS AND CLOSURES
+-------------------------
+
+Functions are anonymous expressions assigned to variables (there is no
+`fun name(...)` declaration form; note the trailing `;`):
+
+  var make_counter = fun(start, limit) {
+    var n = start;
+    ret fun() {
+      if (n >= limit) { ret null; }
+      var cur = n;
+      n = n + 1;
+      ret cur;
+    };
+  };
+
+  for (x in make_counter(0, 3)) {
+    print(x, "\n");         // prints 0, 1, 2
+  }
+
+User-defined functions have fixed arity (wrong argument count -> `ERR_CALL`);
+only certain standard library functions are variadic. `ret;` is shorthand for
+`ret null;`, and falling off the end of a function implicitly returns `null`.
+Using `ret` at top level is `ERR_CALL`.
+
+Closures capture enclosing frames by reference, so they can both read and
+mutate outer locals. Because dot access passes no implicit `this`, object-like
+state is typically packaged either in a closure (as above) or in a map whose
+methods close over the map or take it explicitly.
+
+
+7. MODULES AND IMPORTS
+----------------------
+
+All `imp` statements must appear at the top of a file before any other
+statements. Single-word names without extensions (`"std"`, `"opfuncs"`) load
+standard modules; all other strings are host file paths resolved relative to
+the importing file's directory:
+
+  imp "std";
+  imp "math_utils.ity";          // unqualified: public names enter scope
+  imp net "../net/http.ity";     // namespaced: access as net.sym
+
+Key module rules:
+
+- Execution order: each module loads and runs once, in depth-first post-order
+  (all dependencies finish before any importer runs). Import cycles are
+  `ERR_LOAD`.
+- Privacy: module-level names starting with `_` are private to that module.
+- Non-transitive: importing B does not expose B's imports; re-export by
+  declaring a public `var` in B.
+- Read-only live bindings: imported symbols reflect reassignments made by the
+  exporting module, but importers cannot reassign them (`net.port = 80;` is
+  `ERR_NAME`). Mutating a container stored in an export (`net.cfg.port = 80;`,
+  `net.buf[0] = 0;`) is allowed.
+- Static aliases: `imp net "..."` does not create a runtime object. `net.sym`
+  resolves statically, and bare `net` (or `(net).sym`) is `ERR_NAME`. Nested
+  scopes may shadow a module alias with a local `var`, turning `net.sym` in
+  that scope back into normal map field access.
+- Collisions: a module-level `var` cannot share a name with a module alias or
+  an unqualified imported symbol. If two unqualified imports export the same
+  name, the earlier `imp` wins.
+
+
+8. ERRORS AND STANDARD LIBRARY OVERVIEW
+---------------------------------------
+
+Itty has no exceptions or try/catch. Every error--lexical, syntax, name, type,
+arity, domain (overflow, div-by-zero, OOB, missing map key), or resource
+exhaustion--is immediate and fatal, printing `ERROR: ...` and terminating the
+process with a non-zero exit code (1..8; see `help itty`). Lexical and syntax
+errors in any reachable module are rejected before execution starts.
+
+Standard library summary (`help itty-stdlib` has full signatures):
+
+  `std`:
+    Process/I/O:  argv, exit, print
+    Type checks:  isnull, isbool, isint, isstr, isvec, ismap, isfun
+    Math/bits:    muldiv, band, bor, bxor, bnot, shl, shr_s, shr_u
+    Strings:      str, slen, spush, spop, scat, fmt
+    Vectors:      vec, vlen, vpush, vpop
+    Maps:         map, mlen, mhas, mgetdef, mdel, mkeys
+
+  `opfuncs`:
+    Equality/logic: eq, ne, and, or, not
+    Arithmetic/cmp: add, sub, mul, div, mod, neg, lt, le, gt, ge
+    Indexing:       sget, sset, vget, vset, mget, mset
+
+Mutating and side-effecting stdlib functions with no natural result return
+`null`.
+
+See also: `help itty`, `help itty-lang`, `help itty-grammar`,
+`help itty-stdlib`, `help ittyc`.
