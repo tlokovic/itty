@@ -56,10 +56,18 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
   - **Mouse:** `mouse_pos_read(out_map)` → `null` & `mouse_pos_try_read(out_map)` → `bool` (`x`, `y`, `dx`, `dy`, `dwheel`), `mouse_pos_drain(out_map)` → `count` (drains queued motion events summing `dx`/`dy`/`dwheel` + latest `x`/`y`, or populates `x`/`y` from `BIOS_MOUSE_STATE` with `0` deltas when empty), `mouse_pos_flush()`, `mouse_btn_read(out_map)` → `null` & `mouse_btn_try_read(out_map)` → `bool` (`btn`, `state`, `down` (`bool`), `x`, `y`), `mouse_btn_flush()`, `mouse_state(out_map)` (`buttons`, `x`, `y`), `mouse_set_pos(x, y)`.
 - [ ] **`oasis32-keycodes`:** Compile-time-only constant module exporting Oasis32 keycodes from `include/abi/keycodes.h` (e.g., `imp key "oasis32-keycodes"; key.ESC`, `key.ENTER`, `key.UP`, `key.A`, etc.) with 0 B runtime RAM overhead.
 - [ ] **`oasis32-cp437`:** Compile-time-only constant module exporting named CP437 box-drawing, shading, arrow, and symbol byte values (`help cp437`) with 0 B runtime RAM overhead.
-- [ ] **`oasis32-audio`:** Piezo buzzer tone output (`BIOS_AUDIO_TONE`, `0x60`), kept separate to accommodate future digital audio / TRS line-out BIOS capabilities.
-- [ ] **`oasis32-led`:** Status LED control (`BIOS_LED_READ`/`WRITE`, `0x70–0x71`).
-- [ ] **`oasis32-sys`:** System-level queries and control—BIOS version (`BIOS_SYS_VERSION`), DOS version (when available), reboot (`BIOS_SYS_REBOOT`), and future system-level services.
-- [ ] **`oasis32-serial`:** Raw UART byte/buffer I/O (`read`/`try_read`/`write`/`try_write`) and serial stats (`get_stats`/`reset_stats`) (`BIOS_BLK_SERIAL`, `0x10–0x15`).
+- [ ] **`oasis32-audio`:** Piezo buzzer tone output over `BIOS_BLK_AUDIO` (`0x60`), kept separate for future digital/PCM audio over TRS line-out.
+  - **API:** `tone(freq_hz)` → `null` (`0` = silence, `16..20000` Hz = 50% square wave, else `ERR_DOMAIN`), `stop()` → `null` (alias for `tone(0)`).
+- [ ] **`oasis32-led`:** Status LED control over `BIOS_BLK_LED` (`0x70–0x71`).
+  - **Constants:** `RED` (`0`), `GREEN` (`1`), `BLUE` (`2`).
+  - **API:** `write(idx, on)` → `null` (`idx` in `0..2`, `on` is `bool`), `read(idx)` → `bool`.
+- [ ] **`oasis32-sys`:** System-level queries, control, and VM heap/GC control (`BIOS_BLK_SYS`, `0x00–0x01`, plus future `DOS_SYS_VERSION`).
+  - **API:** `bios_version()` → `int` (packed `(maj << 16) | (min << 8) | pat` from `BIOS_SYS_VERSION`), `dos_version()` → `int` (same packed format; requires adding `DOS_SYS_VERSION` to Oasis32 DOS), `restart()` → *(does not return; `BIOS_SYS_REBOOT`)*, `gc()` → `null` (forces `itty_gc_collect`), `heap_free()` → `int` & `heap_used()` → `int` (zero-alloc live semi-space byte counts).
+- [ ] **`oasis32-serial`:** Raw UART byte and bulk buffer I/O over `BIOS_BLK_SERIAL` (`0x10–0x15`, 921,600 baud 8N1, no flow control).
+  - **Constants:** `BAUD` (`921600`).
+  - **Single-byte I/O:** `read_byte()` → `int` (`0..255`), `try_read_byte()` → `int | null`, `write_byte(b)` → `null`, `try_write_byte(b)` → `bool`.
+  - **Bulk buffer I/O (zero-alloc hot path):** `try_read_into(buf, max_len)` → `int` (`0..max_len` bytes read; reuses `buf` capacity, sets `slen(buf) = n`, drains UART RX in native asm), `write(buf)` → `null` (blocking), `try_write(buf, off, len)` → `int` (`0..len` bytes enqueued without blocking; bounds-checked).
+  - **Diagnostics:** `get_stats(out_map)` → `null` (`rx_bytes`, `tx_bytes`, `rx_overrun`, `rx_framing`, `rx_break`, `boot_retries`, masked to 30 bits), `reset_stats()` → `null`.
 
 ---
 
