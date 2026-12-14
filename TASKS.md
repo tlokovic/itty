@@ -22,14 +22,19 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 
 **Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
 
-**Testing Strategy:** Split conformance test files so `itty_conformance.S` reuses `conf_test_buf` sequentially without growing past 128 KB (and keeps core tests fast):
-- `itty_tests.txt` — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
-- `itty_io_tests.txt` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
-- `oasis32/itty_oasis32_tests.txt` — Oasis32-specific module tests (`oasis32-*`).
+**Testing Strategy:** Split conformance test suites into `.ittytest` files so `itty_conformance.S` reuses `conf_test_buf` sequentially without growing past 128 KB (and keeps core tests fast):
+- `ittytests/core.ittytest` *(optionally split by subsystem)* — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
+- `ittytests/io.ittytest` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
+- `oasis32/ittytests/*.ittytest` — Oasis32-specific module tests (`oasis32-*`), one file or split by subsystem.
 
 *(Follow the standard workflow: align on each module's API and spec in `helpfiles/` / `oasis32/helpfiles/` → tests → Python implementation for portable modules → Oasis32 RV32 asm + hardware verification.)*
 
-### Prerequisites (`std` & `ittyc`)
+### Prerequisites (`std`, `ittyc` & Test Harness)
+- [ ] **Reorganize conformance tests to `.ittytest` suites & wildcard `ittytest` runner:**
+  - Switch conformance test file extension to `.ittytest`.
+  - Update `ittytest` (via `lib/glob`) and `python/itty_test.py` to accept multiple paths / wildcard patterns (e.g., `ittytest /dos/assets/ittytests/*.ittytest`).
+  - Move `itty_tests.txt` → `ittytests/core.ittytest` (optionally split into smaller per-subsystem `.ittytest` files); plan upcoming portable I/O tests as `ittytests/io.ittytest` and Oasis32-specific tests as `oasis32/ittytests/*.ittytest`.
+  - Update `itty` installer packaging to install both `ittytests/*.ittytest` and `oasis32/ittytests/*.ittytest` into `/dos/assets/ittytests/`.
 - [ ] **Container capacity management (`sreserve`, `sclear`, `vreserve`, `vclear`):** Expose existing `Str`/`Vec` capacity (`RawBuf`/`ValBuf` `cap`) vs. active `len` separation in `std` so callers can pre-reserve and reuse buffers across hot loops without allocating (`sreserve`/`vreserve` validate `cap >= 0` and are no-ops in Python; `vclear` clears vacated slots for GC safety).
 - [ ] **Compile-time built-in integer constants (`ittyc` Phase 2):** Allow built-in modules (`file`, `oasis32-gfx`, `oasis32-input`, `oasis32-keycodes`, `oasis32-cp437`, `oasis32-led`, etc.) to export integer constants resolved statically at compile time directly to integer-literal opcodes (0 B in `itty_vm_stub`, 0 B runtime heap/`Env`, and 0 B in `"ITBC"` for unused constants).
 
@@ -47,7 +52,7 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 
 ### Oasis32-Specific Modules (`oasis32-*`)
 - [ ] **`oasis32-dos`:** Cooperative shell/UI integration over `lib/dos/include/dos_abi.h` (excluding `DOS_CONSOLE_PUTS` → `std.print` and `DOS_GET_CWD`/`DOS_SET_CWD` → `file`).
-  - **API:** `yield()` → `null` (`DOS_SYS_YIELD`), `set_gui_enabled(en)` → `null` (`DOS_SET_GUI_ENABLED`), `is_gui_enabled()` → `bool` (requires adding `DOS_GET_GUI_ENABLED` to Oasis32 DOS so DOS remains the single source of truth), `console_clear()` → `null` (`DOS_CONSOLE_CLEAR`, clears scrollback even when GUI disabled), `set_busy_prompt(label)` → `null` (`DOS_UI_SET_BUSY_PROMPT`; `null` or `""` reverts to default; embedded NUL → `ERR_DOMAIN`), `response_set_enabled(en, prompt)` → `null` (`DOS_RESPONSE_SET_ENABLED`; `str | null`), `response_read()` → `str` (`DOS_RESPONSE_READ`), `response_try_read()` → `str | null` (`DOS_RESPONSE_TRY_READ`; `ERR_DOMAIN` if response mode disabled).
+  - **API:** `yield()` → `null` (`DOS_SYS_YIELD`), `set_gui_enabled(en)` → `null` (`DOS_SET_GUI_ENABLED`), `is_gui_enabled()` → `bool` (`DOS_GET_GUI_ENABLED`, single source of truth in DOS), `console_clear()` → `null` (`DOS_CONSOLE_CLEAR`, clears scrollback even when GUI disabled), `set_busy_prompt(label)` → `null` (`DOS_UI_SET_BUSY_PROMPT`; `null` or `""` reverts to default; embedded NUL → `ERR_DOMAIN`), `response_set_enabled(en, prompt)` → `null` (`DOS_RESPONSE_SET_ENABLED`; `str | null`), `response_read()` → `str` (`DOS_RESPONSE_READ`), `response_try_read()` → `str | null` (`DOS_RESPONSE_TRY_READ`; `ERR_DOMAIN` if response mode disabled).
   - **Console-disable interaction (agreed):** `std.print(...)` continues calling `DOS_CONSOLE_PUTS` when GUI is disabled (safely buffering into DOS's hidden scrollback without touching Video RAM). On fatal errors (`ERR_*`, `assert`, `fail`), `itty_vm_stub` unconditionally calls `DOS_SET_GUI_ENABLED(1)` before printing the diagnostic/backtrace (in addition to writing `/tmp/error`).
 - [ ] **`oasis32-gfx`:** Monolithic, zero-allocation display module covering all 4 composited layers + VSYNC (`video.txt`, `BIOS_BLK_VIDEO`, `BIOS_BLK_TEXT`). Every call is bounds-checked (`ERR_DOMAIN` on out-of-range coords/offsets/lengths or non-zero reserved bits, validated before writing so no partial writes occur). Higher-level drawing primitives deferred to a possible future `oasis32-draw` module.
   - **Constants:** Geometry (`WIDTH=640`, `HEIGHT=480`, `FB_STRIDE=80`, `FB_SIZE=38400`, `TEXT_COLS=80`, `TEXT_ROWS=60`, `TEXT_SIZE=4800`, `FONT_GLYPHS=256`, `FONT_SIZE=2048`, `SPRITE_SLOTS=16`, `SPRITE_PATTERNS=111`, `SPRITE_PAT_SIZE=64`), `ATTR_NORMAL`/`ATTR_REVERSE`, `SPRITE_*` flags/blend modes, `CTRL_*` (`VIDEO_CTRL` bits).
@@ -67,7 +72,7 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
   - **Constants:** `RED` (`0`), `GREEN` (`1`), `BLUE` (`2`).
   - **API:** `write(idx, on)` → `null` (`idx` in `0..2`, `on` is `bool`), `read(idx)` → `bool`.
 - [ ] **`oasis32-sys`:** System-level queries, control, and VM heap/GC control (`BIOS_BLK_SYS`, `0x00–0x01`, plus future `DOS_SYS_VERSION`).
-  - **API:** `bios_version()` → `int` (packed `(maj << 16) | (min << 8) | pat` from `BIOS_SYS_VERSION`), `dos_version()` → `int` (same packed format; requires adding `DOS_SYS_VERSION` to Oasis32 DOS), `restart()` → *(does not return; `BIOS_SYS_REBOOT`)*, `gc()` → `null` (forces `itty_gc_collect`), `heap_free()` → `int` & `heap_used()` → `int` (zero-alloc live semi-space byte counts).
+  - **API:** `bios_version()` → `int` (packed `(maj << 16) | (min << 8) | pat` from `BIOS_SYS_VERSION`), `dos_version()` → `int` (same packed format via `DOS_SYS_VERSION`), `restart()` → *(does not return; `BIOS_SYS_REBOOT`)*, `gc()` → `null` (forces `itty_gc_collect`), `heap_free()` → `int` & `heap_used()` → `int` (zero-alloc live semi-space byte counts).
 - [ ] **`oasis32-serial`:** Raw UART byte and bulk buffer I/O over `BIOS_BLK_SERIAL` (`0x10–0x15`, 921,600 baud 8N1, no flow control).
   - **Constants:** `BAUD` (`921600`).
   - **Single-byte I/O:** `read_byte()` → `int` (`0..255`), `try_read_byte()` → `int | null`, `write_byte(b)` → `null`, `try_write_byte(b)` → `bool`.
