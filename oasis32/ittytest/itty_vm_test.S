@@ -325,6 +325,20 @@ test_itty_vm_unit:
     la      a2, lbl_vm_asrt_out
     call    test_assert_streq
 
+    /* 10. sreserve/sclear & vreserve/vclear zero-GC reuse */
+    la      a0, vm_vfs_cap_reuse
+    li      a1, 1
+    la      a2, vm_argv_default
+    call    _compile_and_run
+    TEST_ASSERT_EQ_IMM a0, 0, lbl_vm_cap_rc
+    la      a0, vm_test_stdout
+    la      a1, exp_vm_cap_reuse
+    la      a2, lbl_vm_cap_out
+    call    test_assert_streq
+    la      t0, comp_test_scratch
+    lw      t0, ITTY_GC_OFF_GC_COUNT(t0)
+    TEST_ASSERT_EQ_IMM t0, 0, lbl_vm_cap_gc
+
     la      a0, vm_test_stdout
     li      a1, 512
     la      a2, lbl_vm_canary
@@ -412,6 +426,12 @@ src_vm_assert_end:
 exp_vm_assert:
     .asciz "ERROR: ERR_FAIL: bad x=-5\n  at /main.ity:2\n  at /main.ity:4\n"
 
+src_vm_cap_reuse:
+    .ascii "imp \"std\"; var s = \"\"; sreserve(s, 32); var v = vec(); vreserve(v, 16); for (i in 0..500) { sclear(s); for (j in 0..32) { spush(s, 65 + (j % 26)); } vclear(v); for (j in 0..16) { vpush(v, i + j); } } print(slen(s), \",\", vlen(v), \",\", v[15]);"
+src_vm_cap_reuse_end:
+exp_vm_cap_reuse:
+    .asciz "32,16,514"
+
 .balign 4
 vm_vfs_1:       .word vm_path_main, src_vm1, (src_vm1_end - src_vm1), 0
 vm_vfs_2:       .word vm_path_main, src_vm2, (src_vm2_end - src_vm2), 0
@@ -432,6 +452,8 @@ vm_vfs_for_reuse:
     .word vm_path_main, src_vm_for_reuse, (src_vm_for_reuse_end - src_vm_for_reuse), 0
 vm_vfs_while_reuse:
     .word vm_path_main, src_vm_while_reuse, (src_vm_while_reuse_end - src_vm_while_reuse), 0
+vm_vfs_cap_reuse:
+    .word vm_path_main, src_vm_cap_reuse, (src_vm_cap_reuse_end - src_vm_cap_reuse), 0
 
 lbl_vm_suite:   .asciz "itty_vm"
 lbl_vm1_rc:     .asciz "vm1_rc"
@@ -458,5 +480,8 @@ lbl_vm_while_out:   .asciz "vm_while_reuse_out"
 lbl_vm_while_gc:    .asciz "vm_while_reuse_gc0"
 lbl_vm_asrt_rc:     .asciz "vm_assert_rc"
 lbl_vm_asrt_out:    .asciz "vm_assert_stderr"
+lbl_vm_cap_rc:      .asciz "vm_cap_reuse_rc"
+lbl_vm_cap_out:     .asciz "vm_cap_reuse_out"
+lbl_vm_cap_gc:      .asciz "vm_cap_reuse_gc0"
 lbl_vm_canary:      .asciz "vm_stdout_canary"
 lbl_vm_err_canary:  .asciz "vm_stderr_canary"

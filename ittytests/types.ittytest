@@ -761,3 +761,145 @@ imp "val";
 @END_TEST
 
 # ---------------------------------------------------------------------------
+
+# 21. Container Capacity Management (sreserve, sclear, vreserve, vclear)
+
+@TEST sreserve_and_sclear_basic
+imp "std";
+var s = "ab";
+var r1 = sreserve(s, 64);
+var r2 = sreserve(s, 0);
+var r3 = sreserve(s, 1);
+print(r1, " ", r2, " ", r3, " ", s, " ", slen(s), "\n");
+spush(s, 99);
+print(s, " ", slen(s), "\n");
+var r4 = sclear(s);
+print(r4, " ", slen(s), " [", s, "]\n");
+spush(s, 120);
+spush(s, 121);
+print(s, " ", slen(s), "\n");
+sclear("");
+var e = "";
+sreserve(e, 16);
+spush(e, 65);
+print(e, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null null null ab 2
+abc 3
+null 0 []
+xy 2
+A
+@END_TEST
+
+@TEST vreserve_and_vclear_basic
+imp "std";
+var v = vec(10, 20);
+var alias = v;
+var r1 = vreserve(v, 32);
+var r2 = vreserve(v, 0);
+var r3 = vreserve(v, 1);
+print(r1, " ", r2, " ", r3, " ", v == alias, " ", vlen(v), " ", v[0], " ", v[1], "\n");
+vpush(v, 30);
+print(vlen(v), " ", v[2], "\n");
+var r4 = vclear(v);
+print(r4, " ", v == alias, " ", vlen(v), "\n");
+vpush(v, 99);
+print(vlen(v), " ", alias[0], "\n");
+var e = vec();
+vclear(e);
+vreserve(e, 8);
+vpush(e, "ok");
+print(vlen(e), " ", e[0], "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+null null null true 2 10 20
+3 30
+null true 0
+1 99
+1 ok
+@END_TEST
+
+@TEST sreserve_err_neg_cap
+imp "std";
+sreserve("", -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vreserve_err_neg_cap
+imp "std";
+vreserve(vec(), -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sreserve_err_type_str
+imp "std";
+sreserve(123, 10);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sreserve_err_type_cap
+imp "std";
+sreserve("", "10");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sclear_err_type
+imp "std";
+sclear(vec());
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vreserve_err_type_vec
+imp "std";
+vreserve("", 10);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vreserve_err_type_cap
+imp "std";
+vreserve(vec(), true);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vclear_err_type
+imp "std";
+vclear("");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sreserve_err_arity
+imp "std";
+sreserve("");
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sclear_err_arity
+imp "std";
+sclear("", 1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vreserve_err_arity
+imp "std";
+vreserve(vec());
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST vclear_err_arity
+imp "std";
+vclear();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST

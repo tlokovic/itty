@@ -1326,6 +1326,20 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
             raise IttyError("spop() on empty string", ERR_DOMAIN)
         return s.pop()
 
+    def fn_sreserve(args: list[Any]) -> Any:
+        _check_arity("sreserve", args, 2)
+        _expect_str("sreserve", args[0])
+        cap = _expect_int("sreserve", args[1])
+        if cap < 0:
+            raise IttyError("sreserve() capacity cannot be negative", ERR_DOMAIN)
+        return None
+
+    def fn_sclear(args: list[Any]) -> Any:
+        _check_arity("sclear", args, 1)
+        s = _expect_str("sclear", args[0])
+        s.clear()
+        return None
+
     def fn_scat(args: list[Any]) -> Any:
         _check_min_arity("scat", args, 1)
         out = bytearray()
@@ -1363,6 +1377,20 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         if len(v) == 0:
             raise IttyError("vpop() on empty vector", ERR_DOMAIN)
         return v.pop()
+
+    def fn_vreserve(args: list[Any]) -> Any:
+        _check_arity("vreserve", args, 2)
+        _expect_vec("vreserve", args[0])
+        cap = _expect_int("vreserve", args[1])
+        if cap < 0:
+            raise IttyError("vreserve() capacity cannot be negative", ERR_DOMAIN)
+        return None
+
+    def fn_vclear(args: list[Any]) -> Any:
+        _check_arity("vclear", args, 1)
+        v = _expect_vec("vclear", args[0])
+        v.clear()
+        return None
 
     # Maps
     def fn_map(args: list[Any]) -> Any:
@@ -1439,12 +1467,16 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         "slen": fn_slen,
         "spush": fn_spush,
         "spop": fn_spop,
+        "sreserve": fn_sreserve,
+        "sclear": fn_sclear,
         "scat": fn_scat,
         "fmt": fn_fmt,
         "vec": fn_vec,
         "vlen": fn_vlen,
         "vpush": fn_vpush,
         "vpop": fn_vpop,
+        "vreserve": fn_vreserve,
+        "vclear": fn_vclear,
         "map": fn_map,
         "mlen": fn_mlen,
         "mhas": fn_mhas,

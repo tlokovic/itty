@@ -252,6 +252,10 @@ _tbl_std_names:
     .byte 4; .ascii "mdel"
     .byte 5; .ascii "mkeys"
     .byte 4; .ascii "fail"
+    .byte 8; .ascii "sreserve"
+    .byte 6; .ascii "sclear"
+    .byte 8; .ascii "vreserve"
+    .byte 6; .ascii "vclear"
 
 _tbl_opfuncs_names:
     .byte 2; .ascii "eq"

@@ -702,3 +702,198 @@ itty_vec_pop:
     li      a1, ITTY_ERR_DOMAIN
     ret
 .size itty_vec_pop, . - itty_vec_pop
+
+
+/* ----------------------------------------------------------------------------
+ * itty_str_reserve(a0 = ctx, a1 = str_val, a2 = cap_raw)
+ *   -> (a0 = updated str_val, a1 = ITTY_ERR_OK | ERR_DOMAIN | ERR_RESOURCE)
+ *   Ensures RawBuf capacity >= cap_raw without modifying length or bytes.
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_str_reserve, "ax", @progbits
+.global itty_str_reserve
+.type   itty_str_reserve, @function
+itty_str_reserve:
+    bltz    a2, .Lsr_domain
+    li      t0, ITTY_RAWBUF_MAX_CAP
+    bgtu    a2, t0, .Lsr_oom
+
+    lw      t0, ITTY_STR_OFF_BUF(a1)
+    li      t1, ITTY_VAL_EMPTY_BUF
+    li      t2, 0
+    beq     t0, t1, .Lsr_chk
+    lw      t2, ITTY_OBJ_OFF_HDR(t0)
+    srli    t2, t2, ITTY_HDR_CNT_SHIFT      /* current cap */
+.Lsr_chk:
+    bleu    a2, t2, .Lsr_noop
+
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    sw      s1,  4(sp)
+    mv      s0, a0                          /* ctx */
+    sw      a1, ITTY_GC_OFF_SCRATCH0(s0)    /* root str_val */
+    lw      s1, ITTY_STR_OFF_LEN(a1)
+    srli    s1, s1, 1                       /* len_raw */
+
+    mv      t3, a2                          /* new_cap */
+    mv      a0, s0
+    slli    a1, t3, ITTY_HDR_CNT_SHIFT
+    ori     a1, a1, ITTY_HDR_RAWBUF
+    addi    a2, t3, 11
+    andi    a2, a2, -8
+    call    itty_alloc_obj
+    bnez    a1, .Lsr_fail
+
+    lw      t4, ITTY_GC_OFF_SCRATCH0(s0)
+    sw      zero, ITTY_GC_OFF_SCRATCH0(s0)
+    lw      t0, ITTY_STR_OFF_BUF(t4)
+    beqz    s1, .Lsr_attach
+    addi    t1, t0, ITTY_RAWBUF_OFF_DATA
+    addi    t2, a0, ITTY_RAWBUF_OFF_DATA
+    add     t3, t1, s1
+.Lsr_copy:
+    lbu     t5, 0(t1)
+    sb      t5, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    bltu    t1, t3, .Lsr_copy
+.Lsr_attach:
+    sw      a0, ITTY_STR_OFF_BUF(t4)
+    mv      a0, t4
+    li      a1, ITTY_ERR_OK
+    j       .Lsr_ret
+
+.Lsr_fail:
+    sw      zero, ITTY_GC_OFF_SCRATCH0(s0)
+    li      a0, 0
+.Lsr_ret:
+    lw      s1,  4(sp)
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+
+.Lsr_noop:
+    mv      a0, a1
+    li      a1, ITTY_ERR_OK
+    ret
+.Lsr_domain:
+    li      a0, 0
+    li      a1, ITTY_ERR_DOMAIN
+    ret
+.Lsr_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size itty_str_reserve, . - itty_str_reserve
+
+
+/* ----------------------------------------------------------------------------
+ * itty_vec_reserve(a0 = ctx, a1 = vec_val, a2 = cap_raw)
+ *   -> (a0 = updated vec_val, a1 = ITTY_ERR_OK | ERR_DOMAIN | ERR_RESOURCE)
+ *   Ensures ValBuf capacity >= cap_raw without modifying length or elements.
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_vec_reserve, "ax", @progbits
+.global itty_vec_reserve
+.type   itty_vec_reserve, @function
+itty_vec_reserve:
+    bltz    a2, .Lvr_domain
+    li      t0, ITTY_VALBUF_MAX_CAP
+    bgtu    a2, t0, .Lvr_oom
+
+    lw      t0, ITTY_VEC_OFF_BUF(a1)
+    li      t1, ITTY_VAL_EMPTY_BUF
+    li      t2, 0
+    beq     t0, t1, .Lvr_chk
+    lw      t2, ITTY_OBJ_OFF_HDR(t0)
+    srli    t2, t2, ITTY_HDR_CNT_SHIFT      /* current cap */
+.Lvr_chk:
+    bleu    a2, t2, .Lvr_noop
+
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    sw      s1,  4(sp)
+    mv      s0, a0                          /* ctx */
+    sw      a1, ITTY_GC_OFF_SCRATCH0(s0)    /* root vec_val */
+    lw      s1, ITTY_VEC_OFF_LEN(a1)
+    srli    s1, s1, 1                       /* len_raw */
+
+    mv      t3, a2                          /* new_cap */
+    mv      a0, s0
+    slli    a1, t3, ITTY_HDR_CNT_SHIFT
+    ori     a1, a1, ITTY_HDR_VALBUF
+    slli    a2, t3, 2
+    addi    a2, a2, 11
+    andi    a2, a2, -8
+    call    itty_alloc_obj
+    bnez    a1, .Lvr_fail
+
+    lw      t4, ITTY_GC_OFF_SCRATCH0(s0)
+    sw      zero, ITTY_GC_OFF_SCRATCH0(s0)
+    lw      t0, ITTY_VEC_OFF_BUF(t4)
+    beqz    s1, .Lvr_attach
+    addi    t1, t0, ITTY_VALBUF_OFF_DATA
+    addi    t2, a0, ITTY_VALBUF_OFF_DATA
+    slli    t3, s1, 2
+    add     t3, t1, t3
+.Lvr_copy:
+    lw      t5, 0(t1)
+    sw      t5, 0(t2)
+    addi    t1, t1, 4
+    addi    t2, t2, 4
+    bltu    t1, t3, .Lvr_copy
+.Lvr_attach:
+    sw      a0, ITTY_VEC_OFF_BUF(t4)
+    mv      a0, t4
+    li      a1, ITTY_ERR_OK
+    j       .Lvr_ret
+
+.Lvr_fail:
+    sw      zero, ITTY_GC_OFF_SCRATCH0(s0)
+    li      a0, 0
+.Lvr_ret:
+    lw      s1,  4(sp)
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+
+.Lvr_noop:
+    mv      a0, a1
+    li      a1, ITTY_ERR_OK
+    ret
+.Lvr_domain:
+    li      a0, 0
+    li      a1, ITTY_ERR_DOMAIN
+    ret
+.Lvr_oom:
+    li      a0, 0
+    li      a1, ITTY_ERR_RESOURCE
+    ret
+.size itty_vec_reserve, . - itty_vec_reserve
+
+
+/* ----------------------------------------------------------------------------
+ * itty_vec_clear(a0 = vec_val)
+ *   Zeroes active slots [0..len-1] for GC safety and sets len = 0 (retains cap).
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_vec_clear, "ax", @progbits
+.global itty_vec_clear
+.type   itty_vec_clear, @function
+itty_vec_clear:
+    lw      t0, ITTY_VEC_OFF_LEN(a0)
+    beqz    t0, .Lvc_done
+    srli    t0, t0, 1                       /* len_raw */
+    lw      t1, ITTY_VEC_OFF_BUF(a0)
+    addi    t1, t1, ITTY_VALBUF_OFF_DATA
+    slli    t0, t0, 2
+    add     t2, t1, t0
+.Lvc_zero:
+    sw      zero, 0(t1)
+    addi    t1, t1, 4
+    bltu    t1, t2, .Lvc_zero
+    sw      zero, ITTY_VEC_OFF_LEN(a0)
+.Lvc_done:
+    ret
+.size itty_vec_clear, . - itty_vec_clear

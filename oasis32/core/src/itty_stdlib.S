@@ -641,6 +641,42 @@ itty_call_builtin:
     call    itty_str_pop
     j       .Lbi_ret
 
+.Lbi_sreserve:
+    li      t0, 2; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_STR; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      t0, 4(s1); andi t1, t0, 1; bnez t1, .Lbi_err_type
+    mv      a0, s0
+    lw      a1, 0(s1)
+    srai    a2, t0, 1
+    call    itty_str_reserve
+    bnez    a1, .Lbi_err_a1
+    j       .Lbi_ret_zero
+
+.Lbi_sclear:
+    li      t0, 1; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_STR; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      t0, 0(s1)
+    sw      zero, ITTY_STR_OFF_LEN(t0)
+    j       .Lbi_ret_zero
+
+.Lbi_vreserve:
+    li      t0, 2; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_VEC; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      t0, 4(s1); andi t1, t0, 1; bnez t1, .Lbi_err_type
+    mv      a0, s0
+    lw      a1, 0(s1)
+    srai    a2, t0, 1
+    call    itty_vec_reserve
+    bnez    a1, .Lbi_err_a1
+    j       .Lbi_ret_zero
+
+.Lbi_vclear:
+    li      t0, 1; bne s2, t0, .Lbi_err_call
+    lw      a0, 0(s1); li a1, ITTY_HDR_VEC; call _is_obj_type; beqz a0, .Lbi_err_type
+    lw      a0, 0(s1)
+    call    itty_vec_clear
+    j       .Lbi_ret_zero
+
 .Lbi_scat:
     beqz    s2, .Lbi_err_call
     /* Pass 1: validate all args are Str & sum lengths */
@@ -1023,7 +1059,11 @@ _bi_jtab:
     .word .Lbi_mdel     /* 32 */
     .word .Lbi_mkeys    /* 33 */
     .word .Lbi_fail     /* 34 */
-    /* opfuncs (35..55) */
+    .word .Lbi_sreserve /* 35 */
+    .word .Lbi_sclear   /* 36 */
+    .word .Lbi_vreserve /* 37 */
+    .word .Lbi_vclear   /* 38 */
+    /* opfuncs (39..59) */
     .word .Lbi_eq       /* 34 */
     .word .Lbi_ne       /* 35 */
     .word .Lbi_and      /* 36 */

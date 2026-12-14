@@ -52,6 +52,10 @@ Strings (byte values masked with `& 0xFF`; out-of-bounds -> ERR_DOMAIN):
   slen(s)           Length of `s` in bytes.
   spush(s, byte)    Append `byte & 0xFF` to `s`; returns `null`.
   spop(s)           Remove and return last byte (0..255); empty -> DOMAIN.
+  sreserve(s, cap)  Ensure capacity for at least `cap` bytes without changing
+                    `slen(s)` (`cap < 0` -> ERR_DOMAIN); returns `null`.
+  sclear(s)         Set `slen(s)` to 0 while retaining capacity; returns
+                    `null`.
   scat(s, ...)      Variadic (min 1). Concatenate strings into a new string.
   fmt(a, ...)       Variadic (min 1). Format values using `print` rules into
                     a new string.
@@ -61,6 +65,11 @@ Vectors (out-of-bounds -> ERR_DOMAIN):
   vlen(v)           Number of elements in `v`.
   vpush(v, val)     Append `val` to `v`; returns `null`.
   vpop(v)           Remove and return last element; empty -> ERR_DOMAIN.
+  vreserve(v, cap)  Ensure capacity for at least `cap` elements without
+                    changing `vlen(v)` (`cap < 0` -> ERR_DOMAIN); returns
+                    `null`.
+  vclear(v)         Set `vlen(v)` to 0 while retaining capacity; returns
+                    `null`.
 
 Maps (keys must be int or string, else ERR_TYPE):
   map(...)          New map from 0 or an even number of `key, val` args

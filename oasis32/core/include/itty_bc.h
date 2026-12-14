@@ -140,29 +140,33 @@
 #define ITTY_BI_MDEL                32
 #define ITTY_BI_MKEYS               33
 #define ITTY_BI_FAIL                34
-/* opfuncs module (35..55) */
-#define ITTY_BI_EQ                  35
-#define ITTY_BI_NE                  36
-#define ITTY_BI_AND                 37
-#define ITTY_BI_OR                  38
-#define ITTY_BI_NOT                 39
-#define ITTY_BI_ADD                 40
-#define ITTY_BI_SUB                 41
-#define ITTY_BI_MUL                 42
-#define ITTY_BI_DIV                 43
-#define ITTY_BI_MOD                 44
-#define ITTY_BI_NEG                 45
-#define ITTY_BI_LT                  46
-#define ITTY_BI_LE                  47
-#define ITTY_BI_GT                  48
-#define ITTY_BI_GE                  49
-#define ITTY_BI_SGET                50
-#define ITTY_BI_SSET                51
-#define ITTY_BI_VGET                52
-#define ITTY_BI_VSET                53
-#define ITTY_BI_MGET                54
-#define ITTY_BI_MSET                55
-#define ITTY_BI_COUNT               56
+#define ITTY_BI_SRESERVE            35
+#define ITTY_BI_SCLEAR              36
+#define ITTY_BI_VRESERVE            37
+#define ITTY_BI_VCLEAR              38
+/* opfuncs module (39..59) */
+#define ITTY_BI_EQ                  39
+#define ITTY_BI_NE                  40
+#define ITTY_BI_AND                 41
+#define ITTY_BI_OR                  42
+#define ITTY_BI_NOT                 43
+#define ITTY_BI_ADD                 44
+#define ITTY_BI_SUB                 45
+#define ITTY_BI_MUL                 46
+#define ITTY_BI_DIV                 47
+#define ITTY_BI_MOD                 48
+#define ITTY_BI_NEG                 49
+#define ITTY_BI_LT                  50
+#define ITTY_BI_LE                  51
+#define ITTY_BI_GT                  52
+#define ITTY_BI_GE                  53
+#define ITTY_BI_SGET                54
+#define ITTY_BI_SSET                55
+#define ITTY_BI_VGET                56
+#define ITTY_BI_VSET                57
+#define ITTY_BI_MGET                58
+#define ITTY_BI_MSET                59
+#define ITTY_BI_COUNT               60
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds
