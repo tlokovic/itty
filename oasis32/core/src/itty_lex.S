@@ -420,6 +420,8 @@ itty_lex_next:
     beq     t2, t3, .Lkw_len4
     li      t3, 5
     beq     t2, t3, .Lkw_len5
+    li      t3, 6
+    beq     t2, t3, .Lkw_len6
     li      t3, 8
     beq     t2, t3, .Lkw_len8
     j       .Llex_emit_id
@@ -589,6 +591,16 @@ itty_lex_next:
     li      t4, 'k'
     bne     t3, t4, .Llex_emit_id
     li      t0, TOK_KW_BREAK
+    j       .Llex_emit_kw
+
+.Lkw_len6:
+    lbu     t3, 0(t1); li t4, 'a'; bne t3, t4, .Llex_emit_id
+    lbu     t3, 1(t1); li t4, 's'; bne t3, t4, .Llex_emit_id
+    lbu     t3, 2(t1); li t4, 's'; bne t3, t4, .Llex_emit_id
+    lbu     t3, 3(t1); li t4, 'e'; bne t3, t4, .Llex_emit_id
+    lbu     t3, 4(t1); li t4, 'r'; bne t3, t4, .Llex_emit_id
+    lbu     t3, 5(t1); li t4, 't'; bne t3, t4, .Llex_emit_id
+    li      t0, TOK_KW_ASSERT
     j       .Llex_emit_kw
 
 .Lkw_len8:

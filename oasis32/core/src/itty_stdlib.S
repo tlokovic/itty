@@ -154,7 +154,10 @@ _fmt_int:
 .size _fmt_int, . - _fmt_int
 
 /* _fmt_val_slice(a0 = val, a1 = tmp_16b) -> (a0 = bytes_ptr, a1 = len) */
+.global itty_fmt_val_slice
+.type   itty_fmt_val_slice, @function
 .type   _fmt_val_slice, @function
+itty_fmt_val_slice:
 _fmt_val_slice:
     andi    t0, a0, 1
     bnez    t0, .Lfvs_obj
@@ -271,6 +274,12 @@ itty_call_builtin:
     srai    a1, t0, 1               /* raw exit code */
     mv      a0, s0
     j       itty_vm_unwind
+
+/* fail(...) */
+.Lbi_fail:
+    mv      a0, s1                  /* args_ptr (args_end is vstack_ptr s2 in VM) */
+    li      a1, ITTY_ERR_FAIL
+    j       .Lbi_ret
 
 /* print(...) */
 .Lbi_print:
@@ -1013,7 +1022,8 @@ _bi_jtab:
     .word .Lbi_mgetdef  /* 31 */
     .word .Lbi_mdel     /* 32 */
     .word .Lbi_mkeys    /* 33 */
-    /* opfuncs (34..54) */
+    .word .Lbi_fail     /* 34 */
+    /* opfuncs (35..55) */
     .word .Lbi_eq       /* 34 */
     .word .Lbi_ne       /* 35 */
     .word .Lbi_and      /* 36 */

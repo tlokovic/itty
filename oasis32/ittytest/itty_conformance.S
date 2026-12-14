@@ -334,8 +334,13 @@ _parse_rc:
     ret
 .Lprc_d:
     li      t2, 'D'
-    bne     t0, t2, .Lprc_r
+    bne     t0, t2, .Lprc_f
     li      a0, ITTY_ERR_DOMAIN
+    ret
+.Lprc_f:
+    li      t2, 'F'
+    bne     t0, t2, .Lprc_r
+    li      a0, ITTY_ERR_FAIL
     ret
 .Lprc_r:
     li      a0, ITTY_ERR_RESOURCE

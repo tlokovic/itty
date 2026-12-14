@@ -631,6 +631,8 @@ _parse_stmt:
     beq     t0, t1, .Lpst_break
     li      t1, TOK_KW_CONTINUE
     beq     t0, t1, .Lpst_continue
+    li      t1, TOK_KW_ASSERT
+    beq     t0, t1, .Lpst_assert
     li      t1, TOK_ID
     bne     t0, t1, .Lpst_expr
 
@@ -762,6 +764,80 @@ _parse_stmt:
     mv      a0, s0
     li      a1, OP_RET_NULL
     call    _emit_u8
+    j       .Lpst_done
+
+/* --- assertstmt: 'assert' '(' expr { ',' expr } ')' ';' --- */
+.Lpst_assert:
+    lw      s1, COMP_OFF_EMIT_LINE(s0)  /* remember assert line */
+    mv      a0, s0
+    call    _p_advance                  /* consume 'assert' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_LPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    call    _parse_expr                 /* eval cond */
+    bnez    a0, .Lpst_done
+
+    /* Skip message evaluation + fail call if cond is true */
+    sw      s1, COMP_OFF_EMIT_LINE(s0)
+    mv      a0, s0
+    li      a1, OP_JMP_IF_TRUE
+    call    _emit_jmp
+    bnez    a1, .Lpst_err_a1
+    mv      s2, a0                      /* s2 = pass_jmp_off */
+
+    /* Push std.fail builtin directly (works without `imp "std";`) */
+    mv      a0, s0
+    li      a1, OP_CONST_BUILTIN
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, ITTY_BI_FAIL
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+
+    li      s3, 0                       /* s3 = msg argc */
+.Lpst_asrt_args:
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_COMMA
+    bne     t0, t1, .Lpst_asrt_end
+    mv      a0, s0
+    call    _p_advance                  /* consume ',' */
+    bnez    a0, .Lpst_done
+    li      t0, 255
+    bgeu    s3, t0, .Lpst_oom
+    mv      a0, s0
+    call    _parse_expr
+    bnez    a0, .Lpst_done
+    addi    s3, s3, 1
+    j       .Lpst_asrt_args
+
+.Lpst_asrt_end:
+    mv      a0, s0
+    li      a1, TOK_RPAREN
+    call    _p_expect
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    /* Emit OP_CALL argc tagged with the assert line, then patch pass jump */
+    sw      s1, COMP_OFF_EMIT_LINE(s0)
+    mv      a0, s0
+    li      a1, OP_CALL
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    mv      a1, s3
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+
+    mv      a0, s0
+    mv      a1, s2
+    call    _patch_jmp
     j       .Lpst_done
 
 /* --- ifstmt: 'if' '(' expr ')' '{' stmts '}' ['else' '{' stmts '}'] --- */

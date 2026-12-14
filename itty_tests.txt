@@ -2582,3 +2582,90 @@ print(outer, ",", sum, ",", 1000 + find(), "\n");
 @EXPECT_OUTPUT
 777,50,1230
 @END_TEST
+
+@TEST assert_pass_and_lazy
+var x = 5;
+assert(true);
+assert(x == 5, 1 / 0);
+assert(x > 0, "never evaluated ", 1 / 0);
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_fail_bare
+assert(false);
+@EXPECT_RC ERR_FAIL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_fail_with_msg
+imp "std";
+var v = vec(1);
+var m = map();
+var f = fun() { ret 0; };
+assert(false, "x=", 42, " ", true, " ", null, " ", v, " ", m, " ", f);
+@EXPECT_RC ERR_FAIL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_non_bool_int_err
+assert(1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_non_bool_null_err
+assert(null);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_msg_eval_error
+assert(false, 1 / 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_syntax_empty_err
+assert();
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_keyword_as_var_err
+var assert = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST assert_keyword_as_field_err
+imp "std";
+var m = map();
+m.assert = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST fail_bare
+imp "std";
+fail();
+@EXPECT_RC ERR_FAIL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST fail_with_args
+imp "std";
+fail("bad ", -7, " ", false, " ", null);
+@EXPECT_RC ERR_FAIL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST fail_first_class_value
+imp "std";
+var f = fail;
+print(isfun(f), "\n");
+f("boom");
+@EXPECT_RC ERR_FAIL
+@EXPECT_OUTPUT
+true
+@END_TEST

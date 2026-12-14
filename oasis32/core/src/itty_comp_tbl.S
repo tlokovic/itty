@@ -251,6 +251,7 @@ _tbl_std_names:
     .byte 7; .ascii "mgetdef"
     .byte 4; .ascii "mdel"
     .byte 5; .ascii "mkeys"
+    .byte 4; .ascii "fail"
 
 _tbl_opfuncs_names:
     .byte 2; .ascii "eq"

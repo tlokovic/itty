@@ -129,6 +129,7 @@ implementation begin with `ERROR:`.
                       `m[k]`, `m.k`, or `mget`, `spop`/`vpop` on empty value.
   8     ERR_RESOURCE  Out of memory, call-stack overflow, or exceeding
                       implementation limits.
+  9     ERR_FAIL      Failed `assert(...)` statement or `fail(...)` call.
 
 Lexical and syntax errors (ERR_LEX, ERR_SYNTAX) in any reachable module are
 rejected before execution begins. Other errors are reported no later than the

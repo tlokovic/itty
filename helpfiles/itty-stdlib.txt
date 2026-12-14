@@ -16,6 +16,10 @@ Process and I/O:
                     absolute path.
   exit(code)        Terminate process with integer exit status `code`
                     (behavior outside 0..255 is host-defined).
+  fail(...)         Variadic (min 0). Format any arguments using `print`
+                    rules, report `ERROR: ERR_FAIL` (with message if
+                    non-empty) and a stack trace, and terminate with
+                    ERR_FAIL (code 9).
   print(a, ...)     Variadic (min 1). Print values in order with no
                     separator or trailing newline; returns `null`.
                     Formatting: `null` as `null`, ints in base 10, bools as

@@ -34,6 +34,7 @@ Notation:
   true           = "true" ;
   false          = "false" ;
   null           = "null" ;
+  assert         = "assert" ;
 
   lparen         = "(" ;
   rparen         = ")" ;
@@ -88,7 +89,7 @@ Lexical helpers (not standalone tokens):
   stmts          = { stmt } ;
   stmt           = varstmt | assignstmt | idxassignstmt | dotassignstmt
                  | retstmt | ifstmt | whilestmt | forstmt | breakstmt
-                 | contstmt | exprstmt ;
+                 | contstmt | assertstmt | exprstmt ;
   varstmt        = var id equal expr semi ;
   assignstmt     = id equal expr semi ;
   idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
@@ -103,6 +104,8 @@ Lexical helpers (not standalone tokens):
                    rparen lcurly stmts rcurly ;
   breakstmt      = break semi ;
   contstmt       = continue semi ;
+  assertstmt     = assert lparen expr [ comma expr { comma expr } ] rparen
+                   semi ;
   exprstmt       = expr semi ;
 
   expr           = or_expr ;

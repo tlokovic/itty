@@ -326,7 +326,7 @@ src_m14_main:   .ascii "imp \"std\"; var m = map(); (m.a) = 1;"
 src_m14_main_end:
 src_m15_main:   .ascii "var a = 1;\nvar b = 2;\nvar c = nope;\n"
 src_m15_main_end:
-exp_err_loc:    .asciz "ERROR: ERR_NAME at /main.ity:3\n"
+exp_err_loc:    .asciz "ERROR: ERR_NAME\n  at /main.ity:3\n"
 
 .balign 4
 vfs_multi:

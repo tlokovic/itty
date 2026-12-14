@@ -27,14 +27,16 @@ On success, `ittyc` prints nothing and exits with code 0.
 
 On error, `ittyc` prints a diagnostic line to the console starting with
 `ERROR:`, writes a copy to `/tmp/error` (creating `/tmp` if needed), and
-exits with the corresponding Itty error code (1..8):
+exits with the corresponding Itty error code (1..9):
 
-  ERROR: ERR_SYNTAX at /path/file.ity:12
+  ERROR: ERR_SYNTAX
+    at /path/file.ity:12
 
 At runtime, compiled programs also exit with 0 on normal completion (or the
-code passed to `exit(code)`), or print `ERROR: ERR_<NAME> at <file>:<line>`
-followed by a call-stack backtrace (also written to `/tmp/error`) and exit
-with 1..8 on a fatal runtime error. See `help itty` for the error table.
+code passed to `exit(code)`), or print `ERROR: ERR_<NAME>` (plus `: <msg>`
+for `fail`/`assert` messages) followed by `  at <file>:<line>` stack frames
+(also written to `/tmp/error`) and exit with 1..9 on a fatal runtime error.
+See `help itty` for the error table.
 
 OASIS32 IMPLEMENTATION LIMITS
 -----------------------------

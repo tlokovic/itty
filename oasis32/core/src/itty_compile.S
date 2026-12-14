@@ -1004,6 +1004,6 @@ _comp_report_error:
 _str_std:       .ascii "std"
 _str_opfuncs:   .ascii "opfuncs"
 _str_err_pfx:   .asciz "ERROR: "
-_str_at:        .asciz " at "
+_str_at:        .asciz "\n  at "
 _str_colon:     .asciz ":"
 _str_nl:        .asciz "\n"

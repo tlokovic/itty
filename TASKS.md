@@ -187,6 +187,11 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - Add `OP_ALLOC_ENV u8` (`0x24`, 2 B: allocates `Env` parked on `vstack`, `cur_env` unchanged) and `OP_ENTER_ENV` (`0x25`, 1 B: activates parked `Env` and resets slots via `.Lop_reset_env`).
   - When a `while` body has `var_count > 0` and no `fun` expressions (`num_fns_after == num_fns_before`), patch pre-loop slot to `OP_ALLOC_ENV n`, body-start `OP_PUSH_ENV n` to `OP_ENTER_ENV, OP_NOP`, and emit `OP_POP` at `break_cleanup` (so `cond` still runs in `outer_scope` and `break`/`continue`/`ret` unwind cleanly).
   - Verify with black-box conformance tests (hoisted `var` `ERR_NAME` on iteration 2, `break`/`continue`/`ret`) and a white-box `itty_vm_test.S` assertion (`gc_count == 0` over 20,000 iterations).
+- [x] **Add `assert` statement, `fail(...)` in `std`, `ERR_FAIL` (`9`), and multiline diagnostics:**
+  - **New error code `9` (`ERR_FAIL`):** Used by both `assert` and `fail`.
+  - **Multiline diagnostic format (compile-time & runtime):** `ERROR: ERR_<NAME>[: <msg>]\n` followed by `  at <file>:<line>\n` for the faulting site and each caller frame (omitting `: <msg>` when empty; keeps `ERROR:` clean on 80-col displays and works directly with Oasis32 `er`).
+  - **`fail(...)` in `std` (0+ args, variadic):** Formats/concatenates args using `fmt`/`print` rules, emits `ERROR: ERR_FAIL[: <msg>]` + backtrace (and writes `/tmp/error`), exits with code `9`.
+  - **`assert(cond[, msg1, ...]);` statement (new keyword `assert`):** Strict `bool` `cond` (`ERR_TYPE` if non-bool); on `true`, skips message expressions completely (0 allocations, 0 calls via `OP_JMP_IF_TRUE`); on `false`, evaluates message args left-to-right and invokes the `fail` path (works without `imp "std";`).
 
 ### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
 - [x] **Standardize error log path to `/tmp/error` (`oasis32/vm_stub/itty_vm_stub.S`, `oasis32/ittyc/ittyc.S`, `oasis32/helpfiles/ittyc.txt`):**

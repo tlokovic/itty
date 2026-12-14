@@ -36,6 +36,7 @@ _ERROR_CODES = {
     "ERR_CALL": 6,
     "ERR_DOMAIN": 7,
     "ERR_RESOURCE": 8,
+    "ERR_FAIL": 9,
 }
 
 

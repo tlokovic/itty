@@ -314,6 +314,17 @@ test_itty_vm_unit:
     lw      t0, ITTY_GC_OFF_GC_COUNT(t0)
     TEST_ASSERT_EQ_IMM t0, 0, lbl_vm_while_gc
 
+    /* 9. assert custom message + multiline backtrace */
+    la      a0, vm_vfs_assert
+    li      a1, 1
+    la      a2, vm_argv_default
+    call    _compile_and_run
+    TEST_ASSERT_EQ_IMM a0, ITTY_ERR_FAIL, lbl_vm_asrt_rc
+    la      a0, vm_test_stderr
+    la      a1, exp_vm_assert
+    la      a2, lbl_vm_asrt_out
+    call    test_assert_streq
+
     la      a0, vm_test_stdout
     li      a1, 512
     la      a2, lbl_vm_canary
@@ -385,7 +396,7 @@ src_vm_bt_helper:
     .ascii "var boom = fun() {\n  var x = 1;\n  ret x / 0;\n};\n"
 src_vm_bt_helper_end:
 exp_vm_bt:
-    .asciz "ERROR: ERR_DOMAIN at /helper.ity:3\n  at /main.ity:3\n  at /main.ity:5\n"
+    .asciz "ERROR: ERR_DOMAIN\n  at /helper.ity:3\n  at /main.ity:3\n  at /main.ity:5\n"
 
 src_vm_for_reuse:
     .ascii "imp \"std\"; var s = 0; for (i in 0..20000) { var t = i; s = s + t; } print(s);"
@@ -394,6 +405,12 @@ src_vm_while_reuse:
     .ascii "imp \"std\"; var i = 0; var s = 0; while (i < 20000) { var t = i; s = s + t; i = i + 1; } print(s);"
 src_vm_while_reuse_end:
 exp_vm_for_reuse: .asciz "199990000"
+
+src_vm_assert:
+    .ascii "var chk = fun(x) {\n  assert(x > 0, \"bad x=\", x);\n};\nchk(-5);\n"
+src_vm_assert_end:
+exp_vm_assert:
+    .asciz "ERROR: ERR_FAIL: bad x=-5\n  at /main.ity:2\n  at /main.ity:4\n"
 
 .balign 4
 vm_vfs_1:       .word vm_path_main, src_vm1, (src_vm1_end - src_vm1), 0
@@ -407,6 +424,9 @@ vm_vfs_uninit:  .word vm_path_main, src_vm_uninit, (src_vm_uninit_end - src_vm_u
 vm_vfs_bt:
     .word vm_path_main,   src_vm_bt_main,   (src_vm_bt_main_end - src_vm_bt_main)
     .word vm_path_helper, src_vm_bt_helper, (src_vm_bt_helper_end - src_vm_bt_helper)
+    .word 0
+vm_vfs_assert:
+    .word vm_path_main,   src_vm_assert,    (src_vm_assert_end - src_vm_assert)
     .word 0
 vm_vfs_for_reuse:
     .word vm_path_main, src_vm_for_reuse, (src_vm_for_reuse_end - src_vm_for_reuse), 0
@@ -436,5 +456,7 @@ lbl_vm_for_gc:      .asciz "vm_for_reuse_gc0"
 lbl_vm_while_rc:    .asciz "vm_while_reuse_rc"
 lbl_vm_while_out:   .asciz "vm_while_reuse_out"
 lbl_vm_while_gc:    .asciz "vm_while_reuse_gc0"
+lbl_vm_asrt_rc:     .asciz "vm_assert_rc"
+lbl_vm_asrt_out:    .asciz "vm_assert_stderr"
 lbl_vm_canary:      .asciz "vm_stdout_canary"
 lbl_vm_err_canary:  .asciz "vm_stderr_canary"

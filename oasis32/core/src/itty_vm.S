@@ -596,6 +596,21 @@ itty_vm_run:
     add     s1, s1, t0
     j       .Lvm_next
 
+.Lop_jmp_if_true:
+    lbu     t0, 0(s1)
+    lb      t1, 1(s1)
+    addi    s1, s1, 2
+    slli    t1, t1, 8
+    or      t0, t0, t1
+    addi    s2, s2, -4
+    lw      t2, 0(s2)
+    li      t3, ITTY_VAL_FALSE
+    beq     t2, t3, .Lvm_next
+    li      t3, ITTY_VAL_TRUE
+    bne     t2, t3, .Lvm_err_type   /* condition must be boolean */
+    add     s1, s1, t0
+    j       .Lvm_next
+
 .Lop_call:
     lbu     s11, 0(s1)              /* s11 = argc */
     addi    s1, s1, 1
@@ -1164,6 +1179,7 @@ itty_vm_run:
     li      a1, ITTY_ERR_RESOURCE
 .Lvm_fatal_a1:
     mv      s11, a1                 /* preserve error code */
+    mv      s9, a0                  /* preserve args_ptr if ERR_FAIL */
     lw      t0, VM_OFF_HOST_OPS(s0)
     lw      s10, ITTY_HOST_OFF_WRITE_ERROR(t0)
     beqz    s10, .Lvm_fatal_unwind
@@ -1172,22 +1188,36 @@ itty_vm_run:
     jalr    ra, s10, 0
     mv      a0, s11
     call    itty_err_name
-    beqz    a0, .Lvm_fatal_loc
+    beqz    a0, .Lvm_fatal_msg
     mv      a1, a0
     lw      a0, VM_OFF_HOST_CTX(s0)
     jalr    ra, s10, 0
+.Lvm_fatal_msg:
+    /* For ERR_FAIL, format optional custom message args [s9, s2) */
+    li      t0, ITTY_ERR_FAIL
+    bne     s11, t0, .Lvm_fatal_hdr_nl
+    beqz    s9, .Lvm_fatal_hdr_nl
+    bgeu    s9, s2, .Lvm_fatal_hdr_nl
+    mv      a0, s0
+    mv      a1, s9
+    mv      a2, s2
+    call    _vm_print_fail_msg
+.Lvm_fatal_hdr_nl:
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_nl
+    jalr    ra, s10, 0
 .Lvm_fatal_loc:
-    /* Primary faulting location (ip - code_base - 1) */
+    /* Primary faulting location (ip - code_base - 1) on its own "  at " line */
     lw      t0, VM_OFF_CODE_BASE(s0)
-    bltu    s1, t0, .Lvm_fatal_nl
+    bltu    s1, t0, .Lvm_fatal_unwind
     sub     a2, s1, t0
     beqz    a2, .Lvm_fl_go
     addi    a2, a2, -1
 .Lvm_fl_go:
     mv      a0, s0
-    la      a1, _vm_str_at
+    la      a1, _vm_str_bt_at
     call    _vm_print_loc
-    beqz    a0, .Lvm_fatal_nl
+    beqz    a0, .Lvm_fatal_unwind
 
     /* Walk cstack top-down for call-stack backtrace (max 16 frames) */
     lw      s8, ITTY_GC_OFF_CSTACK_BASE(s0)
@@ -1214,10 +1244,6 @@ itty_vm_run:
     jalr    ra, s10, 0
     j       .Lvm_fatal_unwind
 
-.Lvm_fatal_nl:
-    lw      a0, VM_OFF_HOST_CTX(s0)
-    la      a1, _vm_str_nl
-    jalr    ra, s10, 0
 .Lvm_fatal_unwind:
     mv      a0, s0
     mv      a1, s11
@@ -1365,9 +1391,89 @@ _vm_print_loc:
     ret
 .size _vm_print_loc, . - _vm_print_loc
 
+
+/* ----------------------------------------------------------------------------
+ * _vm_print_fail_msg(a0 = vm, a1 = args_ptr, a2 = args_end)
+ *   Formats `args_ptr..args_end` using `itty_fmt_val_slice` (zero heap alloc)
+ *   and prints ": <msg>" via host_ops->write_error in NUL-safe 63-byte chunks.
+ *   Omits ": " if all formatted slices are empty.
+ * ---------------------------------------------------------------------------- */
+.type   _vm_print_fail_msg, @function
+_vm_print_fail_msg:
+    addi    sp, sp, -112            /* 0..63: chunk buf, 64..79: tmp16, 80..111: regs */
+    sw      ra, 108(sp)
+    sw      s0, 104(sp)
+    sw      s1, 100(sp)
+    sw      s2,  96(sp)
+    sw      s3,  92(sp)
+    sw      s4,  88(sp)
+    sw      s5,  84(sp)
+    sw      s6,  80(sp)
+
+    mv      s0, a0                  /* vm */
+    mv      s1, a1                  /* cur arg ptr */
+    mv      s2, a2                  /* args_end */
+    lw      t0, VM_OFF_HOST_OPS(s0)
+    lw      s3, ITTY_HOST_OFF_WRITE_ERROR(t0)
+    li      s4, 0                   /* printed_colon = 0 */
+
+.Lvpfm_arg:
+    bgeu    s1, s2, .Lvpfm_ret
+    lw      a0, 0(s1)
+    addi    a1, sp, 64              /* 16B tmp buf */
+    call    itty_fmt_val_slice      /* a0 = ptr, a1 = len */
+    beqz    a1, .Lvpfm_next_arg
+
+    mv      s5, a0                  /* slice cur */
+    add     s6, a0, a1              /* slice end */
+
+    bnez    s4, .Lvpfm_chunk_outer
+    li      s4, 1
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    la      a1, _vm_str_colon_sp
+    jalr    ra, s3, 0
+
+.Lvpfm_chunk_outer:
+    bgeu    s5, s6, .Lvpfm_next_arg
+    mv      t0, sp                  /* dst */
+    addi    t1, sp, 63              /* dst_limit */
+.Lvpfm_chunk:
+    bgeu    s5, s6, .Lvpfm_flush
+    bgeu    t0, t1, .Lvpfm_flush
+    lbu     t2, 0(s5)
+    addi    s5, s5, 1
+    beqz    t2, .Lvpfm_chunk        /* skip interior NUL */
+    sb      t2, 0(t0)
+    addi    t0, t0, 1
+    j       .Lvpfm_chunk
+.Lvpfm_flush:
+    beq     t0, sp, .Lvpfm_chunk_outer
+    sb      zero, 0(t0)
+    lw      a0, VM_OFF_HOST_CTX(s0)
+    mv      a1, sp
+    jalr    ra, s3, 0
+    j       .Lvpfm_chunk_outer
+
+.Lvpfm_next_arg:
+    addi    s1, s1, 4
+    j       .Lvpfm_arg
+
+.Lvpfm_ret:
+    lw      s6,  80(sp)
+    lw      s5,  84(sp)
+    lw      s4,  88(sp)
+    lw      s3,  92(sp)
+    lw      s2,  96(sp)
+    lw      s1, 100(sp)
+    lw      s0, 104(sp)
+    lw      ra, 108(sp)
+    addi    sp, sp, 112
+    ret
+.size _vm_print_fail_msg, . - _vm_print_fail_msg
+
 .section .rodata.itty_vm_jtab, "a", @progbits
 _vm_str_err_pfx:    .asciz "ERROR: "
-_vm_str_at:         .asciz " at "
+_vm_str_colon_sp:   .asciz ": "
 _vm_str_bt_at:      .asciz "  at "
 _vm_str_bt_more:    .asciz "  ...\n"
 _vm_str_colon:      .asciz ":"
@@ -1412,3 +1518,4 @@ _vm_op_jtab:
     .word .Lop_reset_env            /* 0x23 OP_RESET_ENV */
     .word .Lop_alloc_env            /* 0x24 OP_ALLOC_ENV */
     .word .Lop_enter_env            /* 0x25 OP_ENTER_ENV */
+    .word .Lop_jmp_if_true          /* 0x26 OP_JMP_IF_TRUE */

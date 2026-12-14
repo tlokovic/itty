@@ -14,7 +14,7 @@
 itty_err_name:
     li      t0, 1
     blt     a0, t0, .Lien_none
-    li      t0, 8
+    li      t0, 9
     bgt     a0, t0, .Lien_none
     la      t1, _itty_err_names
     addi    a0, a0, -1
@@ -36,6 +36,7 @@ _str_el_5:  .asciz "ERR_TYPE"
 _str_el_6:  .asciz "ERR_CALL"
 _str_el_7:  .asciz "ERR_DOMAIN"
 _str_el_8:  .asciz "ERR_RESOURCE"
+_str_el_9:  .asciz "ERR_FAIL"
 .balign 4
 _itty_err_names:
     .word   _str_el_1
@@ -46,3 +47,4 @@ _itty_err_names:
     .word   _str_el_6
     .word   _str_el_7
     .word   _str_el_8
+    .word   _str_el_9

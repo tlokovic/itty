@@ -24,6 +24,7 @@
 #define ITTY_ERR_CALL               6
 #define ITTY_ERR_DOMAIN             7
 #define ITTY_ERR_RESOURCE           8
+#define ITTY_ERR_FAIL               9
 
 /* ----------------------------------------------------------------------------
  * 32-Bit Tagged Value Representation (8-byte aligned heap)

@@ -30,6 +30,7 @@ KEYWORDS = frozenset(
         "true",
         "false",
         "null",
+        "assert",
     }
 )
 
@@ -44,6 +45,7 @@ ERR_TYPE = 5
 ERR_CALL = 6
 ERR_DOMAIN = 7
 ERR_RESOURCE = 8
+ERR_FAIL = 9
 
 
 class IttyError(Exception):
@@ -468,6 +470,14 @@ class ContinueStmt:
 
 
 @dataclass(slots=True)
+class AssertStmt:
+    cond: Any
+    msg_args: list[Any]
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
 class ExprStmt:
     expr: Any
 
@@ -759,6 +769,17 @@ class Parser:
             self.advance()
             self.expect(";")
             return ContinueStmt(tok.line, tok.col)
+        if kind == "assert":
+            self.advance()
+            self.expect("(")
+            cond = self.parse_expr()
+            msg_args: list[Any] = []
+            while self.peek().kind == ",":
+                self.advance()
+                msg_args.append(self.parse_expr())
+            self.expect(")")
+            self.expect(";")
+            return AssertStmt(cond, msg_args, tok.line, tok.col)
         if kind == "id" and self.peek(1).kind == "=":
             name_tok = self.advance()
             self.advance()  # '='
@@ -1164,6 +1185,13 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         sys.stdout.buffer.flush()
         sys.exit(code)
 
+    def fn_fail(args: list[Any]) -> Any:
+        out = bytearray()
+        for a in args:
+            out.extend(_format_value(a))
+        msg = out.decode("cp437", errors="replace")
+        raise IttyError(msg if msg else "ERR_FAIL", ERR_FAIL)
+
     def fn_print(args: list[Any]) -> Any:
         _check_min_arity("print", args, 1)
         out = bytearray()
@@ -1390,6 +1418,7 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
     fns = {
         "argv": fn_argv,
         "exit": fn_exit,
+        "fail": fn_fail,
         "print": fn_print,
         "isnull": fn_isnull,
         "isbool": fn_isbool,
@@ -2021,6 +2050,14 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
             raise _BreakSignal()
         elif t is ContinueStmt:
             raise _ContinueSignal()
+        elif t is AssertStmt:
+            cond = _expect_bool("assert", eval_expr(stmt.cond, env))
+            if not cond:
+                out = bytearray()
+                for a in stmt.msg_args:
+                    out.extend(_format_value(eval_expr(a, env)))
+                msg = out.decode("cp437", errors="replace")
+                raise IttyError(msg if msg else "ERR_FAIL", ERR_FAIL)
         else:
             raise IttyError(f"internal error: unknown stmt node {t}")
 

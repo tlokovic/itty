@@ -9,10 +9,18 @@ the formal EBNF grammar.
 1. CONTROL FLOW AND OPERATORS
 -----------------------------
 
-`if`, `while`, logical operators (`&&`, `||`, `!`), and boolean functions
-(`and`, `or`, `not`) accept only booleans (`true` or `false`) as logical
-inputs. Supplying any other type (including integers) produces ERR_TYPE. All
-predicates, comparisons, equality checks, and logical operators return a
+`if`, `while`, `assert`, logical operators (`&&`, `||`, `!`), and boolean
+functions (`and`, `or`, `not`) accept only booleans (`true` or `false`) as
+logical inputs. Supplying any other type (including integers) produces
+ERR_TYPE.
+
+`assert(cond);` and `assert(cond, msg1, ...);` evaluate `cond` (ERR_TYPE if
+not a bool). If `cond` is `true`, no message arguments are evaluated and
+execution continues. If `cond` is `false`, any message arguments are evaluated
+left-to-right, formatted using `print`/`fmt` rules, and the program terminates
+immediately with ERR_FAIL (code 9) and a stack trace.
+
+All predicates, comparisons, equality checks, and logical operators return a
 boolean (`true` or `false`). `if` statements support arbitrary `else if`
 chaining (`if (c1) { ... } else if (c2) { ... } else { ... }`); braces
 `{ ... }` are mandatory on all branch bodies. Inside loops, `break;` exits the innermost enclosing loop and `continue;`

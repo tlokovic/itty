@@ -95,6 +95,7 @@
 #define OP_RESET_ENV                0x23        /* 1B: reset cur_env slots to VAL_UNINIT */
 #define OP_ALLOC_ENV                0x24        /* 2B: u8 n -> alloc Env(cur_env,n), push vstack */
 #define OP_ENTER_ENV                0x25        /* 1B: activate parked Env on vstack & reset slots */
+#define OP_JMP_IF_TRUE              0x26        /* 3B: s16 -> pop cond; if true jmp */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -103,7 +104,7 @@
 /* ----------------------------------------------------------------------------
  * Standard Library Builtin IDs (encoded in VAL_BUILTIN: (id << 8) | 0x15)
  * ---------------------------------------------------------------------------- */
-/* std module (0..33) */
+/* std module (0..34) */
 #define ITTY_BI_ARGV                0
 #define ITTY_BI_EXIT                1
 #define ITTY_BI_PRINT               2
@@ -138,29 +139,30 @@
 #define ITTY_BI_MGETDEF             31
 #define ITTY_BI_MDEL                32
 #define ITTY_BI_MKEYS               33
-/* opfuncs module (34..54) */
-#define ITTY_BI_EQ                  34
-#define ITTY_BI_NE                  35
-#define ITTY_BI_AND                 36
-#define ITTY_BI_OR                  37
-#define ITTY_BI_NOT                 38
-#define ITTY_BI_ADD                 39
-#define ITTY_BI_SUB                 40
-#define ITTY_BI_MUL                 41
-#define ITTY_BI_DIV                 42
-#define ITTY_BI_MOD                 43
-#define ITTY_BI_NEG                 44
-#define ITTY_BI_LT                  45
-#define ITTY_BI_LE                  46
-#define ITTY_BI_GT                  47
-#define ITTY_BI_GE                  48
-#define ITTY_BI_SGET                49
-#define ITTY_BI_SSET                50
-#define ITTY_BI_VGET                51
-#define ITTY_BI_VSET                52
-#define ITTY_BI_MGET                53
-#define ITTY_BI_MSET                54
-#define ITTY_BI_COUNT               55
+#define ITTY_BI_FAIL                34
+/* opfuncs module (35..55) */
+#define ITTY_BI_EQ                  35
+#define ITTY_BI_NE                  36
+#define ITTY_BI_AND                 37
+#define ITTY_BI_OR                  38
+#define ITTY_BI_NOT                 39
+#define ITTY_BI_ADD                 40
+#define ITTY_BI_SUB                 41
+#define ITTY_BI_MUL                 42
+#define ITTY_BI_DIV                 43
+#define ITTY_BI_MOD                 44
+#define ITTY_BI_NEG                 45
+#define ITTY_BI_LT                  46
+#define ITTY_BI_LE                  47
+#define ITTY_BI_GT                  48
+#define ITTY_BI_GE                  49
+#define ITTY_BI_SGET                50
+#define ITTY_BI_SSET                51
+#define ITTY_BI_VGET                52
+#define ITTY_BI_VSET                53
+#define ITTY_BI_MGET                54
+#define ITTY_BI_MSET                55
+#define ITTY_BI_COUNT               56
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds
@@ -209,6 +211,7 @@
 #define TOK_KW_IN                   41          /* in */
 #define TOK_KW_BY                   42          /* by */
 #define TOK_DOTDOT                  43          /* .. */
+#define TOK_KW_ASSERT               44          /* assert */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)
