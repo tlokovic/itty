@@ -22,6 +22,11 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 
 **Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
 
+**Testing Strategy:** Split conformance test files so `itty_conformance.S` reuses `conf_test_buf` sequentially without growing past 128 KB (and keeps core tests fast):
+- `itty_tests.txt` — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
+- `itty_io_tests.txt` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
+- `oasis32/itty_oasis32_tests.txt` — Oasis32-specific module tests (`oasis32-*`).
+
 *(Follow the standard workflow: align on each module's API and spec in `helpfiles/` / `oasis32/helpfiles/` → tests → Python implementation for portable modules → Oasis32 RV32 asm + hardware verification.)*
 
 ### Prerequisites (`std` & `ittyc`)
