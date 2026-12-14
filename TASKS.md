@@ -183,13 +183,24 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - When a `for` loop body contains no `fun` expressions transitively (`num_fns_after == num_fns_before`), hoist `OP_PUSH_ENV` before the loop and `OP_POP_ENV` to `break_cleanup` in-place (single pass), so the loop allocates 1 `Env` instead of 1 per iteration.
   - Add 1-byte `OP_RESET_ENV` (`0x23`) to reset `cur_env` slots to `ITTY_VAL_UNINIT` at each iteration when the body declares additional `var`s (preserving hoisted-var `ERR_NAME` and GC liveness), or emit `OP_NOP` when the body only has the loop variable(s).
   - Verify with black-box conformance tests (hoisted `var` `ERR_NAME` on iteration 2, nested `break`/`continue`/0-iter, inner `fun` capturing outer loop var) and a white-box `itty_vm_test.S` assertion (`gc_count == 0` over 20,000 iterations).
-- [ ] **Optimize closure-free `while` loops (with body `var`s) to reuse a single `Env` frame (`oasis32/`):**
+- [x] **Optimize closure-free `while` loops (with body `var`s) to reuse a single `Env` frame (`oasis32/`):**
   - Add `OP_ALLOC_ENV u8` (`0x24`, 2 B: allocates `Env` parked on `vstack`, `cur_env` unchanged) and `OP_ENTER_ENV` (`0x25`, 1 B: activates parked `Env` and resets slots via `.Lop_reset_env`).
   - When a `while` body has `var_count > 0` and no `fun` expressions (`num_fns_after == num_fns_before`), patch pre-loop slot to `OP_ALLOC_ENV n`, body-start `OP_PUSH_ENV n` to `OP_ENTER_ENV, OP_NOP`, and emit `OP_POP` at `break_cleanup` (so `cond` still runs in `outer_scope` and `break`/`continue`/`ret` unwind cleanly).
   - Verify with black-box conformance tests (hoisted `var` `ERR_NAME` on iteration 2, `break`/`continue`/`ret`) and a white-box `itty_vm_test.S` assertion (`gc_count == 0` over 20,000 iterations).
 
 ### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
 - [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/ittycrash`) before printing.
+
+---
+
+## FUTURE_PERFORMANCE: Deferred Oasis32 Optimizations
+
+*(Wait until real workloads justify the added code size/complexity.)*
+
+- [ ] **Inline hot arithmetic & comparison opcodes in `itty_vm.S`:** Dedicated inline opcodes for `+`, `-`, `<`, `<=`, `==`, `!=` to avoid `OP_BINOP` → `itty_call_builtin` prologue/jump-table/arity overhead (~150–200 B `.text`; ~3–5× throughput on compute-bound loops).
+- [ ] **Non-escaping function call frames (`vstack` locals):** Functions with no inner `fun` expressions (`num_fns_after == num_fns_before`) currently still allocate a heap `Env` per `OP_CALL`; storing their locals on `vstack` would eliminate GC churn when calling small leaf helpers inside tight loops.
+- [ ] **Avoid temporary `Str` allocations for non-escaping string literals:** `OP_CONST_STR` allocates a fresh mutable `Str` + `RawBuf` on every evaluation (e.g. `s == "end"` in a tight loop); `m.key` already avoids this via `OP_GET_FIELD`/`OP_SET_FIELD`.
+- [ ] **Streaming `itty_tests.txt` reader in `itty_conformance.S`:** Currently buffers the whole file in a 128 KB `.bss` array (~50 KB used); switch to streaming `@TEST`-by-`@TEST` if the suite approaches 128 KB.
 
 ---
 
