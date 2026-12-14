@@ -13,7 +13,9 @@ the formal EBNF grammar.
 (`and`, `or`, `not`) accept only booleans (`true` or `false`) as logical
 inputs. Supplying any other type (including integers) produces ERR_TYPE. All
 predicates, comparisons, equality checks, and logical operators return a
-boolean (`true` or `false`).
+boolean (`true` or `false`). `if` statements support arbitrary `else if`
+chaining (`if (c1) { ... } else if (c2) { ... } else { ... }`); braces
+`{ ... }` are mandatory on all branch bodies.
 
 Unlike eager `and`/`or` in `opfuncs`, `&&` and `||` short-circuit:
 - `a && b`: evaluates `a` (ERR_TYPE if not a bool). If `a` is `false`, returns

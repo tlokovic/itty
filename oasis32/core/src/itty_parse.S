@@ -754,11 +754,19 @@ _parse_stmt:
     mv      a0, s0
     call    _p_advance              /* consume 'else' */
     bnez    a0, .Lpst_done
+    lw      t0, (COMP_OFF_CUR_TOK + ITTY_TOK_OFF_KIND)(s0)
+    li      t1, TOK_KW_IF
+    beq     t0, t1, .Lpst_else_if
     mv      a0, s0
     mv      a1, s2
     call    _parse_block
     bnez    a0, .Lpst_done
-
+    j       .Lpst_else_end
+.Lpst_else_if:
+    mv      a0, s0
+    call    _parse_stmt
+    bnez    a0, .Lpst_done
+.Lpst_else_end:
     mv      a0, s0
     mv      a1, s3
     call    _patch_jmp

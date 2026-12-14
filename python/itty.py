@@ -592,10 +592,14 @@ class Parser:
             else_block: Block | None = None
             if self.peek().kind == "else":
                 self.advance()
-                self.expect("{")
-                else_stmts, else_vars = self.parse_stmts("}", in_fun=in_fun)
-                self.expect("}")
-                else_block = Block(else_stmts, else_vars)
+                if self.peek().kind == "if":
+                    nested_if = self.parse_stmt(in_fun=in_fun)
+                    else_block = Block([nested_if], [])
+                else:
+                    self.expect("{")
+                    else_stmts, else_vars = self.parse_stmts("}", in_fun=in_fun)
+                    self.expect("}")
+                    else_block = Block(else_stmts, else_vars)
             return IfStmt(cond, Block(then_stmts, then_vars), else_block, tok.line, tok.col)
         if kind == "while":
             self.advance()

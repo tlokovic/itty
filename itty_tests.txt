@@ -271,10 +271,10 @@ var x = (1;
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST syntax_err_else_if
+@TEST syntax_err_else_no_brace
 imp "std";
 print("SHOULD_NOT_PRINT\n");
-if (true) {} else if (true) {}
+if (true) {} else print(1);
 @EXPECT_RC ERR_SYNTAX
 @EXPECT_OUTPUT
 @END_TEST
@@ -2101,5 +2101,53 @@ imp "std";
 var m = map();
 m.null = 1;
 @EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+# ---------------------------------------------------------------------------
+# 18. else if Chaining
+# ---------------------------------------------------------------------------
+
+@TEST ctrl_else_if_chaining
+imp "std";
+var check = fun(tag, b) { print(tag); ret b; };
+var classify = fun(n) {
+  var out = "outer";
+  if (check("a", n < 0)) {
+    var out = "neg";
+    print(out);
+  } else if (check("b", n == 0)) {
+    var out = "zero";
+    print(out);
+  } else if (check("c", n < 10)) {
+    var out = "small";
+    print(out);
+  } else {
+    var out = "big";
+    print(out);
+  }
+  print(":", out, ";");
+};
+classify(-1);
+classify(0);
+classify(5);
+classify(20);
+// Chain without final else (none taken)
+if (false) {
+  print("X");
+} else if (false) {
+  print("Y");
+}
+print("done\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+aneg:outer;abzero:outer;abcsmall:outer;abcbig:outer;done
+@END_TEST
+
+@TEST ctrl_err_else_if_non_bool
+if (false) {
+} else if (1) {
+}
+@EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST

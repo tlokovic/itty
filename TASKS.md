@@ -157,7 +157,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - **Strict semantics:** `if`, `while`, `&&`, `||`, `!`, and `opfuncs` `and`/`or`/`not` accept **only `bool`** (`ERR_TYPE` on `int` or any other type). Short-circuit `false && 1` -> `false` and `true || 1` -> `true` (unevaluated RHS not checked), while `true && 1`, `false || 1`, and eager `and(false, 1)` / `or(true, 1)` -> `ERR_TYPE`. `true == true` is `true`, `false == false` is `true`, `true == 1` / `false == 0` is `false`. `bool` is not a valid map key (`ERR_TYPE`).
   - **Return type updates:** all comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), logical ops (`&&`, `||`, `!`, `and`, `or`, `not`), type predicates (`isint`, `isstr`, `isvec`, `ismap`, `isfun`, `isbool`), `eq`/`ne`/`lt`/`le`/`gt`/`ge`, `mhas`, and `mdel` return `bool` (`true`/`false`) instead of `0`/`1`.
   - **Oasis32 note:** encode as 0-heap-byte immediates `ITTY_VAL_FALSE` (`0x1D`) and `ITTY_VAL_TRUE` (`0x25`) in `itty_val.h`, plus `OP_CONST_FALSE` / `OP_CONST_TRUE` (1 B each). Update `OP_JMP_IF_FALSE` to check for `ITTY_VAL_FALSE` / `ITTY_VAL_TRUE` (`ERR_TYPE` otherwise), and migrate existing `if (1)` / `0`/`1` predicate tests in `itty_tests.txt` and `itty_vm_test.S`.
-- [ ] **Add `null` literal & value type (with implicit `ret null`):**
+- [x] **Add `null` literal & value type (with implicit `ret null`):**
   - New keyword/literal `null` (7th value type), `isnull(x)` in `std` (returning `bool`), `print`/`fmt` formats as `null`, `null == null` is `true` and `null == <other>` is `false`, `if (null)` / `while (null)` / `!null` produce `ERR_TYPE` (strict `bool`-only conditions).
   - **Agreed return semantics:**
     - Falling off the end of a function implicitly returns `null` (replaces `OP_FALLOFF` `ERR_CALL` — update existing `call_err_fall_off_end` / `src_vm_falloff` tests!).
@@ -172,13 +172,13 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
   - **Agreed error code:** `break`/`continue` outside a loop (or across a `fun` boundary inside a loop) produces `ERR_SYNTAX` (caught statically at parse time).
   - **Oasis32 note:** must emit the right number of `OP_POP_ENV`s for any enclosing `if`/`else` block frames that have `has_env` (bit 1 of `CSCOPE_OFF_IS_FUN`) before jumping to the loop exit / loop header, and patch forward `break` jumps cleanly (compile-time loop stack in `CompCtx` scratch).
 - [ ] **Add unified `for (... in ...)` loop** *(depends on `bool`, `null` & `break`/`continue`)*:
-  - New keywords `for` and `in` (plus `..` token `TOK_DOTDOT` in lexer, syntax-only inside `for` header so no Range heap object is needed; `by` can be contextual `id == "by"` inside `for` range headers or a keyword).
+  - New keywords `for`, `in`, and `by` (plus `..` token `TOK_DOTDOT` in lexer, syntax-only inside `for` header so no Range heap object is needed).
   - Four agreed forms (all give each iteration a fresh lexical scope frame for closures, and `continue` safely advances the loop):
     1. `for (i in m..M [by s]) { ... }` — half-open integer range (`s` defaults to `1`; `ERR_TYPE` if `m`/`M`/`s` not ints; `s == 0` → `ERR_DOMAIN`; `s > 0` runs while `i < M`; `s < 0` runs while `i > M`, supporting descending ranges like `10..0 by -1`; zero heap allocation).
     2. `for (x in container) { ... }` — iterates `vec` elements, `str` bytes, and `map` **values** (`ERR_TYPE` on non-container/non-fun).
     3. `for (k, v in container) { ... }` — iterates `vec`/`str` `(index, elem)` and `map` `(key, val)` directly without allocating `mkeys()`.
     4. `for (x in fn) { ... }` — calls 0-arg function/closure `fn()` each iteration, stopping when it returns `null` (single-var form only; `for (k, v in fn)` → `ERR_TYPE`).
-  - **Confirm before coding:** behavior if a container is mutated during `for` iteration (e.g. `vpush`/`mdel`), and whether `by` should be a reserved keyword or contextual identifier.
+  - **Agreed mutation semantics:** in-place value updates (`v[i] = x`, `s[i] = b`, overwriting an existing map key `m[k] = x`) are safe; structural mutations (`vpush`/`vpop`/`spush`/`spop`, inserting/deleting map keys) during `for (... in container)` have unspecified iteration behavior (may skip or revisit elements) while remaining memory-safe (check `idx < current_len` / `slot < current_cap` each step). Document `while` for resizing `vec`/`str` and `for (k in mkeys(m))` for mutating `map` keys.
 
 ### Language Evolution — Oasis32 DOS / FS / Device Support (Queued)
 - [ ] **Design DOS console-disable interaction with `print()` & error messages:** Once `itty` programs can disable the DOS console (for graphics or custom text UIs via `DOS_SET_GUI_ENABLED`), decide how `print()` behaves while the console is disabled and ensure fatal error/crash diagnostics re-enable the DOS console (in addition to writing `/tmp/ittycrash`) before printing.
