@@ -871,6 +871,7 @@ itty_compile:
     mv a0, s0; li a1, (COMP_MAX_FNS * ITBC_FN_SIZE);   call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_FNS(s0)
     mv a0, s0; li a1, (COMP_MAX_CINTS * 4);            call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_CINTS(s0)
     mv a0, s0; li a1, (COMP_MAX_CSTRS * ITBC_STR_SIZE);call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_CSTRS(s0)
+    mv a0, s0; li a1, (COMP_MAX_LOOP_JMPS * CLJMP_SIZE); call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_LOOP_JMPS(s0)
     mv a0, s0; li a1, COMP_STR_DECODE_CAP;             call comp_scratch_alloc; beqz a0, .Lic_oom; sw a0, COMP_OFF_STR_DECODE_BUF(s0)
 
     /* Partition remaining scratch: 1/8 line_buf, 1/8 str_data, 2/8 code_buf, 2/8 src_buf, 2/8 pool */

@@ -244,6 +244,71 @@ _patch_jmp:
     ret
 .size _patch_jmp, . - _patch_jmp
 
+/* _patch_loop_jmps(a0 = comp, a1 = base_idx, a2 = cont_target, a3 = break_target, a4 = outer_scope)
+ *   -> a0 = err
+ *   Patches all break/continue jumps recorded since base_idx (both OP_POP_ENVS
+ *   count and OP_JMP s16 relative offset) and resets COMP_OFF_NUM_LOOP_JMPS.
+ */
+.type   _patch_loop_jmps, @function
+_patch_loop_jmps:
+    lw      t0, COMP_OFF_NUM_LOOP_JMPS(a0)
+    lw      t1, COMP_OFF_LOOP_JMPS(a0)
+    lw      t2, COMP_OFF_SCOPES(a0)
+    lw      t3, COMP_OFF_CODE_BUF(a0)
+    mv      t4, a1                  /* i = base_idx */
+.Lplj_loop:
+    bgeu    t4, t0, .Lplj_done
+    slli    t5, t4, 3               /* * CLJMP_SIZE (8) */
+    add     t5, t1, t5              /* &loop_jmps[i] */
+    lw      a5, CLJMP_OFF_JMP_OFF(t5)
+    lhu     a6, CLJMP_OFF_FROM_SCOPE(t5)
+    lhu     a7, CLJMP_OFF_IS_BREAK(t5)
+
+    /* Count enclosing block scopes with has_env (bit 1) in [from_scope .. outer_scope) */
+    li      t6, 0                   /* n_envs */
+.Lplj_walk:
+    beq     a6, a4, .Lplj_walk_done
+    li      t5, CSCOPE_SIZE
+    mul     t5, a6, t5
+    add     t5, t2, t5              /* &scopes[a6] */
+    lhu     a6, CSCOPE_OFF_PARENT(t5)
+    lhu     t5, CSCOPE_OFF_IS_FUN(t5)
+    andi    t5, t5, 2
+    beqz    t5, .Lplj_walk
+    addi    t6, t6, 1
+    j       .Lplj_walk
+.Lplj_walk_done:
+    /* Patch OP_POP_ENVS u8 operand at jmp_off - 1 */
+    add     t5, t3, a5
+    sb      t6, -1(t5)
+
+    /* Compute relative jump: rel = target - (jmp_off + 3) */
+    mv      t6, a2                  /* cont_target */
+    beqz    a7, .Lplj_rel
+    mv      t6, a3                  /* break_target */
+.Lplj_rel:
+    addi    a5, a5, 3
+    sub     t6, t6, a5
+    li      a6, 32767
+    bgt     t6, a6, .Lplj_oom
+    li      a6, -32768
+    blt     t6, a6, .Lplj_oom
+    sb      t6, 1(t5)
+    srli    t6, t6, 8
+    sb      t6, 2(t5)
+
+    addi    t4, t4, 1
+    j       .Lplj_loop
+.Lplj_done:
+    sw      a1, COMP_OFF_NUM_LOOP_JMPS(a0)
+    li      a0, ITTY_ERR_OK
+    ret
+.Lplj_oom:
+    sw      a1, COMP_OFF_NUM_LOOP_JMPS(a0)
+    li      a0, ITTY_ERR_RESOURCE
+    ret
+.size _patch_loop_jmps, . - _patch_loop_jmps
+
 
 /* ----------------------------------------------------------------------------
  * Scope, Var & Fixup Helpers
@@ -560,6 +625,10 @@ _parse_stmt:
     beq     t0, t1, .Lpst_if
     li      t1, TOK_KW_WHILE
     beq     t0, t1, .Lpst_while
+    li      t1, TOK_KW_BREAK
+    beq     t0, t1, .Lpst_break
+    li      t1, TOK_KW_CONTINUE
+    beq     t0, t1, .Lpst_continue
     li      t1, TOK_ID
     bne     t0, t1, .Lpst_expr
 
@@ -797,7 +866,16 @@ _parse_stmt:
     bnez    a1, .Lpst_err_a1
     mv      s2, a0                  /* j_end */
 
+    /* Save loop state on stack (0(sp)=old_depth, 4(sp)=outer_scope, 8(sp)=base_jmp_idx) */
+    lw      t0, COMP_OFF_LOOP_DEPTH(s0)
+    sw      t0, 0(sp)
+    addi    t0, t0, 1
+    sw      t0, COMP_OFF_LOOP_DEPTH(s0)
     lw      t0, COMP_OFF_CUR_SCOPE(s0)
+    sw      t0, 4(sp)
+    lw      t3, COMP_OFF_NUM_LOOP_JMPS(s0)
+    sw      t3, 8(sp)
+
     lw      t1, COMP_OFF_SCOPES(s0)
     li      t2, CSCOPE_SIZE
     mul     t2, t0, t2
@@ -806,6 +884,8 @@ _parse_stmt:
     andi    a1, a1, 1
     mv      a0, s0
     call    _parse_block
+    lw      t0, 0(sp)
+    sw      t0, COMP_OFF_LOOP_DEPTH(s0)
     bnez    a0, .Lpst_done
 
     /* Backward jump to loop_top: rel = loop_top - (cur_len + 3) */
@@ -826,6 +906,61 @@ _parse_stmt:
     mv      a0, s0
     mv      a1, s2
     call    _patch_jmp
+    bnez    a0, .Lpst_done
+
+    /* Patch any break/continue jumps inside this while loop */
+    mv      a0, s0
+    lw      a1, 8(sp)               /* base_idx */
+    mv      a2, s1                  /* cont_target = loop_top */
+    lw      a3, COMP_OFF_CODE_LEN(s0) /* break_target = loop_exit */
+    lw      a4, 4(sp)               /* outer_scope */
+    call    _patch_loop_jmps
+    j       .Lpst_done
+
+/* --- breakstmt / contstmt: 'break' ';' | 'continue' ';' --- */
+.Lpst_break:
+    li      s1, 1                   /* is_break = 1 */
+    j       .Lpst_loop_ctl
+.Lpst_continue:
+    li      s1, 0                   /* is_break = 0 */
+.Lpst_loop_ctl:
+    lw      t0, COMP_OFF_LOOP_DEPTH(s0)
+    beqz    t0, .Lpst_syn           /* break/continue outside loop -> ERR_SYNTAX */
+    mv      a0, s0
+    call    _p_advance              /* consume 'break' or 'continue' */
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, TOK_SEMI
+    call    _p_expect
+    bnez    a0, .Lpst_done
+
+    /* Emit OP_POP_ENVS 0 + OP_JMP 0 (both patched when loop closes) */
+    mv      a0, s0
+    li      a1, OP_POP_ENVS
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, 0
+    call    _emit_u8
+    bnez    a0, .Lpst_done
+    mv      a0, s0
+    li      a1, OP_JMP
+    call    _emit_jmp
+    bnez    a1, .Lpst_err_a1
+
+    lw      t0, COMP_OFF_NUM_LOOP_JMPS(s0)
+    li      t1, COMP_MAX_LOOP_JMPS
+    bgeu    t0, t1, .Lpst_oom
+    lw      t2, COMP_OFF_LOOP_JMPS(s0)
+    slli    t3, t0, 3
+    add     t2, t2, t3
+    sw      a0, CLJMP_OFF_JMP_OFF(t2)
+    lw      t3, COMP_OFF_CUR_SCOPE(s0)
+    sh      t3, CLJMP_OFF_FROM_SCOPE(t2)
+    sh      s1, CLJMP_OFF_IS_BREAK(t2)
+    addi    t0, t0, 1
+    sw      t0, COMP_OFF_NUM_LOOP_JMPS(s0)
+    li      a0, ITTY_ERR_OK
     j       .Lpst_done
 
 /* --- exprstmt: expr ';'  |  idxassignstmt: postfix '[' expr ']' '=' expr ';' --- */
@@ -1568,10 +1703,15 @@ _parse_postfix:
     /* Save fn_id in s3 (param_count is already stored in FnMeta!) */
     mv      s3, t0
 
-    /* Parse function body statements */
+    /* Parse function body statements (reset loop_depth across fun boundary) */
+    lw      t0, COMP_OFF_LOOP_DEPTH(s0)
+    sw      t0, 0(sp)
+    sw      zero, COMP_OFF_LOOP_DEPTH(s0)
     mv      a0, s0
     li      a1, TOK_RCURLY
     call    _parse_stmts
+    lw      t0, 0(sp)
+    sw      t0, COMP_OFF_LOOP_DEPTH(s0)
     bnez    a0, .Lpex_done
     mv      a0, s0
     li      a1, TOK_RCURLY

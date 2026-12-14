@@ -26,6 +26,8 @@ Notation:
   if             = "if" ;
   else           = "else" ;
   while          = "while" ;
+  break          = "break" ;
+  continue       = "continue" ;
   true           = "true" ;
   false          = "false" ;
   null           = "null" ;
@@ -81,7 +83,8 @@ Lexical helpers (not standalone tokens):
                  | imp id string_literal semi ;
   stmts          = { stmt } ;
   stmt           = varstmt | assignstmt | idxassignstmt | dotassignstmt
-                 | retstmt | ifstmt | whilestmt | exprstmt ;
+                 | retstmt | ifstmt | whilestmt | breakstmt | contstmt
+                 | exprstmt ;
   varstmt        = var id equal expr semi ;
   assignstmt     = id equal expr semi ;
   idxassignstmt  = postfix_expr lbrack expr rbrack equal expr semi ;
@@ -90,6 +93,8 @@ Lexical helpers (not standalone tokens):
   ifstmt         = if lparen expr rparen lcurly stmts rcurly
                    [ else ( ifstmt | lcurly stmts rcurly ) ] ;
   whilestmt      = while lparen expr rparen lcurly stmts rcurly ;
+  breakstmt      = break semi ;
+  contstmt       = continue semi ;
   exprstmt       = expr semi ;
 
   expr           = or_expr ;

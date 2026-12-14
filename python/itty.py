@@ -14,7 +14,20 @@ INT31_MASK = (1 << 31) - 1
 INT31_SIGN = 1 << 30
 
 KEYWORDS = frozenset(
-    {"imp", "fun", "var", "ret", "if", "else", "while", "true", "false", "null"}
+    {
+        "imp",
+        "fun",
+        "var",
+        "ret",
+        "if",
+        "else",
+        "while",
+        "break",
+        "continue",
+        "true",
+        "false",
+        "null",
+    }
 )
 
 _UNINIT = object()
@@ -45,6 +58,14 @@ class _ReturnSignal(Exception):
 
     def __init__(self, value: Any) -> None:
         self.value = value
+
+
+class _BreakSignal(Exception):
+    """Internal control-flow signal for `break;`."""
+
+
+class _ContinueSignal(Exception):
+    """Internal control-flow signal for `continue;`."""
 
 
 # ---------------------------------------------------------------------------
@@ -402,6 +423,18 @@ class WhileStmt:
 
 
 @dataclass(slots=True)
+class BreakStmt:
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
+class ContinueStmt:
+    line: int
+    col: int
+
+
+@dataclass(slots=True)
 class ExprStmt:
     expr: Any
 
@@ -490,6 +523,7 @@ class Parser:
         self.tokens = tokens
         self.filename = filename
         self.pos = 0
+        self.loop_depth = 0
 
     def peek(self, offset: int = 0) -> Token:
         idx = self.pos + offset
@@ -607,9 +641,31 @@ class Parser:
             cond = self.parse_expr()
             self.expect(")")
             self.expect("{")
-            body_stmts, body_vars = self.parse_stmts("}", in_fun=in_fun)
+            self.loop_depth += 1
+            try:
+                body_stmts, body_vars = self.parse_stmts("}", in_fun=in_fun)
+            finally:
+                self.loop_depth -= 1
             self.expect("}")
             return WhileStmt(cond, Block(body_stmts, body_vars), tok.line, tok.col)
+        if kind == "break":
+            if self.loop_depth == 0:
+                raise IttyError(
+                    f"{self.filename}:{tok.line}:{tok.col}: 'break' outside loop",
+                    ERR_SYNTAX,
+                )
+            self.advance()
+            self.expect(";")
+            return BreakStmt(tok.line, tok.col)
+        if kind == "continue":
+            if self.loop_depth == 0:
+                raise IttyError(
+                    f"{self.filename}:{tok.line}:{tok.col}: 'continue' outside loop",
+                    ERR_SYNTAX,
+                )
+            self.advance()
+            self.expect(";")
+            return ContinueStmt(tok.line, tok.col)
         if kind == "id" and self.peek(1).kind == "=":
             name_tok = self.advance()
             self.advance()  # '='
@@ -780,9 +836,14 @@ class Parser:
                     param_set.add(p.value)
             self.expect(")")
             self.expect("{")
-            body_stmts, body_vars = self.parse_stmts(
-                "}", in_fun=True, initial_decls=params
-            )
+            saved_loop_depth = self.loop_depth
+            self.loop_depth = 0
+            try:
+                body_stmts, body_vars = self.parse_stmts(
+                    "}", in_fun=True, initial_decls=params
+                )
+            finally:
+                self.loop_depth = saved_loop_depth
             self.expect("}")
             return FunExpr(params, Block(body_stmts, body_vars), tok.line, tok.col)
         raise IttyError(
@@ -1749,7 +1810,16 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
                 if not cond:
                     break
                 # Fresh scope frame per iteration
-                exec_block(stmt.body, env)
+                try:
+                    exec_block(stmt.body, env)
+                except _BreakSignal:
+                    break
+                except _ContinueSignal:
+                    continue
+        elif t is BreakStmt:
+            raise _BreakSignal()
+        elif t is ContinueStmt:
+            raise _ContinueSignal()
         else:
             raise IttyError(f"internal error: unknown stmt node {t}")
 

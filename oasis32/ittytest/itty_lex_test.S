@@ -108,6 +108,12 @@ test_itty_lex_unit:
     /* "null" */
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
     lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_NULL, lbl_kw_null
+    /* "break" */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_BREAK, lbl_kw_break
+    /* "continue" */
+    mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
+    lw      t0, ITTY_TOK_OFF_KIND(s1); TEST_ASSERT_EQ_IMM t0, TOK_KW_CONTINUE, lbl_kw_continue
 
     /* Punctuation: ( ) { } , ; = on line 2 after comment */
     mv      a0, s0; mv a1, s1; TEST_CALL itty_lex_next
@@ -226,7 +232,7 @@ test_itty_lex_unit:
 
 .section .rodata
 src_tokens:
-    .ascii "imp fun var ret if else while true false null // comment \x80\xff\n  (){},.;= ifx _var while1"
+    .ascii "imp fun var ret if else while true false null break continue // comment \x80\xff\n  (){},.;= ifx _var while1"
 src_tokens_end:
 
 src_ints:
@@ -282,6 +288,8 @@ lbl_kw_while:   .asciz "lex_kw_while"
 lbl_kw_true:    .asciz "lex_kw_true"
 lbl_kw_false:   .asciz "lex_kw_false"
 lbl_kw_null:    .asciz "lex_kw_null"
+lbl_kw_break:   .asciz "lex_kw_break"
+lbl_kw_continue:.asciz "lex_kw_continue"
 lbl_lp:         .asciz "lex_lp"
 lbl_lp_ln:      .asciz "lex_lp_ln"
 lbl_lp_col:     .asciz "lex_lp_col"

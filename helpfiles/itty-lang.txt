@@ -15,7 +15,10 @@ inputs. Supplying any other type (including integers) produces ERR_TYPE. All
 predicates, comparisons, equality checks, and logical operators return a
 boolean (`true` or `false`). `if` statements support arbitrary `else if`
 chaining (`if (c1) { ... } else if (c2) { ... } else { ... }`); braces
-`{ ... }` are mandatory on all branch bodies.
+`{ ... }` are mandatory on all branch bodies. Inside loops, `break;` exits
+the innermost enclosing loop and `continue;` advances to its next iteration;
+using `break;` or `continue;` outside a loop (or across a `fun` boundary
+inside a loop) produces ERR_SYNTAX.
 
 Unlike eager `and`/`or` in `opfuncs`, `&&` and `||` short-circuit:
 - `a && b`: evaluates `a` (ERR_TYPE if not a bool). If `a` is `false`, returns

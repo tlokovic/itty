@@ -303,6 +303,18 @@ itty_vm_run:
     sw      t0, VM_OFF_CUR_ENV(s0)
     j       .Lvm_next
 
+.Lop_pop_envs:
+    lbu     t0, 0(s1)
+    addi    s1, s1, 1
+    beqz    t0, .Lvm_next
+    lw      t1, VM_OFF_CUR_ENV(s0)
+.Lpe_loop:
+    lw      t1, ITTY_ENV_OFF_PARENT(t1)
+    addi    t0, t0, -1
+    bnez    t0, .Lpe_loop
+    sw      t1, VM_OFF_CUR_ENV(s0)
+    j       .Lvm_next
+
 .Lop_ret:
     addi    s2, s2, -4
     lw      t0, 0(s2)               /* return value */
@@ -1070,3 +1082,4 @@ _vm_op_jtab:
     .word .Lop_const_false          /* 0x1B OP_CONST_FALSE */
     .word .Lop_const_true           /* 0x1C OP_CONST_TRUE */
     .word .Lop_const_null           /* 0x1D OP_CONST_NULL */
+    .word .Lop_pop_envs             /* 0x1E OP_POP_ENVS */

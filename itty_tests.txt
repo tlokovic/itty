@@ -2151,3 +2151,126 @@ if (false) {
 @EXPECT_RC ERR_TYPE
 @EXPECT_OUTPUT
 @END_TEST
+
+# ---------------------------------------------------------------------------
+# 19. break & continue
+# ---------------------------------------------------------------------------
+
+@TEST loop_break_and_continue_basic
+imp "std";
+var i = 0;
+var sum = 0;
+while (i < 10) {
+  i = i + 1;
+  if (i % 2 == 0) {
+    continue;
+  }
+  if (i > 7) {
+    break;
+  }
+  sum = sum + i;
+}
+print(i, ",", sum, "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+9,16
+@END_TEST
+
+@TEST loop_break_continue_nested_loops
+imp "std";
+var i = 0;
+while (i < 3) {
+  var j = 0;
+  while (j < 5) {
+    j = j + 1;
+    if (j == 2) { continue; }
+    if (j == 4) { break; }
+    print(i, ":", j, ",");
+  }
+  i = i + 1;
+}
+print("done\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+0:1,0:3,1:1,1:3,2:1,2:3,done
+@END_TEST
+
+@TEST loop_break_continue_env_unwinding
+imp "std";
+// Verify cur_env unwinds cleanly across nested if/while scopes even when
+// shadowing `var` declarations appear AFTER `break;` / `continue;`.
+var x = 100;
+var i = 0;
+var fns = vec();
+while (i < 5) {
+  i = i + 1;
+  if (i == 2) {
+    var inner = 22;
+    if (true) {
+      continue;
+      var dead1 = 1;
+    }
+    var dead2 = inner;
+  }
+  if (i == 4) {
+    if (true) {
+      break;
+    }
+    var dead3 = 3;
+  }
+  var x = i * 10;
+  vpush(fns, fun() { ret x; });
+}
+print(x, ",", vlen(fns), ",", fns[0](), ",", fns[1](), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+100,2,10,30
+@END_TEST
+
+@TEST loop_err_break_top_level
+break;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_continue_top_level
+continue;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_break_in_fun_inside_loop
+while (false) {
+  var f = fun() { break; };
+}
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_continue_in_fun_inside_loop
+while (false) {
+  var f = fun() { continue; };
+}
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_break_missing_semi
+while (false) { break }
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_syntax_var_break
+var break = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST loop_err_syntax_dot_continue
+imp "std";
+var m = map();
+m.continue = 1;
+@EXPECT_RC ERR_SYNTAX
+@EXPECT_OUTPUT
+@END_TEST

@@ -87,6 +87,7 @@
 #define OP_CONST_FALSE              0x1B        /* 1B: push ITTY_VAL_FALSE */
 #define OP_CONST_TRUE               0x1C        /* 1B: push ITTY_VAL_TRUE */
 #define OP_CONST_NULL               0x1D        /* 1B: push ITTY_VAL_NULL */
+#define OP_POP_ENVS                 0x1E        /* 2B: u8 n -> pop cur_env n times */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */
@@ -195,6 +196,8 @@
 #define TOK_KW_TRUE                 35          /* true */
 #define TOK_KW_FALSE                36          /* false */
 #define TOK_KW_NULL                 37          /* null */
+#define TOK_KW_BREAK                38          /* break */
+#define TOK_KW_CONTINUE             39          /* continue */
 
 /* ----------------------------------------------------------------------------
  * Lexer Context (`itty_lex_ctx`, 32 bytes) & Token (`itty_tok`, 24 bytes)

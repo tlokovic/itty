@@ -37,6 +37,7 @@
 #define COMP_MAX_FNS                256
 #define COMP_MAX_CINTS              512
 #define COMP_MAX_CSTRS              512
+#define COMP_MAX_LOOP_JMPS          128
 #define COMP_MAX_PARSE_DEPTH        64
 #define COMP_MAX_IMPORT_DEPTH       32
 #define COMP_STR_DECODE_CAP         2048
@@ -115,6 +116,12 @@
 #define FIX_DOT_GET                 2       /* 6B [3B id][3B OP_GET_FIELD] */
 #define FIX_DOT_SET                 3       /* 3B id base of id.field = rhs */
 
+/* CompLoopJmp (8 B): pending break/continue jump patched at loop close */
+#define CLJMP_OFF_JMP_OFF           0x00    /* u32: OP_JMP offset (OP_POP_ENVS count at -1) */
+#define CLJMP_OFF_FROM_SCOPE        0x04    /* u16: cur_scope at break/continue */
+#define CLJMP_OFF_IS_BREAK          0x06    /* u16: 1 = break, 0 = continue */
+#define CLJMP_SIZE                  0x08
+
 /* Last expression kinds stored in COMP_OFF_LAST_EXPR_KIND */
 #define EXPR_KIND_NONE              0
 #define EXPR_KIND_INDEX             1       /* ended with unparen OP_INDEX_GET */
@@ -189,6 +196,9 @@
 #define COMP_OFF_DEFERRED_LINE      0x11A   /* u16: source line for deferred error */
 #define COMP_OFF_ERR_PATH           0x11C   /* ptr to NUL-term path for error reporting */
 #define COMP_OFF_ERR_LINE           0x120   /* u32: 1-based line for error reporting (0=none) */
-#define COMP_CTX_SIZE               0x128   /* 296 B */
+#define COMP_OFF_LOOP_JMPS          0x124   /* CompLoopJmp[COMP_MAX_LOOP_JMPS] */
+#define COMP_OFF_NUM_LOOP_JMPS      0x128   /* u32: active loop jump stack count */
+#define COMP_OFF_LOOP_DEPTH         0x12C   /* u32: enclosing loop depth (0 outside / in fun) */
+#define COMP_CTX_SIZE               0x130   /* 304 B */
 
 #endif /* ITTY_COMP_H */

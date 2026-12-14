@@ -164,7 +164,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
     - Bare `ret;` is allowed as shorthand for `ret null;`.
     - Side-effecting / mutating stdlib functions with no meaningful return value (`print`, `spush`, `vpush`, `sset`, `vset`, `mset`) return `null` instead of `0` (update `helpfiles/itty-stdlib.txt` and existing return-value tests like `sys_print_return_value`, `string_operations`, `vector_operations`).
   - **Oasis32 note:** encode as a 0-heap-byte immediate sentinel `ITTY_VAL_NULL` (`0x2D`, tag `101`, bit 7 = `0`) in `itty_val.h`, plus `OP_CONST_NULL` (1 B).
-- [ ] **Add `else if` chaining:**
+- [x] **Add `else if` chaining:**
   - Allow `if (c1) { ... } else if (c2) { ... } else { ... }` (arbitrary chaining; desugars to `else { if (c2) { ... } }`, keeping `{ ... }` mandatory on bodies).
   - Note: existing test `syntax_err_else_if` in `itty_tests.txt` must be replaced with valid `else if` tests (and verify `else` without `{` or `if` is still `ERR_SYNTAX`).
 - [ ] **Add `break` and `continue`:**
