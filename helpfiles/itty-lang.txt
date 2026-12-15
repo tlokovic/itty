@@ -76,7 +76,7 @@ strings, and maps, evaluating strictly left-to-right (`a`, `b`, then `val`):
   `sset(s, i, b)` (stores `b & 0xFF`). ERR_TYPE if `i` or `b` is not an int;
   ERR_DOMAIN if out of bounds.
 - Maps: `m[k]` == `mget(m, k)` (ERR_DOMAIN if missing); `m[k] = val;` ==
-  `mset(m, k, val)`. ERR_TYPE if `k` is not an int or string.
+  `mset(m, k, val)`. ERR_TYPE if `k` is not an int, string, vec, or map.
 - Indexing any other value produces ERR_TYPE. Indexed assignment is a
   statement form, not an expression, and requires an unparenthesized
   `a[b]` on the left-hand side (`(a[0]) = 1;` is ERR_SYNTAX).

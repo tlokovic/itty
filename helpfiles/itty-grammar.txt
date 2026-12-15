@@ -136,11 +136,14 @@ Lexical helpers (not standalone tokens):
 - Outside string literals and `//` comments, any byte other than printable
   ASCII (0x21..0x7E) or allowed whitespace (0x09, 0x0A, 0x0D, 0x20) produces
   ERR_LEX.
-- Integer literals are always parsed in base 10; leading zeros (e.g. `007`)
-  do not indicate octal. Valid range is -1,073,741,824 to 1,073,741,823.
-  The literal `1073741824` is permitted only as the immediate operand of
-  unary `-` (forming `-1073741824`); any other out-of-range literal produces
-  ERR_LEX.
+- Integer literals may be written in decimal (`42`, `1_000`), hexadecimal
+  (`0xFF`, `0XFF_55`), or binary (`0b1010_0101`, `0B11`). Leading zeros in
+  decimal (e.g. `007`) do not indicate octal. Single `_` separators are
+  permitted between digits (not leading, trailing, doubled, or immediately
+  after `0x`/`0b`). Valid range is -1,073,741,824 to 1,073,741,823; the
+  magnitude `1073741824` (`0x40000000`) is permitted only as the immediate
+  operand of unary `-` (forming `-1073741824`); any other out-of-range or
+  malformed literal produces ERR_LEX.
 - The complete set of string escape sequences is:
     \"    0x22 (double quote)     \r    0x0D (carriage return)
     \\    0x5C (backslash)        \t    0x09 (tab)

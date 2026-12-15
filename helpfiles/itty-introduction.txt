@@ -44,8 +44,9 @@ Booleans (`true`, `false`):
 
 Integers:
   31-bit signed two's complement (-1,073,741,824 to 1,073,741,823). Integer
-  literals are always base 10 (leading zeros do not mean octal; there are no
-  hex literals). Arithmetic is checked: signed overflow and division/modulo by
+  literals support decimal (`42`, `1_000`), hexadecimal (`0xFF`, `0xFF_55`),
+  and binary (`0b1010_0101`), with optional single `_` separators between
+  digits (leading zeros in decimal do not mean octal). Arithmetic is checked: signed overflow and division/modulo by
   zero are fatal domain errors rather than wraparound. `/` and `%` truncate
   toward zero, so the remainder has the dividend's sign. For scaled products
   that would overflow 31 bits, `std` provides `muldiv(a, b, c)` using a 64-bit
@@ -75,10 +76,13 @@ Vectors:
 
 Maps:
   Heterogeneous mutable hash maps constructed with `map(k1, v1, ...)` (even
-  argument count; no `{...}` literal syntax). Keys must be `int` or `str`,
-  and types are distinct (`1` and `"1"` are different keys). Inserting a
-  string key snapshots its bytes at insertion time, so mutating that string
-  later does not change the key; `mkeys(m)` likewise returns fresh copies.
+  argument count; no `{...}` literal syntax). Keys may be `int`, `str`,
+  `vec`, or `map`, and types are distinct (`1` and `"1"` are different keys).
+  `int` and `str` keys match by value; `vec` and `map` keys match by
+  reference identity (mutating a `vec`/`map` does not affect its key
+  identity). Inserting a string key snapshots its bytes at insertion time, so
+  mutating that string later does not change the key; `mkeys(m)` returns
+  fresh copies of string keys and the original references for `vec`/`map`.
 
     var cfg = map("host", "local", "port", 8080);
     var p = cfg["port"];    // missing key -> fatal ERR_DOMAIN
