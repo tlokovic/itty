@@ -71,7 +71,7 @@ Vectors (out-of-bounds -> ERR_DOMAIN):
   vclear(v)         Set `vlen(v)` to 0 while retaining capacity; returns
                     `null`.
 
-Maps (keys must be int or string, else ERR_TYPE):
+Maps (keys must be int, string, vec, or map, else ERR_TYPE):
   map(...)          New map from 0 or an even number of `key, val` args
                     (odd count -> ERR_CALL). Duplicate keys keep last value.
   mlen(m)           Number of entries in `m`.
@@ -80,7 +80,7 @@ Maps (keys must be int or string, else ERR_TYPE):
   mdel(m, k)        Remove `k` if present; returns `true` if removed, else
                     `false`.
   mkeys(m)          New vector of all keys (unspecified order; string keys
-                    are newly allocated copies).
+                    are newly allocated copies, vec/map keys are references).
 
 
 2. `opfuncs` MODULE (`imp "opfuncs";`)

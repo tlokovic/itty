@@ -1114,13 +1114,37 @@ def _expect_map(name: str, val: Any) -> dict[Any, Any]:
     return val
 
 
+class _RefKey:
+    __slots__ = ("obj",)
+
+    def __init__(self, obj: Any) -> None:
+        self.obj = obj
+
+    def __hash__(self) -> int:
+        return id(self.obj)
+
+    def __eq__(self, other: object) -> bool:
+        return type(other) is _RefKey and self.obj is other.obj
+
+
 def _map_key(name: str, val: Any) -> tuple[int, Any]:
     t = type(val)
     if t is int:
         return (0, val)
     if t is bytearray:
         return (1, bytes(val))
-    raise IttyError(f"{name}() expects an integer or string key", ERR_TYPE)
+    if t is list or t is dict:
+        return (2, _RefKey(val))
+    raise IttyError(f"{name}() expects an int, string, vec, or map key", ERR_TYPE)
+
+
+def _unwrap_map_key(raw_k: tuple[int, Any]) -> Any:
+    kind, raw = raw_k
+    if kind == 0:
+        return raw
+    if kind == 1:
+        return bytearray(raw)
+    return raw.obj
 
 
 def _check_i31(val: int, op: str) -> int:
@@ -1439,11 +1463,8 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
         _check_arity("mkeys", args, 1)
         m = _expect_map("mkeys", args[0])
         out: list[Any] = []
-        for kind, raw in m.keys():
-            if kind == 0:
-                out.append(raw)
-            else:
-                out.append(bytearray(raw))
+        for raw_k in m.keys():
+            out.append(_unwrap_map_key(raw_k))
         return out
 
     fns = {
@@ -2617,8 +2638,7 @@ def exec_stmts(stmts: list[Any], env: Env) -> None:
                     if stmt.var2 is None:
                         slots[stmt.var1] = val
                     else:
-                        kind, raw = raw_k
-                        slots[stmt.var1] = raw if kind == 0 else bytearray(raw)
+                        slots[stmt.var1] = _unwrap_map_key(raw_k)
                         slots[stmt.var2] = val
                     try:
                         exec_stmts(stmt.body.stmts, Env(slots, env))

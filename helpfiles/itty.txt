@@ -79,12 +79,15 @@ Itty has seven value types, all managed by garbage collection:
   a string literal behaves as if it allocates a fresh mutable string each
   time, so mutating it does not affect subsequent evaluations.
 
-- Maps: mutable heterogeneous hash maps associating integer or string keys
-  with arbitrary values. Any non-integer, non-string key produces ERR_TYPE.
-  Keys match by value equality (an int and a string are never equal, e.g. 1
-  and "1" are distinct). Inserting a string key stores a snapshot of its
-  bytes at insertion time, so mutating the original string afterward does
-  not affect the key; mkeys() likewise returns fresh copies of string keys.
+- Maps: mutable heterogeneous hash maps associating integer, string, vector,
+  or map keys with arbitrary values. Any other key type (`null`, `bool`,
+  `fun`) produces ERR_TYPE. Integer and string keys match by value equality
+  (an int and a string are never equal, e.g. 1 and "1" are distinct); vector
+  and map keys match by reference identity (mutating a vector or map does not
+  affect its identity as a key). Inserting a string key stores a snapshot of
+  its bytes at insertion time, so mutating the original string afterward does
+  not affect the key; mkeys() and `for k, v in m` return fresh copies of
+  string keys and the original references for vector/map keys.
 
 - Functions: user-defined closures and standard library builtins.
 

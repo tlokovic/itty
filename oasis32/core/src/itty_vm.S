@@ -1013,6 +1013,10 @@ itty_vm_run:
     /* 2-var: if key is Str, clone a fresh copy (GC-safe!) */
     andi    t4, a4, 1
     beqz    t4, .Lfin_map_push2     /* int key: no copy needed */
+    lw      t4, ITTY_OBJ_OFF_HDR(a4)
+    andi    t4, t4, ITTY_HDR_TYPE_MASK
+    li      t5, ITTY_HDR_STR
+    bne     t4, t5, .Lfin_map_push2 /* vec/map key: return reference directly */
     lw      a1, ITTY_STR_OFF_LEN(a4)
     srli    a1, a1, 1               /* byte len */
     mv      a0, s0

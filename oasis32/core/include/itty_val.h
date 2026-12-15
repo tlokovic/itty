@@ -100,10 +100,12 @@
 
 #define ITTY_VEC_OFF_BUF            1
 #define ITTY_VEC_OFF_LEN            5
+#define ITTY_VEC_OFF_ID             9       /* untraced 32-bit identity hash ID */
 #define ITTY_VEC_SIZE               16
 
 #define ITTY_MAP_OFF_BUF            1
 #define ITTY_MAP_OFF_LEN            5
+#define ITTY_MAP_OFF_ID             9       /* untraced 32-bit identity hash ID */
 #define ITTY_MAP_SIZE               16
 #define ITTY_MAP_INIT_CAP           4
 

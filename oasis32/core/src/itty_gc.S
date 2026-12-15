@@ -15,6 +15,11 @@
 
 #include "itty_val.h"
 
+.section .data.itty_obj_id, "aw", @progbits
+.balign 4
+.global _itty_next_obj_id
+_itty_next_obj_id:  .word 1
+
 /* ----------------------------------------------------------------------------
  * itty_gc_init(a0 = ctx, a1 = heap_base, a2 = heap_size) -> a0 = semi_size
  *   Zeroes `ctx`, aligns `heap_base` up to 8 bytes, and splits remaining bytes
@@ -540,6 +545,11 @@ itty_vec_new:
     li      t0, ITTY_VAL_EMPTY_BUF
     sw      t0, ITTY_VEC_OFF_BUF(a0)
     sw      zero, ITTY_VEC_OFF_LEN(a0)
+    la      t0, _itty_next_obj_id
+    lw      t1, 0(t0)
+    addi    t2, t1, 1
+    sw      t2, 0(t0)
+    sw      t1, ITTY_VEC_OFF_ID(a0)
     beqz    s1, .Lvn_ok
 
     sw      a0, ITTY_GC_OFF_SCRATCH0(s0)

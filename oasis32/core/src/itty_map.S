@@ -69,8 +69,20 @@ _map_hash_key:
     lw      t0, ITTY_OBJ_OFF_HDR(a0)
     andi    t0, t0, ITTY_HDR_TYPE_MASK
     li      t1, ITTY_HDR_STR
+    beq     t0, t1, .Lmhk_do_str
+    li      t1, ITTY_HDR_VEC
+    beq     t0, t1, .Lmhk_id
+    li      t1, ITTY_HDR_MAP
     bne     t0, t1, .Lmhk_bad
-
+.Lmhk_id:
+    lw      a0, ITTY_VEC_OFF_ID(a0)
+    li      t0, 0x9E3779B1
+    mul     t0, a0, t0
+    srli    t1, t0, 16
+    xor     a0, t0, t1
+    li      a1, ITTY_ERR_OK
+    ret
+.Lmhk_do_str:
     lw      a1, ITTY_STR_OFF_LEN(a0)
     srli    a1, a1, 1
     beqz    a1, .Lmhk_empty
@@ -94,6 +106,10 @@ _map_hash_key:
 _map_key_eq_raw_str:
     andi    t0, a0, 1
     beqz    t0, .Lmker_no           /* int key != string */
+    lw      t0, ITTY_OBJ_OFF_HDR(a0)
+    andi    t0, t0, ITTY_HDR_TYPE_MASK
+    li      t1, ITTY_HDR_STR
+    bne     t0, t1, .Lmker_no       /* vec/map key != string */
     lw      t0, ITTY_STR_OFF_LEN(a0)
     slli    t1, a2, 1
     bne     t0, t1, .Lmker_no
@@ -130,7 +146,14 @@ _map_key_eq:
     beqz    t0, .Lmke_no            /* both ints and != */
     and     t0, a0, a1
     andi    t0, t0, 1
-    beqz    t0, .Lmke_no            /* one int, one Str */
+    beqz    t0, .Lmke_no            /* one int, one heap obj */
+    lw      t0, ITTY_OBJ_OFF_HDR(a0)
+    andi    t0, t0, ITTY_HDR_TYPE_MASK
+    li      t1, ITTY_HDR_STR
+    bne     t0, t1, .Lmke_no        /* k1 is vec/map and != k2 */
+    lw      t0, ITTY_OBJ_OFF_HDR(a1)
+    andi    t0, t0, ITTY_HDR_TYPE_MASK
+    bne     t0, t1, .Lmke_no        /* k2 is vec/map and != k1 */
 
     /* Both Str: compare len then bytes */
     lw      t0, ITTY_STR_OFF_LEN(a0)
@@ -220,6 +243,11 @@ itty_map_new:
     li      t0, ITTY_VAL_EMPTY_BUF
     sw      t0, ITTY_MAP_OFF_BUF(a0)
     sw      zero, ITTY_MAP_OFF_LEN(a0)
+    la      t0, _itty_next_obj_id
+    lw      t1, 0(t0)
+    addi    t2, t1, 1
+    sw      t2, 0(t0)
+    sw      t1, ITTY_MAP_OFF_ID(a0)
     li      a1, ITTY_ERR_OK
 .Lmn_ret:
     lw      ra, 12(sp)
@@ -593,6 +621,10 @@ itty_map_set:
     lw      t0, ITTY_GC_OFF_SCRATCH2(s0)
     andi    t1, t0, 1
     beqz    t1, .Lms_call_ins
+    lw      t1, ITTY_OBJ_OFF_HDR(t0)
+    andi    t1, t1, ITTY_HDR_TYPE_MASK
+    li      t2, ITTY_HDR_STR
+    bne     t1, t2, .Lms_call_ins
     mv      a0, s0
     mv      a1, t0
     addi    a2, s0, ITTY_GC_OFF_SCRATCH2
@@ -887,6 +919,10 @@ itty_map_keys:
     /* If key is a Str, clone a fresh copy */
     andi    t4, a2, 1
     beqz    t4, .Lmk_push
+    lw      t4, ITTY_OBJ_OFF_HDR(a2)
+    andi    t4, t4, ITTY_HDR_TYPE_MASK
+    li      t5, ITTY_HDR_STR
+    bne     t4, t5, .Lmk_push
     /* Store key in scratch1 briefly? No, itty_str_new uses scratch0 only! */
     sw      a2, ITTY_GC_OFF_SCRATCH1(s0)
     mv      a0, s0
