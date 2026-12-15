@@ -64,10 +64,14 @@ Notation:
   oror           = "||" ;
 
   id             = letter { letter | digit } ;
-  int_literal    = digit { digit } ;
+  int_literal    = hex_literal | bin_literal | dec_literal ;
   string_literal = dquote { unescaped_char | escape_seq } dquote ;
 
 Lexical helpers (not standalone tokens):
+  dec_literal    = digit { [ "_" ] digit } ;
+  hex_literal    = "0" ( "x" | "X" ) hex_digit { [ "_" ] hex_digit } ;
+  bin_literal    = "0" ( "b" | "B" ) bin_digit { [ "_" ] bin_digit } ;
+  bin_digit      = "0" | "1" ;
 
   dquote         = '"' ;
   backslash      = "\" ;

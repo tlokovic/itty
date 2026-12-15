@@ -1301,3 +1301,77 @@ f("boom");
 @EXPECT_OUTPUT
 true
 @END_TEST
+
+
+# Hex, binary, and underscore-separated integer literals
+
+@TEST int_hex_bin_and_underscores
+imp "std";
+assert(0x0 == 0 && 0X0 == 0);
+assert(0xFF == 255 && 0xff55 == 65365 && 0XFF_55 == 65365);
+assert(0x3FFF_FFFF == 1073741823);
+assert(-0x4000_0000 == -1073741824);
+assert(0b0 == 0 && 0B1 == 1);
+assert(0b1010_0101 == 165 && 0B1111_0000 == 240);
+assert(0b11_1111_1111_1111_1111_1111_1111_1111 == 1073741823);
+assert(-0b100_0000_0000_0000_0000_0000_0000_0000 == -1073741824);
+assert(1_000_000 == 1000000 && 0_0 == 0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST int_hex_err_overflow
+var x = 0x40000000;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_hex_err_empty
+var x = 0x;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_hex_err_bad_digit
+var x = 0x1G;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_hex_err_leading_us
+var x = 0x_1;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_hex_err_trailing_us
+var x = 0xFF_;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_bin_err_bad_digit
+var x = 0b102;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_bin_err_empty
+var x = 0b;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_dec_err_double_us
+var x = 1__0;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST int_dec_err_trailing_us
+var x = 123_;
+@EXPECT_RC ERR_LEX
+@EXPECT_OUTPUT
+@END_TEST

@@ -354,27 +354,99 @@ itty_lex_next:
     sw      t3, ITTY_TOK_OFF_LEN(s1)
     j       .Llex_ok
 
-    /* --- Unsigned integer literal (0 .. 1073741824; len=1 flags 1073741824) --- */
+    /* --- Unsigned integer literal (dec, 0x hex, 0b bin; optional '_' sep) --- */
 .Llex_int_pos:
     li      t2, 0                           /* acc */
-    li      t4, 107374182                   /* 1073741824 / 10 */
-    li      t5, 4                           /* allow up to 1073741824 */
-    li      t6, 10
+    li      t3, 0                           /* digit_count */
+    li      a2, 0                           /* prev_was_underscore */
+    li      t4, 107374182                   /* 0x40000000 / 10 */
+    li      t5, 4                           /* 0x40000000 % 10 */
+    li      t6, 10                          /* base */
+
+    /* Check for 0x/0X (hex) or 0b/0B (binary) prefix */
+    lbu     t0, 0(s2)
+    li      t1, '0'
+    bne     t0, t1, .Llex_int_loop
+    addi    t0, s2, 1
+    bgeu    t0, s3, .Llex_int_loop
+    lbu     t1, 0(t0)
+    li      a0, 'x'
+    beq     t1, a0, .Llex_int_hex
+    li      a0, 'X'
+    beq     t1, a0, .Llex_int_hex
+    li      a0, 'b'
+    beq     t1, a0, .Llex_int_bin
+    li      a0, 'B'
+    bne     t1, a0, .Llex_int_loop
+
+.Llex_int_bin:
+    li      t6, 2
+    li      t4, 0x20000000                  /* 0x40000000 / 2 */
+    li      t5, 0
+    addi    s2, s2, 2
+    addi    s5, s5, 2
+    j       .Llex_int_loop
+
+.Llex_int_hex:
+    li      t6, 16
+    li      t4, 0x04000000                  /* 0x40000000 / 16 */
+    li      t5, 0
+    addi    s2, s2, 2
+    addi    s5, s5, 2
 
 .Llex_int_loop:
-    bgeu    s2, s3, .Llex_int_done
+    bgeu    s2, s3, .Llex_int_end
     lbu     t0, 0(s2)
-    addi    t0, t0, -'0'
-    bgeu    t0, t6, .Llex_int_done
-    bgtu    t2, t4, .Llex_err
-    bne     t2, t4, .Llex_int_acc
-    bgtu    t0, t5, .Llex_err
-.Llex_int_acc:
-    mul     t2, t2, t6
-    add     t2, t2, t0
+    li      a0, '_'
+    bne     t0, a0, .Llex_int_digit
+    beqz    t3, .Llex_err                   /* leading '_' after prefix */
+    bnez    a2, .Llex_err                   /* double '__' */
+    li      a2, 1
     addi    s2, s2, 1
     addi    s5, s5, 1
     j       .Llex_int_loop
+
+.Llex_int_digit:
+    addi    t1, t0, -'0'
+    li      a0, 10
+    bltu    t1, a0, .Llex_int_chk_base
+    li      a0, 16
+    bne     t6, a0, .Llex_int_end
+    addi    t1, t0, -'a'
+    li      a0, 6
+    bltu    t1, a0, .Llex_int_hex_add10
+    addi    t1, t0, -'A'
+    bgeu    t1, a0, .Llex_int_end
+.Llex_int_hex_add10:
+    addi    t1, t1, 10
+
+.Llex_int_chk_base:
+    bgeu    t1, t6, .Llex_err               /* e.g. '2'..'9' in 0b... */
+    bgtu    t2, t4, .Llex_err
+    bne     t2, t4, .Llex_int_acc
+    bgtu    t1, t5, .Llex_err
+.Llex_int_acc:
+    mul     t2, t2, t6
+    add     t2, t2, t1
+    addi    t3, t3, 1
+    li      a2, 0
+    addi    s2, s2, 1
+    addi    s5, s5, 1
+    j       .Llex_int_loop
+
+.Llex_int_end:
+    beqz    t3, .Llex_err                   /* empty 0x or 0b */
+    bnez    a2, .Llex_err                   /* trailing '_' */
+    li      a0, 10
+    beq     t6, a0, .Llex_int_done
+    bgeu    s2, s3, .Llex_int_done
+    /* Reject trailing letter on 0x/0b literals (e.g. 0x1G, 0b1a) */
+    lbu     a0, 0(s2)
+    addi    t0, a0, -'a'
+    li      t1, 26
+    bltu    t0, t1, .Llex_err
+    addi    t0, a0, -'A'
+    bltu    t0, t1, .Llex_err
 
 .Llex_int_done:
     li      t0, 0x40000000                  /* exact |INT31_MIN| = 1073741824 */

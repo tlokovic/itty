@@ -314,17 +314,57 @@ def tokenize(src: bytes, filename: str) -> list[Token]:
             tokens.append(Token("str", bytes(buf), start_line, start_col))
             continue
 
-        # Integer literal: digit { digit } (1073741824 allowed here for unary -INT31_MIN)
+        # Integer literal: dec, 0x hex, or 0b binary (with optional single '_' between digits)
         if _is_digit(b):
-            start_i = i
             start_col = col
-            while i < n and _is_digit(src[i]):
+            base = 10
+            if b == 0x30 and i + 1 < n and src[i + 1] in (0x78, 0x58, 0x62, 0x42):
+                base = 16 if src[i + 1] in (0x78, 0x58) else 2
+                i += 2
+                col += 2
+
+            num = 0
+            digits = 0
+            prev_us = False
+            while i < n:
+                ch = src[i]
+                if ch == 0x5F:  # '_'
+                    if digits == 0 or prev_us:
+                        raise IttyError(
+                            f"{filename}:{line}:{col}: invalid '_' in integer literal",
+                            ERR_LEX,
+                        )
+                    prev_us = True
+                    i += 1
+                    col += 1
+                    continue
+                if 0x30 <= ch <= 0x39:
+                    d = ch - 0x30
+                elif base == 16 and 0x61 <= ch <= 0x66:
+                    d = ch - 0x61 + 10
+                elif base == 16 and 0x41 <= ch <= 0x46:
+                    d = ch - 0x41 + 10
+                else:
+                    break
+                if d >= base:
+                    raise IttyError(
+                        f"{filename}:{line}:{col}: invalid digit in base-{base} literal",
+                        ERR_LEX,
+                    )
+                num = num * base + d
+                if num > -INT31_MIN:
+                    raise IttyError(
+                        f"{filename}:{line}:{start_col}: integer literal out of 31-bit signed range",
+                        ERR_LEX,
+                    )
+                digits += 1
+                prev_us = False
                 i += 1
                 col += 1
-            num = int(src[start_i:i].decode("ascii"), 10)
-            if num > -INT31_MIN:
+
+            if digits == 0 or prev_us or (base != 10 and i < n and _is_letter(src[i])):
                 raise IttyError(
-                    f"{filename}:{line}:{start_col}: integer literal out of 31-bit signed range",
+                    f"{filename}:{line}:{start_col}: malformed integer literal",
                     ERR_LEX,
                 )
             tokens.append(Token("int", num, line, start_col))
