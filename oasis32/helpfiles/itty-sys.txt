@@ -1,0 +1,25 @@
+ITTY SYS MODULE (`imp "sys";`)
+==============================
+
+Oasis32-specific system queries, reboot control, and VM heap/GC control over
+`BIOS_BLK_SYS` and `DOS_SYS_VERSION`. Not available on the Python host
+interpreter.
+
+
+FUNCTIONS
+---------
+
+  bios_version()    Returns packed BIOS version `(maj << 16) | (min << 8) | pat`
+                    from `BIOS_SYS_VERSION`.
+  dos_version()     Returns packed DOS version `(maj << 16) | (min << 8) | pat`
+                    from `DOS_SYS_VERSION`.
+  restart()         Performs a full system reboot (`BIOS_SYS_REBOOT`). Does
+                    not return.
+  gc()              Forces an immediate Cheney semi-space garbage collection.
+                    Returns `null`.
+  heap_used()       Returns live bytes currently allocated in the active
+                    semi-space (zero allocation).
+  heap_free()       Returns remaining free bytes in the active semi-space
+                    before the next GC cycle (zero allocation).
+
+See also: `help itty`, `help bios-sys`, `help dos-abi`.

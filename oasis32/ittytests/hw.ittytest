@@ -1,0 +1,206 @@
+# itty Oasis32-specific hardware bindings test suite (input, keycodes, cp437,
+# audio, led, sys, serial) — CP437 encoded
+
+@TEST keycodes_and_cp437_constants
+imp "std";
+imp k "keycodes";
+imp c "cp437";
+assert(k.NONE == 0x00 && k.A == 0x04 && k.Z == 0x1D);
+assert(k.D1 == 0x1E && k.D0 == 0x27);
+assert(k.ENTER == 0x28 && k.ESC == 0x29 && k.SPACE == 0x2C);
+assert(k.F1 == 0x3A && k.F12 == 0x45);
+assert(k.RIGHT == 0x4F && k.LEFT == 0x50 && k.DOWN == 0x51 && k.UP == 0x52);
+assert(k.LCTRL == 0xE0 && k.RGUI == 0xE7);
+assert(c.SMILEY == 0x01 && c.ARROW_UP == 0x18 && c.HOUSE == 0x7F);
+assert(c.SHADE_LIGHT == 0xB0 && c.BLOCK_FULL == 0xDB);
+assert(c.BOX_V == 0xB3 && c.BOX_H == 0xC4 && c.BOX_TL == 0xDA);
+assert(c.DBOX_V == 0xBA && c.DBOX_H == 0xCD && c.DBOX_TL == 0xC9);
+assert(c.PI == 0xE3 && c.DEGREE == 0xF8 && c.NBSP == 0xFF);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST led_read_write_and_errors
+imp "std";
+imp l "led";
+assert(l.RED == 0 && l.GREEN == 1 && l.BLUE == 2);
+var orig = l.read(l.BLUE);
+assert(isbool(orig));
+assert(l.write(l.BLUE, !orig) == null);
+assert(l.read(l.BLUE) == !orig);
+assert(l.write(l.BLUE, orig) == null);
+assert(l.read(l.BLUE) == orig);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST led_err_domain
+imp l "led";
+l.read(3);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST led_err_type
+imp l "led";
+l.write(0, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST audio_tone_and_stop
+imp "std";
+imp a "audio";
+assert(a.tone(440) == null);
+assert(a.stop() == null);
+assert(a.tone(0) == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST audio_err_domain_low
+imp a "audio";
+a.tone(15);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST audio_err_domain_high
+imp a "audio";
+a.tone(20001);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST sys_versions_and_gc
+imp "std";
+imp s "sys";
+var bv = s.bios_version();
+var dv = s.dos_version();
+assert(isint(bv) && bv > 0);
+assert(isint(dv) && dv > 0);
+var u1 = s.heap_used();
+var f1 = s.heap_free();
+assert(u1 >= 0 && f1 > 0);
+var junk = str(4096, 65);
+var u2 = s.heap_used();
+assert(u2 > u1);
+junk = null;
+assert(s.gc() == null);
+var u3 = s.heap_used();
+assert(u3 < u2);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST input_nonblocking_and_helpers
+imp "std";
+imp i "input";
+imp k "keycodes";
+assert(i.MOD_LCTRL == 0x01 && i.MOD_LSHIFT == 0x02 && i.MOD_RGUI == 0x80);
+assert(i.MOUSE_BTN_LEFT == 1 && i.MOUSE_BTN_RIGHT == 2 && i.MOUSE_BTN_MIDDLE == 4);
+assert(i.MOUSE_BTN_SIDE1 == 8 && i.MOUSE_BTN_SIDE2 == 16);
+
+assert(i.key_to_ascii(k.A, 0) == 97);
+assert(i.key_to_ascii(k.A, i.MOD_LSHIFT) == 65);
+assert(i.key_to_ascii(k.ESC, 0) == 0);
+
+var d0 = i.key_repeat_delay();
+var r0 = i.key_repeat_rate();
+assert(i.key_set_repeat(300, 40) == null);
+assert(i.key_repeat_delay() == 300 && i.key_repeat_rate() == 40);
+assert(i.key_set_repeat(d0, r0) == null);
+
+var held = vec(1, 2, 3);
+var mods = i.key_state(held);
+assert(isint(mods) && vlen(held) <= 6);
+
+assert(i.key_flush() == null);
+var km = map();
+assert(isbool(i.key_try_read(km)));
+
+var ms = map();
+assert(i.mouse_state(ms) == null);
+var ox = ms.x;
+var oy = ms.y;
+assert(i.mouse_set_pos(123, 234) == null);
+assert(i.mouse_state(ms) == null);
+assert(ms.x == 123 && ms.y == 234);
+
+assert(i.mouse_pos_flush() == null);
+var mp = map();
+var cnt = i.mouse_pos_drain(mp);
+assert(cnt >= 0 && isint(mp.x) && isint(mp.y));
+assert(isint(mp.dx) && isint(mp.dy) && isint(mp.dwheel));
+assert(isbool(i.mouse_pos_try_read(mp)));
+
+assert(i.mouse_btn_flush() == null);
+var mb = map();
+assert(isbool(i.mouse_btn_try_read(mb)));
+
+assert(i.mouse_set_pos(ox, oy) == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST input_mouse_set_pos_err_oob
+imp i "input";
+i.mouse_set_pos(640, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST input_key_state_err_type
+imp "std";
+imp i "input";
+i.key_state(map());
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST serial_nonblocking_and_stats
+imp "std";
+imp ser "serial";
+assert(ser.BAUD == 921600);
+var st = map();
+assert(ser.get_stats(st) == null);
+assert(isint(st.rx_bytes) && st.rx_bytes >= 0);
+assert(isint(st.tx_bytes) && st.tx_bytes >= 0);
+assert(isint(st.rx_overrun) && isint(st.rx_framing));
+assert(isint(st.rx_break) && isint(st.boot_retries));
+
+var buf = "keep";
+sreserve(buf, 16);
+var n = ser.try_read_into(buf, 8);
+assert(n >= 0 && n <= 8 && slen(buf) == n);
+assert(ser.try_write("abc", 0, 0) == 0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST serial_try_read_into_err_neg
+imp ser "serial";
+var b = "";
+ser.try_read_into(b, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST serial_try_write_err_oob
+imp ser "serial";
+ser.try_write("abc", 2, 2);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST

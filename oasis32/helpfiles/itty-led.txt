@@ -1,0 +1,24 @@
+ITTY LED MODULE (`imp "led";`)
+==============================
+
+Oasis32-specific status LED control over `BIOS_BLK_LED` (`help bios-led`).
+Not available on the Python host interpreter.
+
+
+CONSTANTS
+---------
+
+  RED     0
+  GREEN   1
+  BLUE    2
+
+
+FUNCTIONS
+---------
+
+  write(idx, on)    Sets LED `idx` (`0..2`, else ERR_DOMAIN) to `on` (`bool`,
+                    else ERR_TYPE). Returns `null`.
+  read(idx)         Returns current state (`bool`) of LED `idx` (`0..2`, else
+                    ERR_DOMAIN).
+
+See also: `help itty`, `help bios-led`.

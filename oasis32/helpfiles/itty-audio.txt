@@ -1,0 +1,17 @@
+ITTY AUDIO MODULE (`imp "audio";`)
+==================================
+
+Oasis32-specific piezo buzzer tone output over `BIOS_BLK_AUDIO`
+(`help bios-audio`). Not available on the Python host interpreter.
+
+
+FUNCTIONS
+---------
+
+  tone(freq_hz)     Plays a 50% square wave at `freq_hz` Hz (`16..20000`),
+                    or silences the buzzer when `freq_hz == 0`. Any other
+                    value produces ERR_DOMAIN. Returns `null`.
+  stop()            Silences the buzzer (equivalent to `tone(0)`).
+                    Returns `null`.
+
+See also: `help itty`, `help bios-audio`.

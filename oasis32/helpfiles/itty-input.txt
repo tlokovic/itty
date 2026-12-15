@@ -1,0 +1,76 @@
+ITTY INPUT MODULE (`imp "input";`)
+==================================
+
+Oasis32-specific, zero-allocation keyboard and mouse module over
+`BIOS_BLK_INPUT` (`help bios-input`, `include/abi/devices.h`). Not available
+on the Python host interpreter.
+
+Functions that return structured events populate caller-owned `map` or `vec`
+containers so polling loops never allocate per event. Wrong argument type
+produces ERR_TYPE; wrong arity produces ERR_CALL; out-of-range values produce
+ERR_DOMAIN.
+
+
+1. CONSTANTS
+------------
+
+Keyboard Modifier Bitmask (`mods`):
+  MOD_LCTRL    0x01      MOD_RCTRL    0x10
+  MOD_LSHIFT   0x02      MOD_RSHIFT   0x20
+  MOD_LALT     0x04      MOD_RALT     0x40
+  MOD_LGUI     0x08      MOD_RGUI     0x80
+
+Mouse Button Bitmask (`buttons`, `btn`, `state`):
+  MOUSE_BTN_LEFT    1    MOUSE_BTN_SIDE1   8
+  MOUSE_BTN_RIGHT   2    MOUSE_BTN_SIDE2   16
+  MOUSE_BTN_MIDDLE  4
+
+
+2. KEYBOARD FUNCTIONS
+---------------------
+
+  key_read(out_map)             Blocking. Populates `out_map` with:
+                                  `code` (int), `mods` (int),
+                                  `down` (bool), `repeat` (bool).
+                                Returns `null`.
+  key_try_read(out_map)         Non-blocking. Returns `true` and populates
+                                `out_map` if an event was queued, else
+                                returns `false` (leaving `out_map` unchanged).
+  key_flush()                   Discards all queued keyboard events (`null`).
+  key_state(out_vec)            Clears `out_vec`, appends 0..6 currently held
+                                keycodes, and returns `mods` bitmask (int).
+  key_to_ascii(code, mods)      Translates `(code, mods)` to printable ASCII
+                                (`0x20..0x7E`), or `0` if non-printable.
+  key_set_repeat(delay_ms, rate_ms)
+                                Sets typematic repeat delay and interval
+                                (`0..65535` ms; `0` disables). Returns `null`.
+  key_repeat_delay()            Returns current repeat delay in ms (`int`).
+  key_repeat_rate()             Returns current repeat interval in ms (`int`).
+
+
+3. MOUSE FUNCTIONS
+------------------
+
+  mouse_pos_read(out_map)       Blocking. Populates `out_map` with `x`, `y`,
+                                `dx`, `dy`, `dwheel` (all ints). Returns `null`.
+  mouse_pos_try_read(out_map)   Non-blocking. Returns `true` and populates
+                                `out_map` if queued, else `false`.
+  mouse_pos_drain(out_map)      Non-blocking. Drains all queued motion events,
+                                summing `dx`/`dy`/`dwheel` with the latest
+                                `x`/`y`, and returns the event count (`>= 1`).
+                                If queue is empty, populates `x`/`y` from
+                                current mouse state with `0` deltas and
+                                returns `0`.
+  mouse_pos_flush()             Discards queued mouse motion events (`null`).
+  mouse_btn_read(out_map)       Blocking. Populates `out_map` with `btn` (int),
+                                `state` (int), `down` (bool), `x`, `y`.
+                                Returns `null`.
+  mouse_btn_try_read(out_map)   Non-blocking. Returns `true` and populates
+                                `out_map` if queued, else `false`.
+  mouse_btn_flush()             Discards queued mouse button events (`null`).
+  mouse_state(out_map)          Populates `out_map` with `buttons`, `x`, `y`.
+                                Returns `null`.
+  mouse_set_pos(x, y)           Moves cursor to `(x, y)` (`0..639`, `0..479`,
+                                else ERR_DOMAIN). Returns `null`.
+
+See also: `help itty`, `help itty-keycodes`, `help bios-input`.

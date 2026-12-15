@@ -128,3 +128,44 @@ _ext_jtab:
     .word   itty_bi_gfx_sprite_disable_all
     .word   itty_bi_gfx_sprite_pat_write
     .word   itty_bi_gfx_sprite_pat_read
+    /* input (130..146) */
+    .word   itty_bi_inp_key_read
+    .word   itty_bi_inp_key_try_read
+    .word   itty_bi_inp_key_flush
+    .word   itty_bi_inp_key_state
+    .word   itty_bi_inp_key_to_ascii
+    .word   itty_bi_inp_key_set_repeat
+    .word   itty_bi_inp_key_repeat_delay
+    .word   itty_bi_inp_key_repeat_rate
+    .word   itty_bi_inp_mouse_pos_read
+    .word   itty_bi_inp_mouse_pos_try_read
+    .word   itty_bi_inp_mouse_pos_drain
+    .word   itty_bi_inp_mouse_pos_flush
+    .word   itty_bi_inp_mouse_btn_read
+    .word   itty_bi_inp_mouse_btn_try_read
+    .word   itty_bi_inp_mouse_btn_flush
+    .word   itty_bi_inp_mouse_state
+    .word   itty_bi_inp_mouse_set_pos
+    /* audio (147..148) */
+    .word   itty_bi_audio_tone
+    .word   itty_bi_audio_stop
+    /* led (149..150) */
+    .word   itty_bi_led_write
+    .word   itty_bi_led_read
+    /* sys (151..156) */
+    .word   itty_bi_sys_bios_version
+    .word   itty_bi_sys_dos_version
+    .word   itty_bi_sys_restart
+    .word   itty_bi_sys_gc
+    .word   itty_bi_sys_heap_free
+    .word   itty_bi_sys_heap_used
+    /* serial (157..165) */
+    .word   itty_bi_ser_read_byte
+    .word   itty_bi_ser_try_read_byte
+    .word   itty_bi_ser_write_byte
+    .word   itty_bi_ser_try_write_byte
+    .word   itty_bi_ser_try_read_into
+    .word   itty_bi_ser_write
+    .word   itty_bi_ser_try_write
+    .word   itty_bi_ser_get_stats
+    .word   itty_bi_ser_reset_stats

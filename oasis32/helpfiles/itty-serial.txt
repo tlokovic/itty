@@ -1,0 +1,51 @@
+ITTY SERIAL MODULE (`imp "serial";`)
+====================================
+
+Oasis32-specific raw UART byte and bulk buffer I/O over `BIOS_BLK_SERIAL`
+(`help bios-serial`, 921,600 baud 8N1, no flow control). Not available on
+the Python host interpreter.
+
+
+1. CONSTANTS
+------------
+
+  BAUD     921600
+
+
+2. SINGLE-BYTE I/O
+------------------
+
+  read_byte()         Blocking. Waits for and returns one byte (`0..255`).
+  try_read_byte()     Non-blocking. Returns one byte (`0..255`), or `null`
+                      if the RX FIFO is empty.
+  write_byte(b)       Blocking. Writes `b & 0xFF` to UART TX. Returns `null`.
+  try_write_byte(b)   Non-blocking. Enqueues `b & 0xFF` and returns `true`,
+                      or returns `false` if the TX FIFO is full.
+
+
+3. BULK BUFFER I/O (ZERO-ALLOCATION HOT PATH)
+---------------------------------------------
+
+  try_read_into(buf, max_len)
+                      Non-blocking. Drains up to `max_len` (`>= 0`, else
+                      ERR_DOMAIN) available RX bytes into mutable `str` `buf`,
+                      reusing its capacity and setting `slen(buf) = n`.
+                      Returns `n` (`0..max_len`).
+  write(buf)          Blocking. Writes all bytes of `str` `buf` to UART TX.
+                      Returns `null`.
+  try_write(buf, off, len)
+                      Non-blocking. Writes up to `len` bytes from
+                      `buf[off..off+len)` until TX FIFO is full (`off >= 0`,
+                      `len >= 0`, `off + len <= slen(buf)`, else ERR_DOMAIN).
+                      Returns count enqueued (`0..len`).
+
+
+4. DIAGNOSTICS
+--------------
+
+  get_stats(out_map)  Populates caller-owned `out_map` with 30-bit masked
+                      counters: `rx_bytes`, `tx_bytes`, `rx_overrun`,
+                      `rx_framing`, `rx_break`, `boot_retries`. Returns `null`.
+  reset_stats()       Zeroes all 6 BIOS serial counters. Returns `null`.
+
+See also: `help itty`, `help bios-serial`.

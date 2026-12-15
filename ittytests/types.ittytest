@@ -835,12 +835,6 @@ mgetdef(map(), "a");
 @EXPECT_OUTPUT
 @END_TEST
 
-@TEST stdlib_err_removed_sys
-imp "sys";
-@EXPECT_RC ERR_LOAD
-@EXPECT_OUTPUT
-@END_TEST
-
 @TEST stdlib_err_removed_val
 imp "val";
 @EXPECT_RC ERR_LOAD

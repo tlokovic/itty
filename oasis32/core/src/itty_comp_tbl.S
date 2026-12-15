@@ -357,6 +357,20 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_dos
     li      t0, IMP_KIND_VIDEO
     beq     a0, t0, .Lls_gfx
+    li      t0, IMP_KIND_INPUT
+    beq     a0, t0, .Lls_input
+    li      t0, IMP_KIND_KEYCODES
+    beq     a0, t0, .Lls_keycodes
+    li      t0, IMP_KIND_CP437
+    beq     a0, t0, .Lls_cp437
+    li      t0, IMP_KIND_AUDIO
+    beq     a0, t0, .Lls_audio
+    li      t0, IMP_KIND_LED
+    beq     a0, t0, .Lls_led
+    li      t0, IMP_KIND_SYS
+    beq     a0, t0, .Lls_sys
+    li      t0, IMP_KIND_SERIAL
+    beq     a0, t0, .Lls_serial
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -419,7 +433,78 @@ comp_lookup_stdlib:
     addi    sp, sp, 16
     la      t0, _tbl_gfx_names
     li      t1, ITTY_BI_GFX_FRAME_COUNT
+    li      t2, ITTY_BI_INP_KEY_READ
+    j       .Lls_loop
+
+.Lls_input:
+    la      t4, _tbl_input_consts
+    la      t5, _tbl_input_names
+    li      t1, ITTY_BI_INP_KEY_READ
+    li      t2, ITTY_BI_AUDIO_TONE
+    j       .Lls_const_and_fn
+.Lls_keycodes:
+    la      a0, _tbl_keycodes_consts
+    j       .Lls_const_only
+.Lls_cp437:
+    la      a0, _tbl_cp437_consts
+    j       .Lls_const_only
+.Lls_audio:
+    la      t0, _tbl_audio_names
+    li      t1, ITTY_BI_AUDIO_TONE
+    li      t2, ITTY_BI_LED_WRITE
+    j       .Lls_loop
+.Lls_led:
+    la      t4, _tbl_led_consts
+    la      t5, _tbl_led_names
+    li      t1, ITTY_BI_LED_WRITE
+    li      t2, ITTY_BI_SYS_BIOS_VER
+    j       .Lls_const_and_fn
+.Lls_sys:
+    la      t0, _tbl_sys_names
+    li      t1, ITTY_BI_SYS_BIOS_VER
+    li      t2, ITTY_BI_SER_READ_BYTE
+    j       .Lls_loop
+.Lls_serial:
+    la      t4, _tbl_serial_consts
+    la      t5, _tbl_serial_names
+    li      t1, ITTY_BI_SER_READ_BYTE
     li      t2, ITTY_BI_EXT_END
+    /* fall through to .Lls_const_and_fn */
+
+.Lls_const_and_fn:
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      a1, 24(sp)
+    sw      a2, 20(sp)
+    sw      t5, 16(sp)
+    sw      t1, 12(sp)
+    sw      t2,  8(sp)
+    mv      a0, t4
+    call    comp_lookup_const_tbl
+    bnez    a0, .Lls_caf_hit
+    lw      t2,  8(sp)
+    lw      t1, 12(sp)
+    lw      t0, 16(sp)
+    lw      a2, 20(sp)
+    lw      a1, 24(sp)
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    j       .Lls_loop
+.Lls_caf_hit:
+    lw      ra, 28(sp)
+    addi    sp, sp, 32
+    li      a0, STDLIB_SYM_INT
+    ret
+
+.Lls_const_only:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    call    comp_lookup_const_tbl
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    beqz    a0, .Lls_not_found
+    li      a0, STDLIB_SYM_INT
+    ret
 
 .Lls_loop:
     bgeu    t1, t2, .Lls_not_found
@@ -465,6 +550,13 @@ _tbl_mod_names:
     .byte 4; .ascii "file"          /* IMP_KIND_FILE = 4 */
     .byte 3; .ascii "dos"           /* IMP_KIND_DOS = 5 */
     .byte 5; .ascii "video"         /* IMP_KIND_VIDEO = 6 */
+    .byte 5; .ascii "input"         /* IMP_KIND_INPUT = 7 */
+    .byte 8; .ascii "keycodes"      /* IMP_KIND_KEYCODES = 8 */
+    .byte 5; .ascii "cp437"         /* IMP_KIND_CP437 = 9 */
+    .byte 5; .ascii "audio"         /* IMP_KIND_AUDIO = 10 */
+    .byte 3; .ascii "led"           /* IMP_KIND_LED = 11 */
+    .byte 3; .ascii "sys"           /* IMP_KIND_SYS = 12 */
+    .byte 6; .ascii "serial"        /* IMP_KIND_SERIAL = 13 */
     .byte 0
 
 _tbl_std_names:
@@ -656,6 +748,259 @@ _tbl_gfx_consts:
     .byte 27; .ascii "CTRL_DISABLE_SPRITES_BEHIND"; .4byte 4
     .byte 17; .ascii "CTRL_DISABLE_TEXT";           .4byte 8
     .byte 26; .ascii "CTRL_DISABLE_SPRITES_FRONT";  .4byte 16
+    .byte 0
+
+_tbl_input_names:
+    .byte 8;  .ascii "key_read"
+    .byte 12; .ascii "key_try_read"
+    .byte 9;  .ascii "key_flush"
+    .byte 9;  .ascii "key_state"
+    .byte 12; .ascii "key_to_ascii"
+    .byte 14; .ascii "key_set_repeat"
+    .byte 16; .ascii "key_repeat_delay"
+    .byte 15; .ascii "key_repeat_rate"
+    .byte 14; .ascii "mouse_pos_read"
+    .byte 18; .ascii "mouse_pos_try_read"
+    .byte 15; .ascii "mouse_pos_drain"
+    .byte 15; .ascii "mouse_pos_flush"
+    .byte 14; .ascii "mouse_btn_read"
+    .byte 18; .ascii "mouse_btn_try_read"
+    .byte 15; .ascii "mouse_btn_flush"
+    .byte 11; .ascii "mouse_state"
+    .byte 13; .ascii "mouse_set_pos"
+
+_tbl_input_consts:
+    .byte 9;  .ascii "MOD_LCTRL";        .4byte 0x01
+    .byte 10; .ascii "MOD_LSHIFT";       .4byte 0x02
+    .byte 8;  .ascii "MOD_LALT";         .4byte 0x04
+    .byte 8;  .ascii "MOD_LGUI";         .4byte 0x08
+    .byte 9;  .ascii "MOD_RCTRL";        .4byte 0x10
+    .byte 10; .ascii "MOD_RSHIFT";       .4byte 0x20
+    .byte 8;  .ascii "MOD_RALT";         .4byte 0x40
+    .byte 8;  .ascii "MOD_RGUI";         .4byte 0x80
+    .byte 14; .ascii "MOUSE_BTN_LEFT";   .4byte 1
+    .byte 15; .ascii "MOUSE_BTN_RIGHT";  .4byte 2
+    .byte 16; .ascii "MOUSE_BTN_MIDDLE"; .4byte 4
+    .byte 15; .ascii "MOUSE_BTN_SIDE1";  .4byte 8
+    .byte 15; .ascii "MOUSE_BTN_SIDE2";  .4byte 16
+    .byte 0
+
+_tbl_keycodes_consts:
+    .byte 4;  .ascii "NONE";        .4byte 0x00
+    .byte 1;  .ascii "A";           .4byte 0x04
+    .byte 1;  .ascii "B";           .4byte 0x05
+    .byte 1;  .ascii "C";           .4byte 0x06
+    .byte 1;  .ascii "D";           .4byte 0x07
+    .byte 1;  .ascii "E";           .4byte 0x08
+    .byte 1;  .ascii "F";           .4byte 0x09
+    .byte 1;  .ascii "G";           .4byte 0x0A
+    .byte 1;  .ascii "H";           .4byte 0x0B
+    .byte 1;  .ascii "I";           .4byte 0x0C
+    .byte 1;  .ascii "J";           .4byte 0x0D
+    .byte 1;  .ascii "K";           .4byte 0x0E
+    .byte 1;  .ascii "L";           .4byte 0x0F
+    .byte 1;  .ascii "M";           .4byte 0x10
+    .byte 1;  .ascii "N";           .4byte 0x11
+    .byte 1;  .ascii "O";           .4byte 0x12
+    .byte 1;  .ascii "P";           .4byte 0x13
+    .byte 1;  .ascii "Q";           .4byte 0x14
+    .byte 1;  .ascii "R";           .4byte 0x15
+    .byte 1;  .ascii "S";           .4byte 0x16
+    .byte 1;  .ascii "T";           .4byte 0x17
+    .byte 1;  .ascii "U";           .4byte 0x18
+    .byte 1;  .ascii "V";           .4byte 0x19
+    .byte 1;  .ascii "W";           .4byte 0x1A
+    .byte 1;  .ascii "X";           .4byte 0x1B
+    .byte 1;  .ascii "Y";           .4byte 0x1C
+    .byte 1;  .ascii "Z";           .4byte 0x1D
+    .byte 2;  .ascii "D1";          .4byte 0x1E
+    .byte 2;  .ascii "D2";          .4byte 0x1F
+    .byte 2;  .ascii "D3";          .4byte 0x20
+    .byte 2;  .ascii "D4";          .4byte 0x21
+    .byte 2;  .ascii "D5";          .4byte 0x22
+    .byte 2;  .ascii "D6";          .4byte 0x23
+    .byte 2;  .ascii "D7";          .4byte 0x24
+    .byte 2;  .ascii "D8";          .4byte 0x25
+    .byte 2;  .ascii "D9";          .4byte 0x26
+    .byte 2;  .ascii "D0";          .4byte 0x27
+    .byte 5;  .ascii "ENTER";       .4byte 0x28
+    .byte 3;  .ascii "ESC";         .4byte 0x29
+    .byte 9;  .ascii "BACKSPACE";   .4byte 0x2A
+    .byte 3;  .ascii "TAB";         .4byte 0x2B
+    .byte 5;  .ascii "SPACE";       .4byte 0x2C
+    .byte 5;  .ascii "MINUS";       .4byte 0x2D
+    .byte 5;  .ascii "EQUAL";       .4byte 0x2E
+    .byte 8;  .ascii "LBRACKET";    .4byte 0x2F
+    .byte 8;  .ascii "RBRACKET";    .4byte 0x30
+    .byte 9;  .ascii "BACKSLASH";   .4byte 0x31
+    .byte 10; .ascii "NONUS_HASH";  .4byte 0x32
+    .byte 9;  .ascii "SEMICOLON";   .4byte 0x33
+    .byte 10; .ascii "APOSTROPHE";  .4byte 0x34
+    .byte 5;  .ascii "GRAVE";       .4byte 0x35
+    .byte 5;  .ascii "COMMA";       .4byte 0x36
+    .byte 3;  .ascii "DOT";         .4byte 0x37
+    .byte 5;  .ascii "SLASH";       .4byte 0x38
+    .byte 8;  .ascii "CAPSLOCK";    .4byte 0x39
+    .byte 2;  .ascii "F1";          .4byte 0x3A
+    .byte 2;  .ascii "F2";          .4byte 0x3B
+    .byte 2;  .ascii "F3";          .4byte 0x3C
+    .byte 2;  .ascii "F4";          .4byte 0x3D
+    .byte 2;  .ascii "F5";          .4byte 0x3E
+    .byte 2;  .ascii "F6";          .4byte 0x3F
+    .byte 2;  .ascii "F7";          .4byte 0x40
+    .byte 2;  .ascii "F8";          .4byte 0x41
+    .byte 2;  .ascii "F9";          .4byte 0x42
+    .byte 3;  .ascii "F10";         .4byte 0x43
+    .byte 3;  .ascii "F11";         .4byte 0x44
+    .byte 3;  .ascii "F12";         .4byte 0x45
+    .byte 11; .ascii "PRINTSCREEN"; .4byte 0x46
+    .byte 10; .ascii "SCROLLLOCK";  .4byte 0x47
+    .byte 5;  .ascii "PAUSE";       .4byte 0x48
+    .byte 6;  .ascii "INSERT";      .4byte 0x49
+    .byte 4;  .ascii "HOME";        .4byte 0x4A
+    .byte 6;  .ascii "PAGEUP";      .4byte 0x4B
+    .byte 6;  .ascii "DELETE";      .4byte 0x4C
+    .byte 3;  .ascii "END";         .4byte 0x4D
+    .byte 8;  .ascii "PAGEDOWN";    .4byte 0x4E
+    .byte 5;  .ascii "RIGHT";       .4byte 0x4F
+    .byte 4;  .ascii "LEFT";        .4byte 0x50
+    .byte 4;  .ascii "DOWN";        .4byte 0x51
+    .byte 2;  .ascii "UP";          .4byte 0x52
+    .byte 7;  .ascii "NUMLOCK";     .4byte 0x53
+    .byte 9;  .ascii "KP_DIVIDE";   .4byte 0x54
+    .byte 11; .ascii "KP_MULTIPLY"; .4byte 0x55
+    .byte 8;  .ascii "KP_MINUS";    .4byte 0x56
+    .byte 7;  .ascii "KP_PLUS";     .4byte 0x57
+    .byte 8;  .ascii "KP_ENTER";    .4byte 0x58
+    .byte 4;  .ascii "KP_1";        .4byte 0x59
+    .byte 4;  .ascii "KP_2";        .4byte 0x5A
+    .byte 4;  .ascii "KP_3";        .4byte 0x5B
+    .byte 4;  .ascii "KP_4";        .4byte 0x5C
+    .byte 4;  .ascii "KP_5";        .4byte 0x5D
+    .byte 4;  .ascii "KP_6";        .4byte 0x5E
+    .byte 4;  .ascii "KP_7";        .4byte 0x5F
+    .byte 4;  .ascii "KP_8";        .4byte 0x60
+    .byte 4;  .ascii "KP_9";        .4byte 0x61
+    .byte 4;  .ascii "KP_0";        .4byte 0x62
+    .byte 6;  .ascii "KP_DOT";      .4byte 0x63
+    .byte 5;  .ascii "LCTRL";       .4byte 0xE0
+    .byte 6;  .ascii "LSHIFT";      .4byte 0xE1
+    .byte 4;  .ascii "LALT";        .4byte 0xE2
+    .byte 4;  .ascii "LGUI";        .4byte 0xE3
+    .byte 5;  .ascii "RCTRL";       .4byte 0xE4
+    .byte 6;  .ascii "RSHIFT";      .4byte 0xE5
+    .byte 4;  .ascii "RALT";        .4byte 0xE6
+    .byte 4;  .ascii "RGUI";        .4byte 0xE7
+    .byte 0
+
+_tbl_cp437_consts:
+    .byte 6;  .ascii "SMILEY";       .4byte 0x01
+    .byte 10; .ascii "SMILEY_INV";   .4byte 0x02
+    .byte 5;  .ascii "HEART";        .4byte 0x03
+    .byte 7;  .ascii "DIAMOND";      .4byte 0x04
+    .byte 4;  .ascii "CLUB";         .4byte 0x05
+    .byte 5;  .ascii "SPADE";        .4byte 0x06
+    .byte 6;  .ascii "BULLET";       .4byte 0x07
+    .byte 4;  .ascii "NOTE";         .4byte 0x0D
+    .byte 5;  .ascii "NOTES";        .4byte 0x0E
+    .byte 9;  .ascii "TRI_RIGHT";    .4byte 0x10
+    .byte 8;  .ascii "TRI_LEFT";     .4byte 0x11
+    .byte 8;  .ascii "ARROW_UP";     .4byte 0x18
+    .byte 10; .ascii "ARROW_DOWN";   .4byte 0x19
+    .byte 11; .ascii "ARROW_RIGHT";  .4byte 0x1A
+    .byte 10; .ascii "ARROW_LEFT";   .4byte 0x1B
+    .byte 6;  .ascii "TRI_UP";       .4byte 0x1E
+    .byte 8;  .ascii "TRI_DOWN";     .4byte 0x1F
+    .byte 5;  .ascii "HOUSE";        .4byte 0x7F
+    .byte 4;  .ascii "CENT";         .4byte 0x9B
+    .byte 5;  .ascii "POUND";        .4byte 0x9C
+    .byte 3;  .ascii "YEN";          .4byte 0x9D
+    .byte 4;  .ascii "HALF";         .4byte 0xAB
+    .byte 7;  .ascii "QUARTER";      .4byte 0xAC
+    .byte 5;  .ascii "LAQUO";        .4byte 0xAE
+    .byte 5;  .ascii "RAQUO";        .4byte 0xAF
+    .byte 11; .ascii "SHADE_LIGHT";  .4byte 0xB0
+    .byte 9;  .ascii "SHADE_MED";    .4byte 0xB1
+    .byte 10; .ascii "SHADE_DARK";   .4byte 0xB2
+    .byte 5;  .ascii "BOX_V";        .4byte 0xB3
+    .byte 10; .ascii "BOX_T_LEFT";   .4byte 0xB4
+    .byte 11; .ascii "DBOX_T_LEFT";  .4byte 0xB9
+    .byte 6;  .ascii "DBOX_V";       .4byte 0xBA
+    .byte 7;  .ascii "DBOX_TR";      .4byte 0xBB
+    .byte 7;  .ascii "DBOX_BR";      .4byte 0xBC
+    .byte 6;  .ascii "BOX_TR";       .4byte 0xBF
+    .byte 6;  .ascii "BOX_BL";       .4byte 0xC0
+    .byte 8;  .ascii "BOX_T_UP";     .4byte 0xC1
+    .byte 10; .ascii "BOX_T_DOWN";   .4byte 0xC2
+    .byte 11; .ascii "BOX_T_RIGHT";  .4byte 0xC3
+    .byte 5;  .ascii "BOX_H";        .4byte 0xC4
+    .byte 9;  .ascii "BOX_CROSS";    .4byte 0xC5
+    .byte 7;  .ascii "DBOX_BL";      .4byte 0xC8
+    .byte 7;  .ascii "DBOX_TL";      .4byte 0xC9
+    .byte 9;  .ascii "DBOX_T_UP";    .4byte 0xCA
+    .byte 11; .ascii "DBOX_T_DOWN";  .4byte 0xCB
+    .byte 12; .ascii "DBOX_T_RIGHT"; .4byte 0xCC
+    .byte 6;  .ascii "DBOX_H";       .4byte 0xCD
+    .byte 10; .ascii "DBOX_CROSS";   .4byte 0xCE
+    .byte 6;  .ascii "BOX_BR";       .4byte 0xD9
+    .byte 6;  .ascii "BOX_TL";       .4byte 0xDA
+    .byte 10; .ascii "BLOCK_FULL";   .4byte 0xDB
+    .byte 11; .ascii "BLOCK_LOWER";  .4byte 0xDC
+    .byte 10; .ascii "BLOCK_LEFT";   .4byte 0xDD
+    .byte 11; .ascii "BLOCK_RIGHT";  .4byte 0xDE
+    .byte 11; .ascii "BLOCK_UPPER";  .4byte 0xDF
+    .byte 5;  .ascii "ALPHA";        .4byte 0xE0
+    .byte 4;  .ascii "BETA";         .4byte 0xE1
+    .byte 2;  .ascii "PI";           .4byte 0xE3
+    .byte 5;  .ascii "SIGMA";        .4byte 0xE4
+    .byte 2;  .ascii "MU";           .4byte 0xE6
+    .byte 9;  .ascii "PLUSMINUS";    .4byte 0xF1
+    .byte 2;  .ascii "GE";           .4byte 0xF2
+    .byte 2;  .ascii "LE";           .4byte 0xF3
+    .byte 6;  .ascii "DIVIDE";       .4byte 0xF6
+    .byte 6;  .ascii "DEGREE";       .4byte 0xF8
+    .byte 6;  .ascii "MIDDOT";       .4byte 0xFA
+    .byte 4;  .ascii "SQRT";         .4byte 0xFB
+    .byte 7;  .ascii "SQUARED";      .4byte 0xFD
+    .byte 6;  .ascii "SQUARE";       .4byte 0xFE
+    .byte 4;  .ascii "NBSP";         .4byte 0xFF
+    .byte 0
+
+_tbl_audio_names:
+    .byte 4;  .ascii "tone"
+    .byte 4;  .ascii "stop"
+
+_tbl_led_names:
+    .byte 5;  .ascii "write"
+    .byte 4;  .ascii "read"
+
+_tbl_led_consts:
+    .byte 3;  .ascii "RED";          .4byte 0
+    .byte 5;  .ascii "GREEN";        .4byte 1
+    .byte 4;  .ascii "BLUE";         .4byte 2
+    .byte 0
+
+_tbl_sys_names:
+    .byte 12; .ascii "bios_version"
+    .byte 11; .ascii "dos_version"
+    .byte 7;  .ascii "restart"
+    .byte 2;  .ascii "gc"
+    .byte 9;  .ascii "heap_free"
+    .byte 9;  .ascii "heap_used"
+
+_tbl_serial_names:
+    .byte 9;  .ascii "read_byte"
+    .byte 13; .ascii "try_read_byte"
+    .byte 10; .ascii "write_byte"
+    .byte 14; .ascii "try_write_byte"
+    .byte 13; .ascii "try_read_into"
+    .byte 5;  .ascii "write"
+    .byte 9;  .ascii "try_write"
+    .byte 9;  .ascii "get_stats"
+    .byte 11; .ascii "reset_stats"
+
+_tbl_serial_consts:
+    .byte 4;  .ascii "BAUD";         .4byte 921600
     .byte 0
 
 

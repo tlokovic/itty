@@ -244,7 +244,48 @@
 #define ITTY_BI_GFX_SPRITE_DIS_ALL  127
 #define ITTY_BI_GFX_SPRITE_PAT_WR   128
 #define ITTY_BI_GFX_SPRITE_PAT_RD   129
-#define ITTY_BI_EXT_END             130
+/* input module (130..146) */
+#define ITTY_BI_INP_KEY_READ        130
+#define ITTY_BI_INP_KEY_TRY_READ    131
+#define ITTY_BI_INP_KEY_FLUSH       132
+#define ITTY_BI_INP_KEY_STATE       133
+#define ITTY_BI_INP_KEY_TO_ASCII    134
+#define ITTY_BI_INP_KEY_SET_REPEAT  135
+#define ITTY_BI_INP_KEY_REP_DELAY   136
+#define ITTY_BI_INP_KEY_REP_RATE    137
+#define ITTY_BI_INP_MPOS_READ       138
+#define ITTY_BI_INP_MPOS_TRY_READ   139
+#define ITTY_BI_INP_MPOS_DRAIN      140
+#define ITTY_BI_INP_MPOS_FLUSH      141
+#define ITTY_BI_INP_MBTN_READ       142
+#define ITTY_BI_INP_MBTN_TRY_READ   143
+#define ITTY_BI_INP_MBTN_FLUSH      144
+#define ITTY_BI_INP_MOUSE_STATE     145
+#define ITTY_BI_INP_MOUSE_SET_POS   146
+/* audio module (147..148) */
+#define ITTY_BI_AUDIO_TONE          147
+#define ITTY_BI_AUDIO_STOP          148
+/* led module (149..150) */
+#define ITTY_BI_LED_WRITE           149
+#define ITTY_BI_LED_READ            150
+/* sys module (151..156) */
+#define ITTY_BI_SYS_BIOS_VER        151
+#define ITTY_BI_SYS_DOS_VER         152
+#define ITTY_BI_SYS_RESTART         153
+#define ITTY_BI_SYS_GC              154
+#define ITTY_BI_SYS_HEAP_FREE       155
+#define ITTY_BI_SYS_HEAP_USED       156
+/* serial module (157..165) */
+#define ITTY_BI_SER_READ_BYTE       157
+#define ITTY_BI_SER_TRY_READ_BYTE   158
+#define ITTY_BI_SER_WRITE_BYTE      159
+#define ITTY_BI_SER_TRY_WRITE_BYTE  160
+#define ITTY_BI_SER_TRY_READ_INTO   161
+#define ITTY_BI_SER_WRITE           162
+#define ITTY_BI_SER_TRY_WRITE       163
+#define ITTY_BI_SER_GET_STATS       164
+#define ITTY_BI_SER_RESET_STATS     165
+#define ITTY_BI_EXT_END             166
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds

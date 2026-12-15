@@ -1,0 +1,38 @@
+ITTY KEYCODES MODULE (`imp key "keycodes";`)
+============================================
+
+Oasis32-specific, compile-time-only constant module exporting all keycode
+constants from `include/abi/keycodes.h` (0 B runtime RAM overhead). Not
+available on the Python host interpreter.
+
+Because constants resolve directly to integer literals at compile time,
+import with an alias (e.g. `imp key "keycodes";`) and reference `key.ESC`,
+`key.ENTER`, `key.UP`, `key.A`, etc.
+
+
+CONSTANTS
+---------
+
+  NONE                                  0x00
+  A .. Z                                0x04 .. 0x1D
+  D1 .. D9, D0                          0x1E .. 0x27  (top-row digits 1..0)
+  ENTER, ESC, BACKSPACE, TAB, SPACE     0x28 .. 0x2C
+  MINUS, EQUAL, LBRACKET, RBRACKET      0x2D .. 0x30
+  BACKSLASH, NONUS_HASH, SEMICOLON      0x31 .. 0x33
+  APOSTROPHE, GRAVE, COMMA, DOT, SLASH  0x34 .. 0x38
+  CAPSLOCK                              0x39
+  F1 .. F12                             0x3A .. 0x45
+  PRINTSCREEN, SCROLLLOCK, PAUSE        0x46 .. 0x48
+  INSERT, HOME, PAGEUP, DELETE, END     0x49 .. 0x4D
+  PAGEDOWN, RIGHT, LEFT, DOWN, UP       0x4E .. 0x52
+  NUMLOCK                               0x53
+  KP_DIVIDE, KP_MULTIPLY, KP_MINUS      0x54 .. 0x56
+  KP_PLUS, KP_ENTER                     0x57 .. 0x58
+  KP_1 .. KP_9, KP_0, KP_DOT            0x59 .. 0x63
+  LCTRL, LSHIFT, LALT, LGUI             0xE0 .. 0xE3
+  RCTRL, RSHIFT, RALT, RGUI             0xE4 .. 0xE7
+
+(Note: top-row digit keys are named `D0`..`D9` because identifiers cannot
+start with a digit.)
+
+See also: `help itty`, `help itty-input`, `help bios-input`.

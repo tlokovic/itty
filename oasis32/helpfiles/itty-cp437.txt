@@ -1,0 +1,40 @@
+ITTY CP437 MODULE (`imp cp "cp437";`)
+=====================================
+
+Oasis32-specific, compile-time-only constant module exporting named CP437
+glyph byte values (`help cp437`, 0 B runtime RAM overhead). Not available on
+the Python host interpreter.
+
+
+CONSTANTS
+---------
+
+Symbols & Arrows:
+  SMILEY (0x01), SMILEY_INV (0x02), HEART (0x03), DIAMOND (0x04),
+  CLUB (0x05), SPADE (0x06), BULLET (0x07), NOTE (0x0D), NOTES (0x0E),
+  TRI_RIGHT (0x10), TRI_LEFT (0x11), ARROW_UP (0x18), ARROW_DOWN (0x19),
+  ARROW_RIGHT (0x1A), ARROW_LEFT (0x1B), TRI_UP (0x1E), TRI_DOWN (0x1F),
+  HOUSE (0x7F), CENT (0x9B), POUND (0x9C), YEN (0x9D), HALF (0xAB),
+  QUARTER (0xAC), LAQUO (0xAE), RAQUO (0xAF)
+
+Shading & Block Elements:
+  SHADE_LIGHT (0xB0), SHADE_MED (0xB1), SHADE_DARK (0xB2),
+  BLOCK_FULL (0xDB), BLOCK_LOWER (0xDC), BLOCK_LEFT (0xDD),
+  BLOCK_RIGHT (0xDE), BLOCK_UPPER (0xDF)
+
+Single-Line Box Drawing:
+  BOX_V (0xB3), BOX_H (0xC4), BOX_TL (0xDA), BOX_TR (0xBF),
+  BOX_BL (0xC0), BOX_BR (0xD9), BOX_T_LEFT (0xB4), BOX_T_RIGHT (0xC3),
+  BOX_T_UP (0xC1), BOX_T_DOWN (0xC2), BOX_CROSS (0xC5)
+
+Double-Line Box Drawing:
+  DBOX_V (0xBA), DBOX_H (0xCD), DBOX_TL (0xC9), DBOX_TR (0xBB),
+  DBOX_BL (0xC8), DBOX_BR (0xBC), DBOX_T_LEFT (0xB9), DBOX_T_RIGHT (0xCC),
+  DBOX_T_UP (0xCA), DBOX_T_DOWN (0xCB), DBOX_CROSS (0xCE)
+
+Math & Greek:
+  ALPHA (0xE0), BETA (0xE1), PI (0xE3), SIGMA (0xE4), MU (0xE6),
+  PLUSMINUS (0xF1), GE (0xF2), LE (0xF3), DIVIDE (0xF6), DEGREE (0xF8),
+  MIDDOT (0xFA), SQRT (0xFB), SQUARED (0xFD), SQUARE (0xFE), NBSP (0xFF)
+
+See also: `help itty`, `help itty-video`, `help cp437`.

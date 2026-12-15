@@ -60,6 +60,13 @@
 #define IMP_KIND_FILE               4
 #define IMP_KIND_DOS                5
 #define IMP_KIND_VIDEO              6
+#define IMP_KIND_INPUT              7
+#define IMP_KIND_KEYCODES           8
+#define IMP_KIND_CP437              9
+#define IMP_KIND_AUDIO              10
+#define IMP_KIND_LED                11
+#define IMP_KIND_SYS                12
+#define IMP_KIND_SERIAL             13
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts
