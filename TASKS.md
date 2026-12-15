@@ -20,7 +20,7 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 
 Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-specific DOS/BIOS/Video subsystems. (Raw pointer/hardware hazards—`BIOS_SYS_SET_OS_ECALL_HANDLER`, raw `BIOS_BLK_DISK` sector I/O, and arbitrary memory peek/poke—are intentionally excluded.)
 
-**Design Guideline — Unprefixed On-System Names:** Oasis32-specific modules do **not** use an `oasis32-` prefix in module import names (`imp d "dos"`, `"gfx"`, `"input"`, etc.) or helpfile names (`itty-dos.txt`, `itty-gfx.txt`, etc.)—the prefix is redundant on-system and the files are already scoped under `itty/oasis32/`.
+**Design Guideline — Unprefixed On-System Names & Help Index:** Oasis32-specific modules do **not** use an `oasis32-` prefix in module import names (`imp d "dos"`, `"gfx"`, `"input"`, etc.) or helpfile names (`itty-dos.txt`, `itty-gfx.txt`, etc.)—the prefix is redundant on-system and the files are already scoped under `itty/oasis32/`. Add each new module's helpfile to the `TOPICS` (and `See also`) list in `helpfiles/itty.txt` (labeling Oasis32-specific ones clearly).
 
 **Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
 

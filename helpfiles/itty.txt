@@ -13,6 +13,7 @@ TOPICS
   `help itty-stdlib`        Standard library reference (`std` and `opfuncs`)
   `help itty-file`          Portable binary file, directory, and CWD module
   `help itty-time`          Portable monotonic clock and sleep module
+  `help itty-dos`           Oasis32-specific DOS shell and UI bindings
   `help ittyc`              Oasis32 compiler and standalone executable builder
 
 
@@ -142,4 +143,5 @@ point at which the erroneous condition is reached during execution, and may
 be reported earlier (statically).
 
 See also: `help itty-introduction`, `help itty-lang`, `help itty-grammar`,
-`help itty-stdlib`, `help ittyc`.
+`help itty-stdlib`, `help itty-file`, `help itty-time`, `help itty-dos`,
+`help ittyc`.
