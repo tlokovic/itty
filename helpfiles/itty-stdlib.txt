@@ -123,4 +123,4 @@ Indexing (out-of-bounds or missing key -> ERR_DOMAIN):
   mget(m, k)        `m[k]` (value for `k` in `m`; missing key -> DOMAIN).
   mset(m, k, val)   `m[k] = val` (insert or overwrite; returns `null`).
 
-See also: `help itty`, `help itty-lang`, `help itty-grammar`.
+See also: `help itty`, `help itty-lang`, `help itty-grammar`, `help itty-time`.

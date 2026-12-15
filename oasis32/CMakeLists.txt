@@ -50,12 +50,28 @@ target_compile_options(itty_core PRIVATE
     -g
 )
 
+# Oasis32 hardware/OS bindings (outside pure itty_core; zero .bss for vm_stub)
+add_library(itty_bindings STATIC
+    bindings/itty_ext.S
+    bindings/itty_mod_time.S
+)
+target_link_libraries(itty_bindings PUBLIC
+    itty_core
+    oasis32_dos_abi
+)
+target_compile_options(itty_bindings PRIVATE
+    -march=rv32imac_zifencei
+    -mabi=ilp32
+    -g
+)
+
 # Pre-linked OAEX runtime stub embedded into `ittyc` via .incbin
 oasis32_add_dos_executable(itty_vm_stub
     vm_stub/itty_vm_stub.S
 )
 target_link_libraries(itty_vm_stub-oasis32-exe PRIVATE
     itty_core
+    itty_bindings
     oasis32_oafs
 )
 
@@ -84,6 +100,7 @@ oasis32_add_dos_executable(ittytest
 )
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core
+    itty_bindings
     oasis32_test_harness
     oasis32_oafs
     oasis32_glob

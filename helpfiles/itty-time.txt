@@ -1,0 +1,43 @@
+ITTY TIME MODULE (`imp "time";`)
+================================
+
+Portable monotonic clock and sleep functions available on both the Python
+reference interpreter and Oasis32 (backed by BIOS_TIME_US).
+
+Passing the wrong argument type produces ERR_TYPE; passing the wrong
+argument count produces ERR_CALL; passing a negative sleep duration produces
+ERR_DOMAIN.
+
+
+1. MONOTONIC TIMESTAMPS (30-BIT WRAPPING)
+-----------------------------------------
+
+Because Itty integers are 31-bit signed (`-1073741824..1073741823`), `ms()`
+and `us()` anchor to program startup and wrap at 2^30 (0..1073741823):
+
+- `ms()` wraps every 2^30 ms (~12.4 days).
+- `us()` wraps every 2^30 us (~17.9 minutes).
+
+Because every timestamp is in `0..1073741823`, `now - prev` never overflows
+31-bit signed arithmetic. Use `elapsed(now, prev)` for wrap-safe deltas over
+any interval shorter than 2^30 ticks.
+
+
+2. FUNCTIONS
+------------
+
+  ms()                Elapsed monotonic milliseconds since program start
+                      (`0..1073741823`, wrapping at 2^30). Zero-alloc.
+  us()                Elapsed monotonic microseconds since program start
+                      (`0..1073741823`, wrapping at 2^30). Zero-alloc.
+  elapsed(now, prev)  Wrap-safe unsigned 30-bit delta:
+                      `(now - prev) & 0x3FFFFFFF` (for `ms()` or `us()`).
+  sleep_ms(ms)        Pause for at least `ms` milliseconds (`ms < 0` ->
+                      ERR_DOMAIN); returns `null`. Cooperatively yields to
+                      DOS every ~16 ms on Oasis32.
+  sleep_us(us)        Pause for at least `us` microseconds (`us < 0` ->
+                      ERR_DOMAIN); returns `null`. Cooperatively yields to
+                      DOS every ~16 ms on Oasis32 (short sleeps < 16 ms
+                      spin tightly without yielding).
+
+See also: `help itty`, `help itty-stdlib`.

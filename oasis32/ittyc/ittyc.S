@@ -52,6 +52,7 @@ _ittyc_host_ops:
     .word   0
     .word   _ittyc_write_error
     .word   0
+    .word   0
 
 /* ----------------------------------------------------------------------------
  * Entry Point: _start(a0 = argc, a1 = argv) -> a0 = exit_code

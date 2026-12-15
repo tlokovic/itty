@@ -60,6 +60,7 @@ conf_host_ops:
     .word   _conf_write_stdout
     .word   0
     .word   _conf_yield
+    .word   itty_oasis32_call_ext
 
 .section .text.itty_conformance, "ax", @progbits
 
@@ -438,6 +439,7 @@ _run_one_conformance_test:
     bnez    a1, .Lroct_comp_err
 
     /* Run VM */
+    call    itty_oasis32_ext_init
     la      a0, conf_host_ops
     la      a1, conf_files
     la      a2, comp_test_out

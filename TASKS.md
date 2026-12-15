@@ -22,10 +22,13 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
 
 **Design Guideline — Zero-Allocation Hot Paths:** Binding APIs used in polling or I/O loops should avoid allocating heap objects per call by accepting caller-owned reusable buffers/containers (`str`, `vec`, `map`) and/or providing batch-drain forms, preventing GC pauses from dropping input/serial events or hitching 60 Hz frames.
 
-- **Testing Strategy:** Split conformance test suites into `.ittytest` files so `itty_conformance.S` reuses `conf_test_buf` (32 KB) sequentially (and keeps core tests fast):
+**Testing Strategy & Binding Seam:**
+- **Binding architecture (`host_ops->call_ext`):** Keep `itty_core` 100% pure (zero BIOS/DOS/OAFS/VRAM dependencies) by placing `file`, `time`, and `oasis32-*` implementations in `oasis32/bindings/` and dispatching `bi_id >= ITTY_BI_EXT_BASE` through `host_ops->call_ext(vm, bi_id, args, argc)`. Both `itty_vm_stub` and `ittytest` link the real bindings; unit tests may supply a custom `host_ops` when mocking destructive/blocking calls.
+- **Real hardware vs. pure unit tests:** Safe, non-blocking hardware calls (`time`, `file` in `/tmp/ittytest_work`, `gfx` VRAM/sprites/vsync, `dos` GUI toggle/yield, `led`, `audio` tone/stop + domain errors, `sys` version/gc/heap, non-blocking `input`) run directly against real hardware in `.ittytest` suites (restoring state afterward). Blocking, destructive (`restart`), or synthetic-burst behaviors (2-D copy, attr validation, key/mouse unpacking, `mouse_pos_drain` summing) are separated into pure helpers unit-tested in RAM with `TEST_GUARDED_BUF` canaries (plus mock `host_ops` where needed).
+- **Split `.ittytest` suites:** `itty_conformance.S` reuses `conf_test_buf` (32 KB) sequentially:
   - `ittytests/lang.ittytest`, `ittytests/types.ittytest`, `ittytests/modules.ittytest` — core language + `std`/`opfuncs` (in-RAM mock VFS on Oasis32).
-- `ittytests/io.ittytest` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
-- `oasis32/ittytests/*.ittytest` — Oasis32-specific module tests (`oasis32-*`), one file or split by subsystem.
+  - `ittytests/io.ittytest` — portable `file` + `time` tests (Python `TemporaryDirectory`; Oasis32 isolated `/tmp/ittytest_work` directory on real OasisFS, cleaned before/after each `@TEST` with CWD saved/restored, exercising the real `lib/oafs` + DOS CWD stack with 0 B memdisk RAM).
+  - `oasis32/ittytests/*.ittytest` — Oasis32-specific module tests (`oasis32-*`), one file or split by subsystem.
 
 *(Follow the standard workflow: align on each module's API and spec in `helpfiles/` / `oasis32/helpfiles/` → tests → Python implementation for portable modules → Oasis32 RV32 asm + hardware verification.)*
 
@@ -46,7 +49,7 @@ Memory-safe standard bindings for portable host/Oasis32 services and Oasis32-spe
   - **Stream I/O (binary modes `"r"`, `"w"`, `"a"`, `"r+"`, `"w+"`):** `open(path, mode)` → `fd >= 0 | <0`, `close(fd)` → `0 | <0`, `read_into(fd, buf, max_len)` → `n >= 0 | <0` (reuses `buf` capacity, sets `slen(buf) = n`), `write(fd, buf)` → `n >= 0 | <0`, `seek(fd, off, whence)` → `pos >= 0 | <0` (`< 0` → `ERR_INVALID`, `> EOF` clamps to EOF), `tell(fd)` → `pos >= 0 | <0`, `truncate(fd)` → `0 | <0` (at current cursor).
   - **Whole-file conveniences:** `read_all(path)` → `str | <0`, `read_all_into(path, buf)` → `n >= 0 | <0`, `write_all(path, buf)` → `0 | <0`.
   - **Directories, metadata & CWD:** `stat(path)` → `map { is_dir, size } | <0`, `listdir(path)` → `vec<str> | <0` (excluding `.`/`..`), `mkdir(path)` → `0 | <0`, `remove(path)` → `0 | <0` (file or empty dir), `rename(old, new)` → `0 | <0` (supports cross-dir move), `getcwd()` → `str | <0`, `chdir(path)` → `0 | <0`.
-- [ ] **`time`:** Portable monotonic clock and sleep module (backed by `BIOS_TIME_US` on Oasis32 and `time.monotonic_ns`/`time.sleep` in Python).
+- [x] **`time`:** Portable monotonic clock and sleep module (backed by `BIOS_TIME_US` on Oasis32 and `time.monotonic_ns`/`time.sleep` in Python).
   - **30-bit wrapping timestamps:** Anchor 64-bit `start_us` at VM startup and mask elapsed ticks to `[0, 2^30 - 1]` (`0x3FFF_FFFF`) so `now - prev` never overflows 31-bit signed `int` (`ms()` wraps ≈ 12.4 days; `us()` wraps ≈ 17.9 min).
   - **API:** `ms()` → `int`, `us()` → `int`, `elapsed(now, prev)` → `int` (`(now - prev) & 0x3FFF_FFFF`), `sleep_ms(ms)` → `null`, `sleep_us(us)` → `null` (`< 0` → `ERR_DOMAIN`). Both `sleep_ms` and `sleep_us` cooperatively call `DOS_SYS_YIELD` every ~16 ms on Oasis32 (so short `< 16 ms` sleeps stay tight/accurate while long sleeps keep DOS responsive).
 

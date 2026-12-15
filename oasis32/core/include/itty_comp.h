@@ -13,17 +13,20 @@
 #include "itty_bc.h"
 
 /* ----------------------------------------------------------------------------
- * Host Ops Vtable (`itty_host_ops`, 16 bytes)
+ * Host Ops Vtable (`itty_host_ops`, 20 bytes)
  *   +0x00: read_file(a0=host_ctx, a1=abs_path_cstr, a2=dst_buf, a3=max_bytes)
  *            -> a0 = bytes_read (>= 0), -1 (ERR_LOAD), or -2 (ERR_RESOURCE)
  *   +0x04: write_stdout(a0=host_ctx, a1=bytes_ptr, a2=len)
  *   +0x08: write_error(a0=host_ctx, a1=cstr)
  *   +0x0C: yield(a0=host_ctx)  (may be 0 / NULL)
+ *   +0x10: call_ext(a0=vm, a1=bi_id, a2=args_ptr, a3=argc) -> (a0=val, a1=err)
+ *            (may be 0 / NULL; handles bi_id >= ITTY_BI_EXT_BASE)
  * ---------------------------------------------------------------------------- */
 #define ITTY_HOST_OFF_READ_FILE     0x00
 #define ITTY_HOST_OFF_WRITE_STDOUT  0x04
 #define ITTY_HOST_OFF_WRITE_ERROR   0x08
 #define ITTY_HOST_OFF_YIELD         0x0C
+#define ITTY_HOST_OFF_CALL_EXT      0x10
 
 /* ----------------------------------------------------------------------------
  * Implementation Limits
@@ -53,6 +56,7 @@
 #define IMP_KIND_USER               0
 #define IMP_KIND_STD                1
 #define IMP_KIND_OPFUNCS            2
+#define IMP_KIND_TIME               3
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts

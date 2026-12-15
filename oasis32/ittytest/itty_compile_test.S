@@ -24,6 +24,7 @@ mock_host_ops:
     .word   0
     .word   _mock_write_error
     .word   0
+    .word   0
 
 /* ----------------------------------------------------------------------------
  * Mock VFS read_file(a0 = vfs_table_ptr, a1 = abs_path, a2 = dst, a3 = max)

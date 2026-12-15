@@ -238,6 +238,9 @@ _fmt_val_slice:
 .global itty_call_builtin
 .type   itty_call_builtin, @function
 itty_call_builtin:
+    li      t0, ITTY_BI_COUNT
+    bgeu    a1, t0, .Lbi_ext
+
     addi    sp, sp, -48             /* 16B tmp at 0(sp), saved regs at 16..47 */
     sw      ra, 44(sp)
     sw      s0, 40(sp)
@@ -255,6 +258,17 @@ itty_call_builtin:
     add     t0, t0, t1
     lw      t0, 0(t0)
     jr      t0
+
+.Lbi_ext:
+    lw      t0, VM_OFF_HOST_OPS(a0)
+    beqz    t0, .Lbi_ext_err
+    lw      t0, ITTY_HOST_OFF_CALL_EXT(t0)
+    beqz    t0, .Lbi_ext_err
+    jr      t0
+.Lbi_ext_err:
+    li      a0, 0
+    li      a1, ITTY_ERR_CALL
+    ret
 
 /* === sys module === */
 

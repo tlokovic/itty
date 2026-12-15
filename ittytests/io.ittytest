@@ -1,0 +1,108 @@
+# itty portable I/O and time conformance test suite (CP437 encoded)
+
+# 1. time Module
+
+@TEST time_ms_us_monotonic
+imp "std";
+imp t "time";
+var m1 = t.ms();
+var u1 = t.us();
+assert(isint(m1) && m1 >= 0);
+assert(isint(u1) && u1 >= 0);
+var r1 = t.sleep_ms(0);
+var r2 = t.sleep_us(0);
+assert(r1 == null && r2 == null);
+var m2 = t.ms();
+var u2 = t.us();
+assert(t.elapsed(m2, m1) >= 0);
+assert(t.elapsed(u2, u1) >= 0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST time_elapsed_wraparound
+imp "std";
+imp "time";
+print(elapsed(100, 40), "\n");
+print(elapsed(40, 40), "\n");
+print(elapsed(5, 1073741820), "\n");
+print(elapsed(0, 1073741823), "\n");
+print(elapsed(1073741823, 0), "\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+60
+0
+9
+1
+1073741823
+@END_TEST
+
+@TEST time_sleep_ms_advances
+imp "std";
+imp t "time";
+var t1 = t.ms();
+t.sleep_ms(20);
+var t2 = t.ms();
+assert(t.elapsed(t2, t1) >= 15);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST time_sleep_us_advances
+imp "std";
+imp t "time";
+var u1 = t.us();
+t.sleep_us(5000);
+var u2 = t.us();
+assert(t.elapsed(u2, u1) >= 4000);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST time_sleep_ms_err_neg
+imp t "time";
+t.sleep_ms(-1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST time_sleep_us_err_neg
+imp t "time";
+t.sleep_us(-1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST time_elapsed_err_type
+imp t "time";
+t.elapsed("a", 0);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST time_sleep_ms_err_type
+imp t "time";
+t.sleep_ms(true);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST time_ms_err_arity
+imp t "time";
+t.ms(1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST time_elapsed_err_arity
+imp t "time";
+t.elapsed(1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST

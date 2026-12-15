@@ -27,6 +27,7 @@ vm_mock_host_ops:
     .word   _vm_mock_write_stdout
     .word   _vm_mock_write_error
     .word   0
+    .word   0
 
 .section .text.test_itty_vm_unit, "ax", @progbits
 

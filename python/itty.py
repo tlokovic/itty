@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -1487,6 +1488,52 @@ def build_std_module(argv_vec: list[bytearray]) -> Env:
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 
 
+def build_time_module() -> Env:
+    start_ns = time.monotonic_ns()
+    mask30 = 0x3FFF_FFFF
+
+    def fn_ms(args: list[Any]) -> Any:
+        _check_arity("ms", args, 0)
+        return ((time.monotonic_ns() - start_ns) // 1_000_000) & mask30
+
+    def fn_us(args: list[Any]) -> Any:
+        _check_arity("us", args, 0)
+        return ((time.monotonic_ns() - start_ns) // 1_000) & mask30
+
+    def fn_elapsed(args: list[Any]) -> Any:
+        _check_arity("elapsed", args, 2)
+        now = _expect_int("elapsed", args[0])
+        prev = _expect_int("elapsed", args[1])
+        return (now - prev) & mask30
+
+    def fn_sleep_ms(args: list[Any]) -> Any:
+        _check_arity("sleep_ms", args, 1)
+        ms = _expect_int("sleep_ms", args[0])
+        if ms < 0:
+            raise IttyError("sleep_ms() duration cannot be negative", ERR_DOMAIN)
+        if ms > 0:
+            time.sleep(ms / 1000.0)
+        return None
+
+    def fn_sleep_us(args: list[Any]) -> Any:
+        _check_arity("sleep_us", args, 1)
+        us = _expect_int("sleep_us", args[0])
+        if us < 0:
+            raise IttyError("sleep_us() duration cannot be negative", ERR_DOMAIN)
+        if us > 0:
+            time.sleep(us / 1_000_000.0)
+        return None
+
+    fns = {
+        "ms": fn_ms,
+        "us": fn_us,
+        "elapsed": fn_elapsed,
+        "sleep_ms": fn_sleep_ms,
+        "sleep_us": fn_sleep_us,
+    }
+    return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
+
+
 def build_opfuncs_module() -> Env:
     # Equality
     def fn_eq(args: list[Any]) -> Any:
@@ -1725,7 +1772,7 @@ def load_module_graph(
 
         resolved_imports: list[tuple[str | None, Any]] = []
         for imp in ast.imports:
-            if imp.path_bytes in (b"std", b"opfuncs"):
+            if imp.path_bytes in (b"std", b"opfuncs", b"time"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
                     resolved_imports.append((imp.alias, mod_name))
@@ -2110,6 +2157,7 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
     stdlib_envs: dict[str, Env] = {
         "std": build_std_module(argv_vec),
         "opfuncs": build_opfuncs_module(),
+        "time": build_time_module(),
     }
 
     # Phase 1: Load, lex, parse, and check cycles for entire module graph

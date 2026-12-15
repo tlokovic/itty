@@ -168,6 +168,16 @@
 #define ITTY_BI_MSET                59
 #define ITTY_BI_COUNT               60
 
+/* External / binding module builtin IDs (dispatched via host_ops->call_ext) */
+#define ITTY_BI_EXT_BASE            60
+/* time module (60..64) */
+#define ITTY_BI_TIME_MS             60
+#define ITTY_BI_TIME_US             61
+#define ITTY_BI_TIME_ELAPSED        62
+#define ITTY_BI_TIME_SLEEP_MS       63
+#define ITTY_BI_TIME_SLEEP_US       64
+#define ITTY_BI_EXT_END             65
+
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds
  * ---------------------------------------------------------------------------- */

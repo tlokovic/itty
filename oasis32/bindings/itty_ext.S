@@ -1,0 +1,61 @@
+/*
+ * ============================================================================
+ * Itty Oasis32 Bindings — Extension Builtin Dispatcher (`itty_ext.S`)
+ * ============================================================================
+ * Dispatches `bi_id >= ITTY_BI_EXT_BASE` via `host_ops->call_ext`.
+ * Keeps `itty_core` 100% free of BIOS/DOS/OAFS/VRAM dependencies.
+ *
+ * ZERO `.bss` so `itty_vm_stub` remains `.bss`-free for appended `"ITBC"`.
+ * ============================================================================
+ */
+
+#include "itty_vm.h"
+
+/* ----------------------------------------------------------------------------
+ * itty_oasis32_ext_init()
+ *   Initializes per-run binding state (anchors monotonic clock start_us).
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_oasis32_ext_init, "ax", @progbits
+.global itty_oasis32_ext_init
+.type   itty_oasis32_ext_init, @function
+itty_oasis32_ext_init:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    call    itty_mod_time_init
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size itty_oasis32_ext_init, . - itty_oasis32_ext_init
+
+
+/* ----------------------------------------------------------------------------
+ * itty_oasis32_call_ext(a0 = vm, a1 = bi_id, a2 = args_ptr, a3 = argc)
+ *   -> (a0 = result_val, a1 = err)
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_oasis32_call_ext, "ax", @progbits
+.global itty_oasis32_call_ext
+.type   itty_oasis32_call_ext, @function
+itty_oasis32_call_ext:
+    addi    t0, a1, -ITTY_BI_EXT_BASE
+    li      t1, (ITTY_BI_EXT_END - ITTY_BI_EXT_BASE)
+    bgeu    t0, t1, .Lext_bad
+    la      t2, _ext_jtab
+    slli    t0, t0, 2
+    add     t2, t2, t0
+    lw      t2, 0(t2)
+    jr      t2
+.Lext_bad:
+    li      a0, 0
+    li      a1, ITTY_ERR_CALL
+    ret
+.size itty_oasis32_call_ext, . - itty_oasis32_call_ext
+
+.section .rodata.itty_ext, "a", @progbits
+.balign 4
+_ext_jtab:
+    /* time (60..64) */
+    .word   itty_bi_time_ms
+    .word   itty_bi_time_us
+    .word   itty_bi_time_elapsed
+    .word   itty_bi_time_sleep_ms
+    .word   itty_bi_time_sleep_us

@@ -52,14 +52,19 @@ _start:
     bgeu    a5, t1, .Lstub_oom
     sub     a6, t1, a5              /* ram_size */
 
-    /* Clear crash_ctx->len */
+    /* Clear crash_ctx->len & initialize per-run bindings (anchors time) */
     sw      zero, STUB_CRASH_OFF_LEN(s2)
+    call    itty_oasis32_ext_init
 
     la      a0, _stub_host_ops
     mv      a1, s2                  /* host_ctx = crash_ctx */
-    /* a2 = itbc_blob (__payload_end) */
+    la      a2, __payload_end       /* itbc_blob */
     mv      a3, s0                  /* argc */
     mv      a4, s1                  /* argv */
+    addi    a5, s2, STUB_CRASH_BUF_SIZE
+    li      t1, 4096
+    sub     t1, sp, t1
+    sub     a6, t1, a5              /* ram_size */
     call    itty_vm_run
     mv      s3, a0                  /* preserve exit code */
 
@@ -284,3 +289,4 @@ _stub_host_ops:
     .word   _stub_write_stdout
     .word   _stub_write_error
     .word   _stub_yield
+    .word   itty_oasis32_call_ext

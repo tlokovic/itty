@@ -299,6 +299,45 @@ comp_lookup_const_tbl:
 
 
 /* ----------------------------------------------------------------------------
+ * comp_lookup_builtin_mod(a0 = ptr, a1 = len) -> a0 = IMP_KIND_* (0 if user)
+ *   Matches single-word built-in module names against `_tbl_mod_names`.
+ * ---------------------------------------------------------------------------- */
+.section .text.comp_lookup_builtin_mod, "ax", @progbits
+.global comp_lookup_builtin_mod
+.type   comp_lookup_builtin_mod, @function
+comp_lookup_builtin_mod:
+    la      t0, _tbl_mod_names
+    li      t1, 1                   /* IMP_KIND_STD = 1 */
+.Llbm_loop:
+    lbu     t2, 0(t0)
+    beqz    t2, .Llbm_none
+    addi    t0, t0, 1
+    bne     t2, a1, .Llbm_skip
+    mv      t3, t0
+    mv      t4, a0
+    add     t5, a0, a1
+.Llbm_cmp:
+    bgeu    t4, t5, .Llbm_hit
+    lbu     a2, 0(t3)
+    lbu     a3, 0(t4)
+    bne     a2, a3, .Llbm_skip
+    addi    t3, t3, 1
+    addi    t4, t4, 1
+    j       .Llbm_cmp
+.Llbm_hit:
+    mv      a0, t1
+    ret
+.Llbm_skip:
+    add     t0, t0, t2
+    addi    t1, t1, 1
+    j       .Llbm_loop
+.Llbm_none:
+    li      a0, IMP_KIND_USER
+    ret
+.size comp_lookup_builtin_mod, . - comp_lookup_builtin_mod
+
+
+/* ----------------------------------------------------------------------------
  * comp_lookup_stdlib(a0 = imp_kind, a1 = ptr, a2 = len)
  *   -> (a0 = STDLIB_SYM_BUILTIN (0) | STDLIB_SYM_INT (1) | -1, a1 = id_or_val)
  * ---------------------------------------------------------------------------- */
@@ -308,14 +347,25 @@ comp_lookup_const_tbl:
 comp_lookup_stdlib:
     li      t0, IMP_KIND_STD
     beq     a0, t0, .Lls_std
-    la      t0, _tbl_opfuncs_names
-    li      t1, ITTY_BI_EQ
-    li      t2, ITTY_BI_COUNT
-    j       .Lls_loop
+    li      t0, IMP_KIND_OPFUNCS
+    beq     a0, t0, .Lls_opfuncs
+    li      t0, IMP_KIND_TIME
+    beq     a0, t0, .Lls_time
+    j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
     li      t1, ITTY_BI_ARGV
     li      t2, ITTY_BI_EQ
+    j       .Lls_loop
+.Lls_opfuncs:
+    la      t0, _tbl_opfuncs_names
+    li      t1, ITTY_BI_EQ
+    li      t2, ITTY_BI_COUNT
+    j       .Lls_loop
+.Lls_time:
+    la      t0, _tbl_time_names
+    li      t1, ITTY_BI_TIME_MS
+    li      t2, ITTY_BI_EXT_END
 
 .Lls_loop:
     bgeu    t1, t2, .Lls_not_found
@@ -354,6 +404,12 @@ comp_lookup_stdlib:
 
 /* Packed length-prefixed name tables matching ITTY_BI_* order in itty_bc.h */
 .section .rodata.comp_stdlib_names, "a", @progbits
+_tbl_mod_names:
+    .byte 3; .ascii "std"           /* IMP_KIND_STD = 1 */
+    .byte 7; .ascii "opfuncs"       /* IMP_KIND_OPFUNCS = 2 */
+    .byte 4; .ascii "time"          /* IMP_KIND_TIME = 3 */
+    .byte 0
+
 _tbl_std_names:
     .byte 4; .ascii "argv"
     .byte 4; .ascii "exit"
@@ -417,6 +473,13 @@ _tbl_opfuncs_names:
     .byte 4; .ascii "vset"
     .byte 4; .ascii "mget"
     .byte 4; .ascii "mset"
+
+_tbl_time_names:
+    .byte 2; .ascii "ms"
+    .byte 2; .ascii "us"
+    .byte 7; .ascii "elapsed"
+    .byte 8; .ascii "sleep_ms"
+    .byte 8; .ascii "sleep_us"
 
 
 /* ----------------------------------------------------------------------------
