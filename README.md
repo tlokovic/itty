@@ -1,6 +1,6 @@
 # itty
 
-Itty is a small, dynamically typed, garbage-collected programming language with lexical scoping, closures, maps, vectors, mutable strings, and a simple module system. It is designed to be practical on resource-constrained bare-metal systems (specifically [Oasis32](https://github.com/toddlewis/Oasis32)) while remaining clean enough for independent implementations.
+Itty is a small, dynamically typed, garbage-collected programming language with lexical scoping, closures, maps, vectors, mutable strings, and a simple module system. It is designed to be practical on resource-constrained bare-metal systems (specifically [Oasis32](https://github.com/tlokovic/Oasis32)) while remaining clean enough for independent implementations.
 
 ## Specification (`helpfiles/`)
 
