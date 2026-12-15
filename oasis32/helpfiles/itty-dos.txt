@@ -18,7 +18,7 @@ reading responses while response mode is disabled produces ERR_DOMAIN.
 
 While the DOS GUI is enabled (default), DOS owns TEXT_BUF, TEXT_ATTR, and
 keyboard polling. Calling `set_gui_enabled(false)` hands direct Video RAM
-and input ownership to the program (for `gfx` / `input`) without clearing
+and input ownership to the program (for `video` / `input`) without clearing
 Video RAM.
 
 - `std.print(...)` continues calling `DOS_CONSOLE_PUTS` when the GUI is

@@ -56,6 +56,7 @@ add_library(itty_bindings STATIC
     bindings/itty_mod_time.S
     bindings/itty_mod_file.S
     bindings/itty_mod_dos.S
+    bindings/itty_mod_video.S
 )
 target_link_libraries(itty_bindings PUBLIC
     itty_core

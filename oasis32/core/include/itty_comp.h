@@ -59,6 +59,7 @@
 #define IMP_KIND_TIME               3
 #define IMP_KIND_FILE               4
 #define IMP_KIND_DOS                5
+#define IMP_KIND_VIDEO              6
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts

@@ -1,0 +1,211 @@
+# itty Oasis32-specific `video` conformance test suite (CP437 encoded)
+
+@TEST video_constants
+imp "std";
+imp v "video";
+assert(v.WIDTH == 640 && v.HEIGHT == 480);
+assert(v.FB_STRIDE == 80 && v.FB_SIZE == 38400);
+assert(v.TEXT_COLS == 80 && v.TEXT_ROWS == 60 && v.TEXT_SIZE == 4800);
+assert(v.FONT_GLYPHS == 256 && v.FONT_SIZE == 2048);
+assert(v.SPRITE_SLOTS == 16 && v.SPRITE_PATTERNS == 111 && v.SPRITE_PAT_SIZE == 64);
+assert(v.ATTR_NORMAL == 0 && v.ATTR_REVERSE == 1);
+assert(v.SPRITE_ENABLE == 1 && v.SPRITE_HFLIP == 2 && v.SPRITE_VFLIP == 4);
+assert(v.SPRITE_BEHIND_TEXT == 8);
+assert(v.SPRITE_BLEND_OPAQUE == 0 && v.SPRITE_BLEND_OR == 16 && v.SPRITE_BLEND_XOR == 32);
+assert(v.CTRL_LATCH_OAM == 1 && v.CTRL_DISABLE_BITMAP == 2);
+assert(v.CTRL_DISABLE_SPRITES_BEHIND == 4 && v.CTRL_DISABLE_TEXT == 8);
+assert(v.CTRL_DISABLE_SPRITES_FRONT == 16);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST video_vsync_and_ctrl
+imp "std";
+imp v "video";
+var f1 = v.frame_count();
+var f2 = v.wait_vsync();
+assert(isint(f1) && f1 >= 0);
+assert(isint(f2) && f2 >= 0);
+assert(band(f2 - f1, 1073741823) >= 1);
+
+var orig = v.get_ctrl();
+assert(orig >= 0 && orig <= 31);
+var want = bor(v.CTRL_LATCH_OAM, v.CTRL_DISABLE_BITMAP);
+assert(v.set_ctrl(want) == null);
+assert(v.get_ctrl() == want);
+assert(v.set_ctrl(orig) == null);
+assert(v.get_ctrl() == orig);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST video_fb_clear_range_rect
+imp "std";
+imp v "video";
+assert(v.fb_clear(85) == null);
+var dst = str(8, 0);
+assert(v.fb_read_range(100, dst, 2, 4) == null);
+assert(dst == "\x00\x00\x55\x55\x55\x55\x00\x00");
+
+// Range write & read round-trip
+var src = "ABCDEFGH";
+assert(v.fb_write_range(1000, src, 2, 4) == null);
+var out = str(6, 0);
+assert(v.fb_read_range(1000, out, 1, 4) == null);
+assert(out == "\x00CDEF\x00");
+
+// 2D rect write & read with stride
+var rsrc = "123.456.";
+assert(v.fb_write_rect(10, 20, rsrc, 0, 4, 3, 2) == null);
+var rdst = str(8, 32);
+assert(v.fb_read_rect(10, 20, rdst, 0, 4, 3, 2) == null);
+assert(rdst == "123 456 ");
+
+// Zero-size no-ops
+assert(v.fb_write_range(38400, src, 8, 0) == null);
+assert(v.fb_write_rect(80, 480, rsrc, 8, 4, 0, 0) == null);
+
+assert(v.fb_clear(0) == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST video_text_attr_font_and_bios_text
+imp "std";
+imp d "dos";
+imp v "video";
+var orig_gui = d.is_gui_enabled();
+d.set_gui_enabled(false);
+
+assert(v.text_clear() == null);
+assert(v.text_cursor_col() == 0 && v.text_cursor_row() == 0);
+assert(v.text_set_cursor(5, 3) == null);
+assert(v.text_cursor_col() == 5 && v.text_cursor_row() == 3);
+assert(v.text_set_cursor_state(false, 0) == null);
+assert(v.text_set_attr(v.ATTR_REVERSE) == null);
+assert(v.text_get_attr() == v.ATTR_REVERSE);
+assert(v.text_putc(65) == null);
+assert(v.text_puts("BC") == null);
+
+var tbuf = str(3, 0);
+var abuf = str(3, 0);
+assert(v.text_read_range(3 * 80 + 5, tbuf, 0, 3) == null);
+assert(v.attr_read_range(3 * 80 + 5, abuf, 0, 3) == null);
+assert(tbuf == "ABC");
+assert(abuf == "\x01\x01\x01");
+
+// Rect read/write on TEXT_BUF and TEXT_ATTR
+var trect = "XYZW";
+assert(v.text_write_rect(2, 10, trect, 0, 2, 2, 2) == null);
+var trout = str(4, 0);
+assert(v.text_read_rect(2, 10, trout, 0, 2, 2, 2) == null);
+assert(trout == "XYZW");
+
+var arect = "\x00\x01\x01\x00";
+assert(v.attr_write_rect(2, 10, arect, 0, 2, 2, 2) == null);
+var arout = str(4, 0);
+assert(v.attr_read_rect(2, 10, arout, 0, 2, 2, 2) == null);
+assert(arout == "\x00\x01\x01\x00");
+
+// Scroll up/down
+assert(v.text_scroll_up(1) == null);
+assert(v.text_scroll_down(1) == null);
+
+// Font read/write/reset
+var glyph = str(8, 170);
+assert(v.font_write(65, glyph, 0, 1) == null);
+var gback = str(8, 0);
+assert(v.font_read(65, gback, 0, 1) == null);
+assert(gback == glyph);
+assert(v.font_reset() == null);
+
+assert(v.text_set_attr(v.ATTR_NORMAL) == null);
+d.set_gui_enabled(orig_gui);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST video_sprites_and_patterns
+imp "std";
+imp v "video";
+var pat = str(64, 60);
+assert(v.sprite_pat_write(10, pat, 0, 1) == null);
+var pback = str(64, 0);
+assert(v.sprite_pat_read(10, pback, 0, 1) == null);
+assert(pback == pat);
+
+assert(v.sprite_set(1, -15, 479, 10, bor(v.SPRITE_ENABLE, v.SPRITE_BLEND_XOR)) == null);
+assert(v.sprite_move(1, 100, 200) == null);
+assert(v.sprite_disable(1) == null);
+assert(v.sprite_disable_all() == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST video_set_ctrl_err_reserved
+imp v "video";
+v.set_ctrl(32);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_fb_range_err_oob
+imp "std";
+imp v "video";
+var s = str(4, 0);
+v.fb_write_range(38398, s, 0, 4);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_attr_range_err_reserved_bit
+imp v "video";
+v.attr_write_range(0, "\x01\x02", 0, 2);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_sprite_err_reserved_blend
+imp v "video";
+v.sprite_set(0, 0, 0, 0, 48);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_sprite_err_bad_slot
+imp v "video";
+v.sprite_disable(16);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_text_cursor_err_oob
+imp v "video";
+v.text_set_cursor(80, 0);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_cursor_state_err_type
+imp v "video";
+v.text_set_cursor_state(1, 0);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST video_text_attr_err_domain
+imp v "video";
+v.text_set_attr(2);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST

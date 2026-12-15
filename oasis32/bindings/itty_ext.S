@@ -90,3 +90,41 @@ _ext_jtab:
     .word   itty_bi_dos_response_set_enabled
     .word   itty_bi_dos_response_read
     .word   itty_bi_dos_response_try_read
+    /* gfx (93..129) */
+    .word   itty_bi_gfx_frame_count
+    .word   itty_bi_gfx_wait_vsync
+    .word   itty_bi_gfx_get_ctrl
+    .word   itty_bi_gfx_set_ctrl
+    .word   itty_bi_gfx_fb_clear
+    .word   itty_bi_gfx_fb_write_range
+    .word   itty_bi_gfx_fb_read_range
+    .word   itty_bi_gfx_fb_write_rect
+    .word   itty_bi_gfx_fb_read_rect
+    .word   itty_bi_gfx_text_write_range
+    .word   itty_bi_gfx_text_read_range
+    .word   itty_bi_gfx_text_write_rect
+    .word   itty_bi_gfx_text_read_rect
+    .word   itty_bi_gfx_attr_write_range
+    .word   itty_bi_gfx_attr_read_range
+    .word   itty_bi_gfx_attr_write_rect
+    .word   itty_bi_gfx_attr_read_rect
+    .word   itty_bi_gfx_font_write
+    .word   itty_bi_gfx_font_read
+    .word   itty_bi_gfx_font_reset
+    .word   itty_bi_gfx_text_clear
+    .word   itty_bi_gfx_text_putc
+    .word   itty_bi_gfx_text_puts
+    .word   itty_bi_gfx_text_set_cursor
+    .word   itty_bi_gfx_text_cursor_col
+    .word   itty_bi_gfx_text_cursor_row
+    .word   itty_bi_gfx_text_set_cursor_state
+    .word   itty_bi_gfx_text_scroll_up
+    .word   itty_bi_gfx_text_scroll_down
+    .word   itty_bi_gfx_text_set_attr
+    .word   itty_bi_gfx_text_get_attr
+    .word   itty_bi_gfx_sprite_set
+    .word   itty_bi_gfx_sprite_move
+    .word   itty_bi_gfx_sprite_disable
+    .word   itty_bi_gfx_sprite_disable_all
+    .word   itty_bi_gfx_sprite_pat_write
+    .word   itty_bi_gfx_sprite_pat_read

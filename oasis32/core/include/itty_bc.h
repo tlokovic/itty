@@ -206,7 +206,45 @@
 #define ITTY_BI_DOS_RESP_SET_EN     90
 #define ITTY_BI_DOS_RESP_READ       91
 #define ITTY_BI_DOS_RESP_TRY_READ   92
-#define ITTY_BI_EXT_END             93
+/* gfx module (93..129) */
+#define ITTY_BI_GFX_FRAME_COUNT     93
+#define ITTY_BI_GFX_WAIT_VSYNC      94
+#define ITTY_BI_GFX_GET_CTRL        95
+#define ITTY_BI_GFX_SET_CTRL        96
+#define ITTY_BI_GFX_FB_CLEAR        97
+#define ITTY_BI_GFX_FB_WRITE_RANGE  98
+#define ITTY_BI_GFX_FB_READ_RANGE   99
+#define ITTY_BI_GFX_FB_WRITE_RECT   100
+#define ITTY_BI_GFX_FB_READ_RECT    101
+#define ITTY_BI_GFX_TEXT_WRITE_RNG  102
+#define ITTY_BI_GFX_TEXT_READ_RNG   103
+#define ITTY_BI_GFX_TEXT_WRITE_RECT 104
+#define ITTY_BI_GFX_TEXT_READ_RECT  105
+#define ITTY_BI_GFX_ATTR_WRITE_RNG  106
+#define ITTY_BI_GFX_ATTR_READ_RNG   107
+#define ITTY_BI_GFX_ATTR_WRITE_RECT 108
+#define ITTY_BI_GFX_ATTR_READ_RECT  109
+#define ITTY_BI_GFX_FONT_WRITE      110
+#define ITTY_BI_GFX_FONT_READ       111
+#define ITTY_BI_GFX_FONT_RESET      112
+#define ITTY_BI_GFX_TEXT_CLEAR      113
+#define ITTY_BI_GFX_TEXT_PUTC       114
+#define ITTY_BI_GFX_TEXT_PUTS       115
+#define ITTY_BI_GFX_TEXT_SET_CUR    116
+#define ITTY_BI_GFX_TEXT_CUR_COL    117
+#define ITTY_BI_GFX_TEXT_CUR_ROW    118
+#define ITTY_BI_GFX_TEXT_CUR_STATE  119
+#define ITTY_BI_GFX_TEXT_SCROLL_UP  120
+#define ITTY_BI_GFX_TEXT_SCROLL_DN  121
+#define ITTY_BI_GFX_TEXT_SET_ATTR   122
+#define ITTY_BI_GFX_TEXT_GET_ATTR   123
+#define ITTY_BI_GFX_SPRITE_SET      124
+#define ITTY_BI_GFX_SPRITE_MOVE     125
+#define ITTY_BI_GFX_SPRITE_DISABLE  126
+#define ITTY_BI_GFX_SPRITE_DIS_ALL  127
+#define ITTY_BI_GFX_SPRITE_PAT_WR   128
+#define ITTY_BI_GFX_SPRITE_PAT_RD   129
+#define ITTY_BI_EXT_END             130
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds

@@ -1,0 +1,134 @@
+ITTY VIDEO MODULE (`imp "video";`)
+==================================
+
+Oasis32-specific, zero-allocation display module covering all four composited
+display layers and VSYNC (`help video`, `help bios-video`, `help bios-text`).
+Not available on the Python host interpreter.
+
+Call `dos.set_gui_enabled(false)` before drawing directly to Video RAM so the
+DOS shell does not overwrite `TEXT_BUF`/`TEXT_ATTR`. Every call validates all
+types, coordinates, offsets, lengths, and reserved bits before writing so no
+partial writes occur (wrong type -> ERR_TYPE, wrong arity -> ERR_CALL, out of
+bounds or reserved bit set -> ERR_DOMAIN).
+
+
+1. CONSTANTS
+------------
+
+Display & Layer Geometry:
+  WIDTH              640     Display width in pixels
+  HEIGHT             480     Display height in pixels
+  FB_STRIDE          80      FRAMEBUF row stride in bytes (640 / 8)
+  FB_SIZE            38400   FRAMEBUF total size in bytes (80 * 480)
+  TEXT_COLS          80      TEXT_BUF/TEXT_ATTR columns
+  TEXT_ROWS          60      TEXT_BUF/TEXT_ATTR rows
+  TEXT_SIZE          4800    TEXT_BUF/TEXT_ATTR total size in bytes (80 * 60)
+  FONT_GLYPHS        256     Number of glyphs in FONT_RAM
+  FONT_SIZE          2048    FONT_RAM total size in bytes (256 * 8)
+  SPRITE_SLOTS       16      Hardware sprite OAM slots (0..15)
+  SPRITE_PATTERNS    111     Hardware sprite patterns (0..110)
+  SPRITE_PAT_SIZE    64      Bytes per sprite pattern (32 B px + 32 B mask)
+
+Text Attributes (`TEXT_ATTR`, bits 7:1 reserved and must be 0):
+  ATTR_NORMAL        0       Normal polarity
+  ATTR_REVERSE       1       Invert glyph (^ 0xFF) before OR-compositing
+
+Sprite Flags (`sprite_set`, bits 7:6 reserved, blend 3<<4 reserved):
+  SPRITE_ENABLE          1   Visible when set
+  SPRITE_HFLIP           2   Mirror horizontally
+  SPRITE_VFLIP           4   Mirror vertically
+  SPRITE_BEHIND_TEXT     8   Layer 2 (behind text); clear = Layer 4 (front)
+  SPRITE_BLEND_OPAQUE    0   (bg & ~mask) | pixels
+  SPRITE_BLEND_OR        16  bg | pixels (ignores mask)
+  SPRITE_BLEND_XOR       32  bg ^ pixels (ignores mask)
+
+Video Control (`get_ctrl` / `set_ctrl`, bits 31:5 reserved and must be 0):
+  CTRL_LATCH_OAM               1   Latch OAM at VBLANK (clear = live)
+  CTRL_DISABLE_BITMAP          2   Disable Layer 1 (FRAMEBUF)
+  CTRL_DISABLE_SPRITES_BEHIND  4   Disable Layer 2 (behind-text sprites)
+  CTRL_DISABLE_TEXT            8   Disable Layer 3 (TEXT_BUF/ATTR + cursor)
+  CTRL_DISABLE_SPRITES_FRONT   16  Disable Layer 4 (in-front sprites)
+
+
+2. VSYNC AND LAYER CONTROL
+--------------------------
+
+  frame_count()       Monotonic 60 Hz VSYNC frame counter masked to 30 bits
+                      (`0..1073741823`, wraps ~207 days).
+  wait_vsync()        Blocks until next VBLANK and returns the new 30-bit
+                      frame counter.
+  get_ctrl()          Returns current `VIDEO_CTRL` flags bitmask (`0..31`).
+  set_ctrl(flags)     Writes `VIDEO_CTRL` flags (`0..31`, else ERR_DOMAIN).
+
+
+3. LAYER 1: BITMAP FRAMEBUFFER (`FRAMEBUF`, 80x480 BYTES)
+---------------------------------------------------------
+
+Buffer slices (`src`/`dst`) must already be sized to contain the requested
+range or rectangle (zero heap allocation; out-of-bounds -> ERR_DOMAIN).
+
+  fb_clear(byte)
+      Fills all 38,400 bytes of FRAMEBUF with `byte & 0xFF`.
+  fb_write_range(dst_off, src, src_off, len)
+      Copies `len` bytes from `src[src_off..]` to `FRAMEBUF[dst_off..]`.
+  fb_read_range(src_off, dst, dst_off, len)
+      Copies `len` bytes from `FRAMEBUF[src_off..]` into `dst[dst_off..]`.
+  fb_write_rect(x_bytes, y, src, src_off, src_stride, w_bytes, h)
+      Copies a `w_bytes x h` byte rectangle from `src` (row stride
+      `src_stride`) into FRAMEBUF at `(x_bytes, y)`.
+  fb_read_rect(x_bytes, y, dst, dst_off, dst_stride, w_bytes, h)
+      Copies a `w_bytes x h` byte rectangle from FRAMEBUF at `(x_bytes, y)`
+      into `dst` (row stride `dst_stride`).
+
+
+4. LAYER 3: TEXT GRID, ATTRIBUTES, FONT, AND BIOS TEXT CONSOLE
+--------------------------------------------------------------
+
+  text_write_range(dst_off, src, src_off, len)
+  text_read_range(src_off, dst, dst_off, len)
+  text_write_rect(col, row, src, src_off, src_stride, w, h)
+  text_read_rect(col, row, dst, dst_off, dst_stride, w, h)
+      Direct range/rect transfers on `TEXT_BUF` (80x60 bytes).
+  attr_write_range(dst_off, src, src_off, len)
+  attr_read_range(src_off, dst, dst_off, len)
+  attr_write_rect(col, row, src, src_off, src_stride, w, h)
+  attr_read_rect(col, row, dst, dst_off, dst_stride, w, h)
+      Direct range/rect transfers on `TEXT_ATTR` (80x60 bytes). Write calls
+      validate every byte `(b & ~1) == 0` before writing (else ERR_DOMAIN).
+  font_write(first, src, src_off, count)
+  font_read(first, dst, dst_off, count)
+      Copies `count` glyphs (`count * 8` bytes) starting at glyph `first`
+      (`first + count <= 256`) to/from `FONT_RAM`.
+  font_reset()                      Reloads default CP437 8x8 font.
+  text_clear()                      Clears TEXT_BUF/TEXT_ATTR, cursor (0,0).
+  text_putc(ch)                     Writes byte `ch & 0xFF` at text cursor.
+  text_puts(s)                      Writes all bytes of string `s` at cursor.
+  text_set_cursor(col, row)         Moves cursor (`0..79`, `0..59`).
+  text_cursor_col()                 Returns current cursor column (`0..79`).
+  text_cursor_row()                 Returns current cursor row (`0..59`).
+  text_set_cursor_state(vis, blink_frames)
+      Sets cursor visibility (`bool`) and blink half-period (`0..255`,
+      `0` = solid).
+  text_scroll_up(lines)             Scrolls text grid up by `lines` (>= 0).
+  text_scroll_down(lines)           Scrolls text grid down by `lines` (>= 0).
+  text_set_attr(attr)               Sets current BIOS text attr (`0` or `1`).
+  text_get_attr()                   Returns current BIOS text attr (`0` or `1`).
+
+
+5. LAYERS 2 AND 4: HARDWARE SPRITES
+-----------------------------------
+
+  sprite_set(slot, x, y, pat, flags)
+      Configures OAM `slot` (`0..15`) with signed 16-bit `(x, y)`, pattern
+      `pat` (`0..110`), and `flags`. Writes `(x, y)` atomically.
+  sprite_move(slot, x, y)
+      Atomically updates `(x, y)` of OAM `slot` (`0..15`).
+  sprite_disable(slot)              Clears flags of OAM `slot` (`0..15`).
+  sprite_disable_all()              Disables all 16 sprite slots.
+  sprite_pat_write(first, src, src_off, count)
+  sprite_pat_read(first, dst, dst_off, count)
+      Copies `count` patterns (`count * 64` bytes) starting at `first`
+      (`first + count <= 111`) to/from `SPRITE_PAT`.
+
+See also: `help itty`, `help itty-dos`, `help video`, `help bios-video`,
+`help bios-text`.

@@ -355,6 +355,8 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_file
     li      t0, IMP_KIND_DOS
     beq     a0, t0, .Lls_dos
+    li      t0, IMP_KIND_VIDEO
+    beq     a0, t0, .Lls_gfx
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -396,6 +398,27 @@ comp_lookup_stdlib:
 .Lls_dos:
     la      t0, _tbl_dos_names
     li      t1, ITTY_BI_DOS_YIELD
+    li      t2, ITTY_BI_GFX_FRAME_COUNT
+    j       .Lls_loop
+.Lls_gfx:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      a1,  8(sp)
+    sw      a2,  4(sp)
+    la      a0, _tbl_gfx_consts
+    call    comp_lookup_const_tbl
+    beqz    a0, .Lls_gfx_fn
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    li      a0, STDLIB_SYM_INT
+    ret
+.Lls_gfx_fn:
+    lw      a2,  4(sp)
+    lw      a1,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    la      t0, _tbl_gfx_names
+    li      t1, ITTY_BI_GFX_FRAME_COUNT
     li      t2, ITTY_BI_EXT_END
 
 .Lls_loop:
@@ -441,6 +464,7 @@ _tbl_mod_names:
     .byte 4; .ascii "time"          /* IMP_KIND_TIME = 3 */
     .byte 4; .ascii "file"          /* IMP_KIND_FILE = 4 */
     .byte 3; .ascii "dos"           /* IMP_KIND_DOS = 5 */
+    .byte 5; .ascii "video"         /* IMP_KIND_VIDEO = 6 */
     .byte 0
 
 _tbl_std_names:
@@ -565,6 +589,74 @@ _tbl_dos_names:
     .byte 20; .ascii "response_set_enabled"
     .byte 13; .ascii "response_read"
     .byte 17; .ascii "response_try_read"
+
+_tbl_gfx_names:
+    .byte 11; .ascii "frame_count"
+    .byte 10; .ascii "wait_vsync"
+    .byte 8;  .ascii "get_ctrl"
+    .byte 8;  .ascii "set_ctrl"
+    .byte 8;  .ascii "fb_clear"
+    .byte 14; .ascii "fb_write_range"
+    .byte 13; .ascii "fb_read_range"
+    .byte 13; .ascii "fb_write_rect"
+    .byte 12; .ascii "fb_read_rect"
+    .byte 16; .ascii "text_write_range"
+    .byte 15; .ascii "text_read_range"
+    .byte 15; .ascii "text_write_rect"
+    .byte 14; .ascii "text_read_rect"
+    .byte 16; .ascii "attr_write_range"
+    .byte 15; .ascii "attr_read_range"
+    .byte 15; .ascii "attr_write_rect"
+    .byte 14; .ascii "attr_read_rect"
+    .byte 10; .ascii "font_write"
+    .byte 9;  .ascii "font_read"
+    .byte 10; .ascii "font_reset"
+    .byte 10; .ascii "text_clear"
+    .byte 9;  .ascii "text_putc"
+    .byte 9;  .ascii "text_puts"
+    .byte 15; .ascii "text_set_cursor"
+    .byte 15; .ascii "text_cursor_col"
+    .byte 15; .ascii "text_cursor_row"
+    .byte 21; .ascii "text_set_cursor_state"
+    .byte 14; .ascii "text_scroll_up"
+    .byte 16; .ascii "text_scroll_down"
+    .byte 13; .ascii "text_set_attr"
+    .byte 13; .ascii "text_get_attr"
+    .byte 10; .ascii "sprite_set"
+    .byte 11; .ascii "sprite_move"
+    .byte 14; .ascii "sprite_disable"
+    .byte 18; .ascii "sprite_disable_all"
+    .byte 16; .ascii "sprite_pat_write"
+    .byte 15; .ascii "sprite_pat_read"
+
+_tbl_gfx_consts:
+    .byte 5;  .ascii "WIDTH";                       .4byte 640
+    .byte 6;  .ascii "HEIGHT";                      .4byte 480
+    .byte 9;  .ascii "FB_STRIDE";                   .4byte 80
+    .byte 7;  .ascii "FB_SIZE";                     .4byte 38400
+    .byte 9;  .ascii "TEXT_COLS";                   .4byte 80
+    .byte 9;  .ascii "TEXT_ROWS";                   .4byte 60
+    .byte 9;  .ascii "TEXT_SIZE";                   .4byte 4800
+    .byte 11; .ascii "FONT_GLYPHS";                 .4byte 256
+    .byte 9;  .ascii "FONT_SIZE";                   .4byte 2048
+    .byte 12; .ascii "SPRITE_SLOTS";                .4byte 16
+    .byte 15; .ascii "SPRITE_PATTERNS";             .4byte 111
+    .byte 15; .ascii "SPRITE_PAT_SIZE";             .4byte 64
+    .byte 11; .ascii "ATTR_NORMAL";                 .4byte 0
+    .byte 12; .ascii "ATTR_REVERSE";                .4byte 1
+    .byte 13; .ascii "SPRITE_ENABLE";               .4byte 1
+    .byte 12; .ascii "SPRITE_HFLIP";                .4byte 2
+    .byte 12; .ascii "SPRITE_VFLIP";                .4byte 4
+    .byte 18; .ascii "SPRITE_BEHIND_TEXT";          .4byte 8
+    .byte 19; .ascii "SPRITE_BLEND_OPAQUE";         .4byte 0
+    .byte 15; .ascii "SPRITE_BLEND_OR";             .4byte 16
+    .byte 16; .ascii "SPRITE_BLEND_XOR";            .4byte 32
+    .byte 14; .ascii "CTRL_LATCH_OAM";              .4byte 1
+    .byte 19; .ascii "CTRL_DISABLE_BITMAP";         .4byte 2
+    .byte 27; .ascii "CTRL_DISABLE_SPRITES_BEHIND"; .4byte 4
+    .byte 17; .ascii "CTRL_DISABLE_TEXT";           .4byte 8
+    .byte 26; .ascii "CTRL_DISABLE_SPRITES_FRONT";  .4byte 16
+    .byte 0
 
 
 /* ----------------------------------------------------------------------------
