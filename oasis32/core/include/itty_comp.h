@@ -57,6 +57,7 @@
 #define IMP_KIND_STD                1
 #define IMP_KIND_OPFUNCS            2
 #define IMP_KIND_TIME               3
+#define IMP_KIND_FILE               4
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts

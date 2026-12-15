@@ -204,9 +204,12 @@ def run_test(cmd: list[str], tc: TestCase) -> tuple[bool, str]:
             full.parent.mkdir(parents=True, exist_ok=True)
             full.write_bytes(content)
 
+        work_dir = root / "__work__"
+        work_dir.mkdir()
         entry_path = root / tc.entry
         proc = subprocess.run(
             [*cmd, str(entry_path), *tc.args],
+            cwd=str(work_dir),
             capture_output=True,
             timeout=15,
         )

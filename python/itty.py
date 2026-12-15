@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -1534,6 +1536,540 @@ def build_time_module() -> Env:
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 
 
+def build_file_module() -> tuple[Env, Callable[[], None]]:
+    SEEK_SET = 0
+    SEEK_CUR = 1
+    SEEK_END = 2
+
+    OK = 0
+    F_ERR_IO = -1
+    F_ERR_NOT_FOUND = -2
+    F_ERR_EXISTS = -3
+    F_ERR_IS_DIR = -4
+    F_ERR_NOT_DIR = -5
+    F_ERR_NOT_EMPTY = -6
+    F_ERR_NO_SPACE = -7
+    F_ERR_READ_ONLY = -8
+    F_ERR_NO_DEVICE = -9
+    F_ERR_TOO_MANY = -10
+    F_ERR_BUSY = -11
+    F_ERR_BAD_FD = -12
+    F_ERR_INVALID = -13
+
+    err_strings = {
+        OK: "ok",
+        F_ERR_IO: "I/O error",
+        F_ERR_NOT_FOUND: "not found",
+        F_ERR_EXISTS: "already exists",
+        F_ERR_IS_DIR: "is a directory",
+        F_ERR_NOT_DIR: "not a directory",
+        F_ERR_NOT_EMPTY: "directory not empty",
+        F_ERR_NO_SPACE: "no space left",
+        F_ERR_READ_ONLY: "read-only",
+        F_ERR_NO_DEVICE: "no device",
+        F_ERR_TOO_MANY: "too many open files",
+        F_ERR_BUSY: "resource busy",
+        F_ERR_BAD_FD: "bad file descriptor",
+        F_ERR_INVALID: "invalid argument",
+    }
+
+    MAX_FDS = 16
+
+    @dataclass
+    class _FdSlot:
+        gen: int = 1
+        fh: Any = None
+        fid: tuple[int, int] | None = None
+        readonly: bool = False
+
+    slots = [_FdSlot() for _ in range(MAX_FDS)]
+
+    def close_all() -> None:
+        for s in slots:
+            if s.fh is not None:
+                try:
+                    s.fh.close()
+                except OSError:
+                    pass
+                s.fh = None
+                s.fid = None
+
+    def _parse_path(raw: bytearray) -> str | None:
+        if len(raw) == 0 or 0 in raw:
+            return None
+        try:
+            return raw.decode("cp437")
+        except Exception:
+            return None
+
+    def _map_oserror(exc: OSError) -> int:
+        if isinstance(exc, FileNotFoundError):
+            return F_ERR_NOT_FOUND
+        if isinstance(exc, FileExistsError):
+            return F_ERR_EXISTS
+        if isinstance(exc, IsADirectoryError):
+            return F_ERR_IS_DIR
+        if isinstance(exc, NotADirectoryError):
+            return F_ERR_NOT_DIR
+        if isinstance(exc, PermissionError):
+            return F_ERR_READ_ONLY
+        if exc.errno == errno.ENOTEMPTY or getattr(exc, "winerror", None) == 145:
+            return F_ERR_NOT_EMPTY
+        if exc.errno == errno.ENOSPC:
+            return F_ERR_NO_SPACE
+        if exc.errno == errno.EROFS:
+            return F_ERR_READ_ONLY
+        if exc.errno == errno.EINVAL:
+            return F_ERR_INVALID
+        return F_ERR_IO
+
+    def _lookup_fd(fd: int) -> tuple[int, _FdSlot] | None:
+        if fd < 0:
+            return None
+        idx = fd & 0xF
+        gen = fd >> 4
+        slot = slots[idx]
+        if slot.fh is None or slot.gen != gen:
+            return None
+        return idx, slot
+
+    def _alloc_slot() -> int:
+        for i, s in enumerate(slots):
+            if s.fh is None:
+                return i
+        return -1
+
+    def _has_open_fd(fid: tuple[int, int] | None, skip_idx: int = -1) -> bool:
+        if fid is None:
+            return False
+        for i, s in enumerate(slots):
+            if i != skip_idx and s.fh is not None and s.fid == fid:
+                return True
+        return False
+
+    def fn_err_str(args: list[Any]) -> Any:
+        _check_arity("err_str", args, 1)
+        code = _expect_int("err_str", args[0])
+        msg = err_strings.get(code, "unknown error")
+        return bytearray(msg.encode("ascii"))
+
+    def fn_open(args: list[Any]) -> Any:
+        _check_arity("open", args, 1)
+        p = _parse_path(_expect_str("open", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if stat.S_ISDIR(st.st_mode):
+            return F_ERR_IS_DIR
+        idx = _alloc_slot()
+        if idx < 0:
+            return F_ERR_TOO_MANY
+        readonly = False
+        try:
+            fh = open(p, "r+b")
+        except PermissionError:
+            try:
+                fh = open(p, "rb")
+                readonly = True
+            except OSError as exc:
+                return _map_oserror(exc)
+        except OSError as exc:
+            return _map_oserror(exc)
+        slot = slots[idx]
+        slot.fh = fh
+        slot.fid = (st.st_dev, st.st_ino)
+        slot.readonly = readonly
+        return (slot.gen << 4) | idx
+
+    def fn_create(args: list[Any]) -> Any:
+        _check_arity("create", args, 1)
+        p = _parse_path(_expect_str("create", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        if os.path.exists(p):
+            return F_ERR_EXISTS
+        idx = _alloc_slot()
+        if idx < 0:
+            return F_ERR_TOO_MANY
+        try:
+            fh = open(p, "x+b")
+            st = os.fstat(fh.fileno())
+        except OSError as exc:
+            return _map_oserror(exc)
+        slot = slots[idx]
+        slot.fh = fh
+        slot.fid = (st.st_dev, st.st_ino)
+        slot.readonly = False
+        return (slot.gen << 4) | idx
+
+    def fn_close(args: list[Any]) -> Any:
+        _check_arity("close", args, 1)
+        fd = _expect_int("close", args[0])
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        _, slot = found
+        try:
+            slot.fh.close()
+        except OSError:
+            pass
+        slot.fh = None
+        slot.fid = None
+        slot.readonly = False
+        slot.gen = (slot.gen + 1) & 0x03FF_FFFF
+        if slot.gen == 0:
+            slot.gen = 1
+        return OK
+
+    def fn_read_into(args: list[Any]) -> Any:
+        _check_arity("read_into", args, 3)
+        fd = _expect_int("read_into", args[0])
+        buf = _expect_str("read_into", args[1])
+        max_len = _expect_int("read_into", args[2])
+        if max_len < 0:
+            raise IttyError("read_into() max_len cannot be negative", ERR_DOMAIN)
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        _, slot = found
+        try:
+            data = slot.fh.read(max_len)
+        except OSError as exc:
+            return _map_oserror(exc)
+        buf[:] = data
+        return len(data)
+
+    def fn_write(args: list[Any]) -> Any:
+        _check_arity("write", args, 2)
+        fd = _expect_int("write", args[0])
+        buf = _expect_str("write", args[1])
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        idx, slot = found
+        if slot.readonly:
+            return F_ERR_READ_ONLY
+        if _has_open_fd(slot.fid, skip_idx=idx):
+            return F_ERR_BUSY
+        try:
+            slot.fh.write(buf)
+            slot.fh.flush()
+        except OSError as exc:
+            return _map_oserror(exc)
+        return len(buf)
+
+    def fn_seek(args: list[Any]) -> Any:
+        _check_arity("seek", args, 3)
+        fd = _expect_int("seek", args[0])
+        off = _expect_int("seek", args[1])
+        whence = _expect_int("seek", args[2])
+        if whence not in (SEEK_SET, SEEK_CUR, SEEK_END):
+            raise IttyError("seek() invalid whence", ERR_DOMAIN)
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        _, slot = found
+        try:
+            size = os.fstat(slot.fh.fileno()).st_size
+            cur = slot.fh.tell()
+            base = 0 if whence == SEEK_SET else (cur if whence == SEEK_CUR else size)
+            target = base + off
+            if target < 0:
+                target = 0
+            elif target > size:
+                target = size
+            slot.fh.seek(target, 0)
+            return target
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_tell(args: list[Any]) -> Any:
+        _check_arity("tell", args, 1)
+        fd = _expect_int("tell", args[0])
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        _, slot = found
+        try:
+            return slot.fh.tell()
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_truncate(args: list[Any]) -> Any:
+        _check_arity("truncate", args, 1)
+        fd = _expect_int("truncate", args[0])
+        found = _lookup_fd(fd)
+        if found is None:
+            return F_ERR_BAD_FD
+        idx, slot = found
+        if slot.readonly:
+            return F_ERR_READ_ONLY
+        if _has_open_fd(slot.fid, skip_idx=idx):
+            return F_ERR_BUSY
+        try:
+            pos = slot.fh.tell()
+            slot.fh.truncate(pos)
+            slot.fh.flush()
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_read_all(args: list[Any]) -> Any:
+        _check_arity("read_all", args, 1)
+        p = _parse_path(_expect_str("read_all", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if stat.S_ISDIR(st.st_mode):
+            return F_ERR_IS_DIR
+        try:
+            with open(p, "rb") as fh:
+                return bytearray(fh.read())
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_read_all_into(args: list[Any]) -> Any:
+        _check_arity("read_all_into", args, 2)
+        p = _parse_path(_expect_str("read_all_into", args[0]))
+        buf = _expect_str("read_all_into", args[1])
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if stat.S_ISDIR(st.st_mode):
+            return F_ERR_IS_DIR
+        try:
+            with open(p, "rb") as fh:
+                data = fh.read()
+        except OSError as exc:
+            return _map_oserror(exc)
+        buf[:] = data
+        return len(data)
+
+    def fn_write_all(args: list[Any]) -> Any:
+        _check_arity("write_all", args, 2)
+        p = _parse_path(_expect_str("write_all", args[0]))
+        buf = _expect_str("write_all", args[1])
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except FileNotFoundError:
+            st = None
+        except OSError as exc:
+            return _map_oserror(exc)
+        if st is not None:
+            if stat.S_ISDIR(st.st_mode):
+                return F_ERR_IS_DIR
+            if _has_open_fd((st.st_dev, st.st_ino)):
+                return F_ERR_BUSY
+        try:
+            with open(p, "wb") as fh:
+                fh.write(buf)
+                fh.flush()
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_append_all(args: list[Any]) -> Any:
+        _check_arity("append_all", args, 2)
+        p = _parse_path(_expect_str("append_all", args[0]))
+        buf = _expect_str("append_all", args[1])
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except FileNotFoundError:
+            st = None
+        except OSError as exc:
+            return _map_oserror(exc)
+        if st is not None:
+            if stat.S_ISDIR(st.st_mode):
+                return F_ERR_IS_DIR
+            if _has_open_fd((st.st_dev, st.st_ino)):
+                return F_ERR_BUSY
+        try:
+            with open(p, "ab") as fh:
+                fh.write(buf)
+                fh.flush()
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_stat(args: list[Any]) -> Any:
+        _check_arity("stat", args, 1)
+        p = _parse_path(_expect_str("stat", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        is_dir = stat.S_ISDIR(st.st_mode)
+        return {
+            (1, b"is_dir"): is_dir,
+            (1, b"size"): 0 if is_dir else st.st_size,
+        }
+
+    def fn_listdir(args: list[Any]) -> Any:
+        _check_arity("listdir", args, 1)
+        p = _parse_path(_expect_str("listdir", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if not stat.S_ISDIR(st.st_mode):
+            return F_ERR_NOT_DIR
+        try:
+            names = os.listdir(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        return [bytearray(n.encode("cp437", errors="replace")) for n in names]
+
+    def fn_mkdir(args: list[Any]) -> Any:
+        _check_arity("mkdir", args, 1)
+        p = _parse_path(_expect_str("mkdir", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            os.mkdir(p)
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_remove(args: list[Any]) -> Any:
+        _check_arity("remove", args, 1)
+        p = _parse_path(_expect_str("remove", args[0]))
+        if p is None or p == "/":
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                os.rmdir(p)
+                return OK
+            except OSError as exc:
+                return _map_oserror(exc)
+        if _has_open_fd((st.st_dev, st.st_ino)):
+            return F_ERR_BUSY
+        try:
+            os.remove(p)
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_move(args: list[Any]) -> Any:
+        _check_arity("move", args, 2)
+        p_old = _parse_path(_expect_str("move", args[0]))
+        p_new = _parse_path(_expect_str("move", args[1]))
+        if p_old is None or p_new is None:
+            return F_ERR_INVALID
+        try:
+            st_old = os.stat(p_old)
+        except OSError as exc:
+            return _map_oserror(exc)
+        try:
+            st_new = os.stat(p_new)
+        except FileNotFoundError:
+            st_new = None
+        except OSError as exc:
+            return _map_oserror(exc)
+        if st_new is not None:
+            if (st_old.st_dev, st_old.st_ino) == (st_new.st_dev, st_new.st_ino):
+                return OK
+            return F_ERR_EXISTS
+        if not stat.S_ISDIR(st_old.st_mode) and _has_open_fd(
+            (st_old.st_dev, st_old.st_ino)
+        ):
+            return F_ERR_BUSY
+        try:
+            os.rename(p_old, p_new)
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_getcwd(args: list[Any]) -> Any:
+        _check_arity("getcwd", args, 0)
+        try:
+            return bytearray(os.getcwd().encode("cp437", errors="replace"))
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    def fn_chdir(args: list[Any]) -> Any:
+        _check_arity("chdir", args, 1)
+        p = _parse_path(_expect_str("chdir", args[0]))
+        if p is None:
+            return F_ERR_INVALID
+        try:
+            st = os.stat(p)
+        except OSError as exc:
+            return _map_oserror(exc)
+        if not stat.S_ISDIR(st.st_mode):
+            return F_ERR_NOT_DIR
+        try:
+            os.chdir(p)
+            return OK
+        except OSError as exc:
+            return _map_oserror(exc)
+
+    exports: dict[str, Any] = {
+        "SEEK_SET": SEEK_SET,
+        "SEEK_CUR": SEEK_CUR,
+        "SEEK_END": SEEK_END,
+        "OK": OK,
+        "ERR_IO": F_ERR_IO,
+        "ERR_NOT_FOUND": F_ERR_NOT_FOUND,
+        "ERR_EXISTS": F_ERR_EXISTS,
+        "ERR_IS_DIR": F_ERR_IS_DIR,
+        "ERR_NOT_DIR": F_ERR_NOT_DIR,
+        "ERR_NOT_EMPTY": F_ERR_NOT_EMPTY,
+        "ERR_NO_SPACE": F_ERR_NO_SPACE,
+        "ERR_READ_ONLY": F_ERR_READ_ONLY,
+        "ERR_NO_DEVICE": F_ERR_NO_DEVICE,
+        "ERR_TOO_MANY": F_ERR_TOO_MANY,
+        "ERR_BUSY": F_ERR_BUSY,
+        "ERR_BAD_FD": F_ERR_BAD_FD,
+        "ERR_INVALID": F_ERR_INVALID,
+    }
+    fns = {
+        "err_str": fn_err_str,
+        "open": fn_open,
+        "create": fn_create,
+        "close": fn_close,
+        "read_into": fn_read_into,
+        "write": fn_write,
+        "seek": fn_seek,
+        "tell": fn_tell,
+        "truncate": fn_truncate,
+        "read_all": fn_read_all,
+        "read_all_into": fn_read_all_into,
+        "write_all": fn_write_all,
+        "append_all": fn_append_all,
+        "stat": fn_stat,
+        "listdir": fn_listdir,
+        "mkdir": fn_mkdir,
+        "remove": fn_remove,
+        "move": fn_move,
+        "getcwd": fn_getcwd,
+        "chdir": fn_chdir,
+    }
+    for name, fn in fns.items():
+        exports[name] = BuiltinFun(name, fn)
+    return Env(exports, None), close_all
+
+
 def build_opfuncs_module() -> Env:
     # Equality
     def fn_eq(args: list[Any]) -> Any:
@@ -1772,7 +2308,7 @@ def load_module_graph(
 
         resolved_imports: list[tuple[str | None, Any]] = []
         for imp in ast.imports:
-            if imp.path_bytes in (b"std", b"opfuncs", b"time"):
+            if imp.path_bytes in (b"std", b"opfuncs", b"time", b"file"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
                     resolved_imports.append((imp.alias, mod_name))
@@ -2154,10 +2690,12 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
     for a in extra_args:
         argv_vec.append(bytearray(a.encode("cp437", errors="replace")))
 
+    file_env, close_all_files = build_file_module()
     stdlib_envs: dict[str, Env] = {
         "std": build_std_module(argv_vec),
         "opfuncs": build_opfuncs_module(),
         "time": build_time_module(),
+        "file": file_env,
     }
 
     # Phase 1: Load, lex, parse, and check cycles for entire module graph
@@ -2212,8 +2750,11 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
                 )
 
     # Phase 3: Execute modules in DFS post-order
-    for mod in modules:
-        exec_stmts(mod.ast.body.stmts, module_envs[mod.key])
+    try:
+        for mod in modules:
+            exec_stmts(mod.ast.body.stmts, module_envs[mod.key])
+    finally:
+        close_all_files()
 
     sys.stdout.buffer.flush()
     return 0

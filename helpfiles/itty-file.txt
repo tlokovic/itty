@@ -1,0 +1,135 @@
+ITTY FILE MODULE (`imp "file";`)
+================================
+
+Portable binary file, directory, and current working directory (CWD) module
+available on both the Python reference interpreter and Oasis32 (backed by
+`lib/oafs` and DOS CWD syscalls).
+
+Passing the wrong argument type produces ERR_TYPE; passing the wrong argument
+count produces ERR_CALL; passing a negative `max_len` or an invalid `whence`
+produces ERR_DOMAIN. All filesystem, path-syntax, FD, and I/O failures are
+recoverable and return negative integer error codes directly (including from
+functions that normally return `str`, `vec`, or `map` -- test `isint(r)`).
+
+
+1. HANDLES, ALIASING, AND PATH RULES
+------------------------------------
+
+- File descriptors (`fd`) are generation-tagged non-negative integers (zero
+  heap allocation). Up to 16 files may be open at once (`ERR_TOO_MANY`).
+  Closing an FD invalidates it; stale or unknown FDs return `ERR_BAD_FD`.
+  All open FDs are closed automatically when the program exits. On Oasis32,
+  SD card removal invalidates open FDs (`ERR_NO_DEVICE` / `ERR_BAD_FD`).
+- No POSIX open modes: `open(path)` opens an existing regular file and
+  `create(path)` exclusively creates a new empty file. Every open FD supports
+  `read_into`, `write`, `seek`, `tell`, and `truncate`.
+- Dynamic single-writer aliasing (matching OasisFS): multiple FDs may open
+  the same file concurrently for reading, but `write` and `truncate` fail
+  with `ERR_BUSY` if any *other* active FD refers to the same file.
+  `remove`, `move`, `write_all`, and `append_all` fail with `ERR_BUSY` if
+  the target file currently has any open FD.
+- Directory separation: file-content operations (`open`, `create`, `read_all`,
+  `read_all_into`, `write_all`, `append_all`) reject directories with
+  `ERR_IS_DIR`, and `stat(dir).size` is always `0`.
+- Paths use forward slashes (`/`). Empty strings or strings containing NUL
+  (`\x00`) return `ERR_INVALID`. On Oasis32, paths follow `help paths`
+  (printable ASCII `0x20..0x7E`, max 255 bytes, max 47 bytes per component).
+
+
+2. CONSTANTS AND ERROR HELPER
+-----------------------------
+
+Seek origins (`whence`):
+  SEEK_SET    0   Offset from start of file
+  SEEK_CUR    1   Offset from current cursor
+  SEEK_END    2   Offset from end of file
+
+Error codes:
+  OK              0   Success
+  ERR_IO         -1   Hardware I/O or corrupt filesystem error
+  ERR_NOT_FOUND  -2   Path or entry does not exist
+  ERR_EXISTS     -3   Entry already exists
+  ERR_IS_DIR     -4   Target is a directory where a file was expected
+  ERR_NOT_DIR    -5   Target or parent component is not a directory
+  ERR_NOT_EMPTY  -6   Cannot remove a non-empty directory
+  ERR_NO_SPACE   -7   No free space remaining on volume
+  ERR_READ_ONLY  -8   Volume or file is read-only
+  ERR_NO_DEVICE  -9   No disk seated or disk not initialized
+  ERR_TOO_MANY  -10   Open FD table is full (16 slots)
+  ERR_BUSY      -11   Conflicting open FD on target file
+  ERR_BAD_FD    -12   Invalid, closed, or stale file descriptor
+  ERR_INVALID   -13   Invalid path syntax or operation (e.g. remove "/")
+
+  err_str(code)       Returns a short human-readable string describing `code`
+                      (or `"unknown error"` for unrecognized integers).
+
+
+3. STREAM I/O FUNCTIONS
+-----------------------
+
+  open(path)                   Opens an existing regular file at cursor 0.
+                               Returns `fd >= 0`, or `< 0` (`ERR_NOT_FOUND`,
+                               `ERR_IS_DIR`, `ERR_TOO_MANY`, ...).
+  create(path)                 Exclusively creates a new empty regular file
+                               at cursor 0. Returns `fd >= 0`, or `< 0`
+                               (`ERR_EXISTS` if `path` already exists).
+  close(fd)                    Closes `fd`. Returns `OK` or `ERR_BAD_FD`.
+  read_into(fd, buf, max_len)  Reads up to `max_len` bytes into mutable
+                               string `buf`, reusing its capacity and setting
+                               `slen(buf) = n` (`0` at EOF). Returns `n >= 0`
+                               or `< 0` (leaving `buf` unchanged on error).
+                               `max_len < 0` -> ERR_DOMAIN.
+  write(fd, buf)               Writes all bytes of `buf` at the current
+                               cursor, advancing the cursor. Returns
+                               `slen(buf)` on success or `< 0` on error
+                               (`ERR_BUSY`, `ERR_NO_SPACE`, ...); never
+                               returns a partial positive count.
+  seek(fd, off, whence)        Moves cursor to `off` relative to `whence`
+                               (`SEEK_SET`, `SEEK_CUR`, `SEEK_END`). Clamps
+                               `< 0` to `0` and `> EOF` to `EOF`. Returns the
+                               resulting position `>= 0` or `< 0`.
+  tell(fd)                     Returns current byte offset `>= 0` or `< 0`
+                               (zero disk I/O).
+  truncate(fd)                 Truncates the file at the current cursor and
+                               frees trailing bytes. Returns `OK` or `< 0`.
+
+
+4. WHOLE-FILE CONVENIENCES
+--------------------------
+
+  read_all(path)               Reads the entire file into a new `str`.
+                               Returns `str` or `< 0`.
+  read_all_into(path, buf)     Reads the entire file into mutable `str` `buf`
+                               (reusing capacity, setting `slen(buf) = n`).
+                               Returns `n >= 0` or `< 0`.
+  write_all(path, buf)         Creates `path` if missing or truncates and
+                               overwrites it if existing, writing `buf`.
+                               Returns `OK` or `< 0` (`ERR_BUSY` if open).
+  append_all(path, buf)        Creates `path` if missing or seeks to EOF if
+                               existing, appending `buf`. Returns `OK` or
+                               `< 0` (`ERR_BUSY` if open).
+
+
+5. DIRECTORIES, METADATA, AND CWD
+---------------------------------
+
+  stat(path)                   Returns a map `{ is_dir: bool, size: int }`
+                               or `< 0`. `size` is always `0` for dirs.
+  listdir(path)                Returns a `vec` of entry name strings in
+                               directory `path` (excluding `.` and `..`,
+                               unspecified order), or `< 0` (`ERR_NOT_DIR`).
+  mkdir(path)                  Creates directory `path` (parent must exist).
+                               Returns `OK` or `< 0` (`ERR_EXISTS`).
+  remove(path)                 Removes a regular file or empty directory.
+                               Returns `OK` or `< 0` (`ERR_NOT_EMPTY`,
+                               `ERR_BUSY`, `ERR_INVALID`).
+  move(old, new)               Moves/renames a file or directory (supports
+                               cross-directory moves). Same canonical path is
+                               a no-op (`OK`). Returns `ERR_EXISTS` if `new`
+                               already exists, `ERR_BUSY` if `old` is open.
+  getcwd()                     Returns the current working directory `str`,
+                               or `< 0`.
+  chdir(path)                  Changes current working directory to `path`.
+                               Returns `OK` or `< 0` (`ERR_NOT_DIR`).
+
+See also: `help itty`, `help itty-stdlib`, `help itty-time`, `help paths`.

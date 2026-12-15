@@ -176,7 +176,28 @@
 #define ITTY_BI_TIME_ELAPSED        62
 #define ITTY_BI_TIME_SLEEP_MS       63
 #define ITTY_BI_TIME_SLEEP_US       64
-#define ITTY_BI_EXT_END             65
+/* file module (65..84) */
+#define ITTY_BI_FILE_ERR_STR        65
+#define ITTY_BI_FILE_OPEN           66
+#define ITTY_BI_FILE_CREATE         67
+#define ITTY_BI_FILE_CLOSE          68
+#define ITTY_BI_FILE_READ_INTO      69
+#define ITTY_BI_FILE_WRITE          70
+#define ITTY_BI_FILE_SEEK           71
+#define ITTY_BI_FILE_TELL           72
+#define ITTY_BI_FILE_TRUNCATE       73
+#define ITTY_BI_FILE_READ_ALL       74
+#define ITTY_BI_FILE_READ_ALL_INTO  75
+#define ITTY_BI_FILE_WRITE_ALL      76
+#define ITTY_BI_FILE_APPEND_ALL     77
+#define ITTY_BI_FILE_STAT           78
+#define ITTY_BI_FILE_LISTDIR        79
+#define ITTY_BI_FILE_MKDIR          80
+#define ITTY_BI_FILE_REMOVE         81
+#define ITTY_BI_FILE_MOVE           82
+#define ITTY_BI_FILE_GETCWD         83
+#define ITTY_BI_FILE_CHDIR          84
+#define ITTY_BI_EXT_END             85
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds

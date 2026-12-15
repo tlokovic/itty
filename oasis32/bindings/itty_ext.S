@@ -22,6 +22,7 @@ itty_oasis32_ext_init:
     addi    sp, sp, -16
     sw      ra, 12(sp)
     call    itty_mod_time_init
+    call    itty_mod_file_init
     lw      ra, 12(sp)
     addi    sp, sp, 16
     ret
@@ -59,3 +60,24 @@ _ext_jtab:
     .word   itty_bi_time_elapsed
     .word   itty_bi_time_sleep_ms
     .word   itty_bi_time_sleep_us
+    /* file (65..84) */
+    .word   itty_bi_file_err_str
+    .word   itty_bi_file_open
+    .word   itty_bi_file_create
+    .word   itty_bi_file_close
+    .word   itty_bi_file_read_into
+    .word   itty_bi_file_write
+    .word   itty_bi_file_seek
+    .word   itty_bi_file_tell
+    .word   itty_bi_file_truncate
+    .word   itty_bi_file_read_all
+    .word   itty_bi_file_read_all_into
+    .word   itty_bi_file_write_all
+    .word   itty_bi_file_append_all
+    .word   itty_bi_file_stat
+    .word   itty_bi_file_listdir
+    .word   itty_bi_file_mkdir
+    .word   itty_bi_file_remove
+    .word   itty_bi_file_move
+    .word   itty_bi_file_getcwd
+    .word   itty_bi_file_chdir

@@ -11,6 +11,8 @@ TOPICS
   `help itty-lang`          Control flow, operators, scoping, functions, modules
   `help itty-grammar`       Formal lexical and syntactic grammar (EBNF)
   `help itty-stdlib`        Standard library reference (`std` and `opfuncs`)
+  `help itty-file`          Portable binary file, directory, and CWD module
+  `help itty-time`          Portable monotonic clock and sleep module
   `help ittyc`              Oasis32 compiler and standalone executable builder
 
 

@@ -106,3 +106,376 @@ t.elapsed(1);
 @EXPECT_RC ERR_CALL
 @EXPECT_OUTPUT
 @END_TEST
+
+
+# 2. file Module
+
+@TEST file_constants_and_err_str
+imp "std";
+imp f "file";
+assert(f.SEEK_SET == 0);
+assert(f.SEEK_CUR == 1);
+assert(f.SEEK_END == 2);
+assert(f.OK == 0);
+assert(f.ERR_IO == -1);
+assert(f.ERR_NOT_FOUND == -2);
+assert(f.ERR_EXISTS == -3);
+assert(f.ERR_IS_DIR == -4);
+assert(f.ERR_NOT_DIR == -5);
+assert(f.ERR_NOT_EMPTY == -6);
+assert(f.ERR_NO_SPACE == -7);
+assert(f.ERR_READ_ONLY == -8);
+assert(f.ERR_NO_DEVICE == -9);
+assert(f.ERR_TOO_MANY == -10);
+assert(f.ERR_BUSY == -11);
+assert(f.ERR_BAD_FD == -12);
+assert(f.ERR_INVALID == -13);
+var c = -13;
+while (c <= 0) {
+  var s = f.err_str(c);
+  assert(isstr(s) && slen(s) > 0);
+  c = c + 1;
+}
+assert(f.err_str(-999) == "unknown error");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_create_write_read_seek_tell
+imp "std";
+imp f "file";
+var fd = f.create("bin.dat");
+assert(fd >= 0);
+assert(f.tell(fd) == 0);
+
+var payload = "AB\x00CD\xFF";
+assert(f.write(fd, payload) == 6);
+assert(f.tell(fd) == 6);
+
+assert(f.seek(fd, 0, f.SEEK_SET) == 0);
+assert(f.tell(fd) == 0);
+
+var buf = "";
+sreserve(buf, 16);
+assert(f.read_into(fd, buf, 4) == 4);
+assert(buf == "AB\x00C");
+assert(f.tell(fd) == 4);
+
+assert(f.read_into(fd, buf, 10) == 2);
+assert(buf == "D\xFF");
+assert(f.read_into(fd, buf, 10) == 0);
+assert(buf == "");
+
+// Clamping on both ends (OAFS-native)
+assert(f.seek(fd, -50, f.SEEK_SET) == 0);
+assert(f.seek(fd, -10, f.SEEK_CUR) == 0);
+assert(f.seek(fd, 999, f.SEEK_SET) == 6);
+assert(f.seek(fd, 5, f.SEEK_END) == 6);
+assert(f.seek(fd, -2, f.SEEK_END) == 4);
+assert(f.read_into(fd, buf, 2) == 2);
+assert(buf == "D\xFF");
+
+assert(f.close(fd) == f.OK);
+assert(f.close(fd) == f.ERR_BAD_FD);
+assert(f.tell(fd) == f.ERR_BAD_FD);
+assert(f.read_into(fd, buf, 4) == f.ERR_BAD_FD);
+assert(buf == "D\xFF");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_create_exclusive_and_open
+imp "std";
+imp f "file";
+assert(f.open("missing.txt") == f.ERR_NOT_FOUND);
+var fd = f.create("one.txt");
+assert(fd >= 0);
+assert(f.write(fd, "hello") == 5);
+assert(f.close(fd) == f.OK);
+
+assert(f.create("one.txt") == f.ERR_EXISTS);
+
+var fd2 = f.open("one.txt");
+assert(fd2 >= 0);
+assert(f.tell(fd2) == 0);
+var buf = "";
+assert(f.read_into(fd2, buf, 10) == 5);
+assert(buf == "hello");
+assert(f.close(fd2) == f.OK);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_truncate
+imp "std";
+imp f "file";
+var fd = f.create("tr.dat");
+assert(fd >= 0);
+assert(f.write(fd, "0123456789") == 10);
+assert(f.seek(fd, 4, f.SEEK_SET) == 4);
+assert(f.truncate(fd) == f.OK);
+assert(f.tell(fd) == 4);
+assert(f.seek(fd, 0, f.SEEK_END) == 4);
+assert(f.close(fd) == f.OK);
+assert(f.read_all("tr.dat") == "0123");
+
+fd = f.open("tr.dat");
+assert(fd >= 0);
+assert(f.truncate(fd) == f.OK);
+assert(f.close(fd) == f.OK);
+assert(f.read_all("tr.dat") == "");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_dynamic_aliasing
+imp "std";
+imp f "file";
+assert(f.write_all("shared.txt", "abcdef") == f.OK);
+var fd1 = f.open("shared.txt");
+var fd2 = f.open("shared.txt");
+assert(fd1 >= 0 && fd2 >= 0 && fd1 != fd2);
+
+var b1 = "";
+var b2 = "";
+assert(f.read_into(fd1, b1, 3) == 3);
+assert(f.read_into(fd2, b2, 6) == 6);
+assert(b1 == "abc" && b2 == "abcdef");
+
+// Any mutating op fails with ERR_BUSY while aliased
+assert(f.write(fd1, "X") == f.ERR_BUSY);
+assert(f.truncate(fd2) == f.ERR_BUSY);
+assert(f.remove("shared.txt") == f.ERR_BUSY);
+assert(f.move("shared.txt", "other.txt") == f.ERR_BUSY);
+assert(f.write_all("shared.txt", "Z") == f.ERR_BUSY);
+assert(f.append_all("shared.txt", "Z") == f.ERR_BUSY);
+
+// Closing second FD restores write access on first FD
+assert(f.close(fd2) == f.OK);
+assert(f.seek(fd1, 0, f.SEEK_SET) == 0);
+assert(f.write(fd1, "XYZ") == 3);
+assert(f.truncate(fd1) == f.OK);
+assert(f.close(fd1) == f.OK);
+assert(f.read_all("shared.txt") == "XYZ");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_whole_file_conveniences
+imp "std";
+imp f "file";
+assert(f.read_all("nope") == f.ERR_NOT_FOUND);
+
+assert(f.write_all("w.dat", "hello\x00world") == f.OK);
+assert(f.read_all("w.dat") == "hello\x00world");
+
+// Overwrite with shorter content truncates cleanly
+assert(f.write_all("w.dat", "hi") == f.OK);
+assert(f.read_all("w.dat") == "hi");
+
+// append_all creates if missing, appends if existing
+assert(f.append_all("a.dat", "one") == f.OK);
+assert(f.append_all("a.dat", "-two") == f.OK);
+assert(f.read_all("a.dat") == "one-two");
+
+var buf = "keep";
+sreserve(buf, 32);
+assert(f.read_all_into("a.dat", buf) == 7);
+assert(buf == "one-two");
+assert(f.read_all_into("nope", buf) == f.ERR_NOT_FOUND);
+assert(buf == "one-two");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_dirs_stat_listdir_mkdir_remove
+imp "std";
+imp f "file";
+assert(f.mkdir("dir1") == f.OK);
+assert(f.mkdir("dir1") == f.ERR_EXISTS);
+
+var sd = f.stat("dir1");
+assert(ismap(sd) && sd.is_dir == true && sd.size == 0);
+
+assert(f.open("dir1") == f.ERR_IS_DIR);
+assert(f.create("dir1") == f.ERR_EXISTS);
+assert(f.read_all("dir1") == f.ERR_IS_DIR);
+assert(f.write_all("dir1", "x") == f.ERR_IS_DIR);
+assert(f.append_all("dir1", "x") == f.ERR_IS_DIR);
+
+var entries = f.listdir("dir1");
+assert(isvec(entries) && vlen(entries) == 0);
+
+assert(f.write_all("dir1/a.txt", "12345") == f.OK);
+assert(f.write_all("dir1/b.txt", "67") == f.OK);
+
+var sf = f.stat("dir1/a.txt");
+assert(ismap(sf) && sf.is_dir == false && sf.size == 5);
+assert(f.listdir("dir1/a.txt") == f.ERR_NOT_DIR);
+assert(f.chdir("dir1/a.txt") == f.ERR_NOT_DIR);
+
+entries = f.listdir("dir1");
+assert(isvec(entries) && vlen(entries) == 2);
+var seen_a = false;
+var seen_b = false;
+var i = 0;
+while (i < vlen(entries)) {
+  if (entries[i] == "a.txt") { seen_a = true; }
+  if (entries[i] == "b.txt") { seen_b = true; }
+  i = i + 1;
+}
+assert(seen_a && seen_b);
+
+assert(f.remove("dir1") == f.ERR_NOT_EMPTY);
+assert(f.remove("dir1/a.txt") == f.OK);
+assert(f.remove("dir1/b.txt") == f.OK);
+assert(f.remove("dir1") == f.OK);
+assert(f.stat("dir1") == f.ERR_NOT_FOUND);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_move
+imp "std";
+imp f "file";
+assert(f.mkdir("d1") == f.OK);
+assert(f.mkdir("d2") == f.OK);
+assert(f.write_all("d1/f1", "payload") == f.OK);
+assert(f.write_all("d2/taken", "existing") == f.OK);
+
+// Same-path move is a no-op
+assert(f.move("d1/f1", "d1/f1") == f.OK);
+// Move onto existing fails with ERR_EXISTS
+assert(f.move("d1/f1", "d2/taken") == f.ERR_EXISTS);
+// Cross-dir move succeeds
+assert(f.move("d1/f1", "d2/f2") == f.OK);
+assert(f.stat("d1/f1") == f.ERR_NOT_FOUND);
+assert(f.read_all("d2/f2") == "payload");
+
+// Move directory
+assert(f.move("d2", "d3") == f.OK);
+assert(f.read_all("d3/f2") == "payload");
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_cwd_getcwd_chdir
+imp "std";
+imp f "file";
+var orig = f.getcwd();
+assert(isstr(orig) && slen(orig) > 0);
+assert(f.mkdir("sub") == f.OK);
+assert(f.chdir("sub") == f.OK);
+assert(f.write_all("inside.txt", "ok") == f.OK);
+assert(f.chdir("..") == f.OK);
+assert(f.getcwd() == orig);
+assert(f.read_all("sub/inside.txt") == "ok");
+assert(f.chdir("no_such_dir") == f.ERR_NOT_FOUND);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_fd_limit_and_generation
+imp "std";
+imp f "file";
+assert(f.write_all("m.dat", "x") == f.OK);
+var fds = vec();
+var i = 0;
+while (i < 16) {
+  var fd = f.open("m.dat");
+  assert(fd >= 0);
+  vpush(fds, fd);
+  i = i + 1;
+}
+assert(f.open("m.dat") == f.ERR_TOO_MANY);
+
+var closed_fd = fds[0];
+assert(f.close(closed_fd) == f.OK);
+var new_fd = f.open("m.dat");
+assert(new_fd >= 0 && new_fd != closed_fd);
+assert(f.tell(closed_fd) == f.ERR_BAD_FD);
+fds[0] = new_fd;
+
+i = 0;
+while (i < 16) {
+  assert(f.close(fds[i]) == f.OK);
+  i = i + 1;
+}
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_invalid_paths
+imp "std";
+imp f "file";
+assert(f.open("") == f.ERR_INVALID);
+assert(f.create("") == f.ERR_INVALID);
+assert(f.stat("") == f.ERR_INVALID);
+assert(f.mkdir("") == f.ERR_INVALID);
+assert(f.remove("") == f.ERR_INVALID);
+assert(f.chdir("") == f.ERR_INVALID);
+assert(f.open("a\x00b") == f.ERR_INVALID);
+assert(f.stat("a\x00b") == f.ERR_INVALID);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST file_read_into_err_neg_max
+imp f "file";
+var fd = f.create("x");
+var buf = "";
+f.read_into(fd, buf, -1);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST file_seek_err_bad_whence
+imp f "file";
+var fd = f.create("x");
+f.seek(fd, 0, 99);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST file_open_err_type
+imp f "file";
+f.open(123);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST file_open_err_arity
+imp f "file";
+f.open();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST file_err_str_err_type
+imp f "file";
+f.err_str("x");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST

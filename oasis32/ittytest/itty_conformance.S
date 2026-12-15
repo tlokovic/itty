@@ -438,7 +438,10 @@ _run_one_conformance_test:
     call    itty_compile
     bnez    a1, .Lroct_comp_err
 
-    /* Run VM */
+    /* Run VM inside isolated /tmp/ittytest_work */
+    la      a0, _str_work_dir
+    li      a7, DOS_SET_CWD
+    ecall
     call    itty_oasis32_ext_init
     la      a0, conf_host_ops
     la      a1, conf_files
@@ -450,6 +453,15 @@ _run_one_conformance_test:
     li      a6, 98304
     call    itty_vm_run
     mv      s0, a0                  /* actual_rc */
+
+    /* Restore DOS CWD and wipe /tmp/ittytest_work if file module was used */
+    la      a0, conf_cwd_buf
+    li      a7, DOS_SET_CWD
+    ecall
+    call    itty_mod_file_was_used
+    beqz    a0, .Lroct_check
+    call    itty_mod_file_init
+    call    _conf_reset_work_dir
     j       .Lroct_check
 
 .Lroct_comp_err:
@@ -894,6 +906,9 @@ itty_run_conformance_args:
     call    oafs_disk_open
     bltz    a0, .Lrca_io_err
 
+    /* Ensure clean /tmp/ittytest_work directory for file tests */
+    call    _conf_reset_work_dir
+
     /* Default pattern if no CLI paths were provided */
     li      t0, 2
     bge     s0, t0, .Lrca_cli_args
@@ -990,6 +1005,7 @@ itty_run_conformance_args:
 
     /* === Print aggregated summary === */
 .Lrca_summary:
+    call    _conf_remove_work_dir
     la      a0, _str_sum_pfx
     call    test_puts
     la      t0, conf_passed
@@ -1056,3 +1072,152 @@ _str_file_pfx:      .asciz "Running "
 _str_file_sfx:      .asciz " ...\n"
 _str_parse_err:     .asciz "[FAIL] malformed conformance test file at line "
 _str_colon_sp:      .asciz ": "
+_str_tmp_name:      .asciz "tmp"
+_str_work_name:     .asciz "ittytest_work"
+_str_work_dir:      .asciz "/tmp/ittytest_work"
+
+/* ----------------------------------------------------------------------------
+ * _conf_empty_dir(a0 = dir_file_ptr, a1 = depth)
+ *   Recursively deletes all entries inside `dir_file_ptr` (bounded depth <= 8).
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_conformance, "ax", @progbits
+.type   _conf_empty_dir, @function
+_conf_empty_dir:
+    li      t0, 8
+    bgeu    a1, t0, .Lced_early
+    addi    sp, sp, -96             /* 0..47: name48, 48..63: sub_dir, 64..95: regs */
+    sw      ra, 92(sp)
+    sw      s0, 88(sp)
+    sw      s1, 84(sp)
+    mv      s0, a0                  /* dir_file */
+    mv      s1, a1                  /* depth */
+
+.Lced_loop:
+    mv      a0, s0
+    call    oafs_dir_rewind
+    bltz    a0, .Lced_done
+    mv      a0, s0
+    mv      a1, sp                  /* name48 */
+    call    oafs_dir_read
+    bltz    a0, .Lced_done          /* EOF or error */
+    andi    t0, a2, OAFS_FLAG_DIR
+    beqz    t0, .Lced_del
+
+    /* Recurse into subdirectory before deleting it */
+    mv      a0, s0
+    addi    a1, sp, 48
+    mv      a2, sp
+    call    oafs_dir_open
+    bltz    a0, .Lced_done
+    addi    a0, sp, 48
+    addi    a1, s1, 1
+    call    _conf_empty_dir
+
+.Lced_del:
+    mv      a0, s0
+    mv      a1, sp
+    call    oafs_dir_delete
+    bgez    a0, .Lced_loop
+
+.Lced_done:
+    lw      s1, 84(sp)
+    lw      s0, 88(sp)
+    lw      ra, 92(sp)
+    addi    sp, sp, 96
+.Lced_early:
+    ret
+.size _conf_empty_dir, . - _conf_empty_dir
+
+/* ----------------------------------------------------------------------------
+ * _conf_reset_work_dir()
+ *   Re-opens `conf_oafs_disk`, ensures `/tmp` and `/tmp/ittytest_work` exist,
+ *   and recursively empties `/tmp/ittytest_work`.
+ * ---------------------------------------------------------------------------- */
+.type   _conf_reset_work_dir, @function
+_conf_reset_work_dir:
+    addi    sp, sp, -64             /* 0..15: root/tmp, 16..31: work, 32..63: regs */
+    sw      ra, 60(sp)
+
+    la      a0, conf_oafs_disk
+    li      a1, DOS_USER_FS_SUPER_LBA
+    call    oafs_disk_open
+    bltz    a0, .Lcrw_ret
+
+    la      a0, conf_oafs_disk
+    mv      a1, sp
+    call    oafs_file_open_root
+    bltz    a0, .Lcrw_ret
+
+    /* Open or create /tmp */
+    mv      a0, sp
+    addi    a1, sp, 16
+    la      a2, _str_tmp_name
+    call    oafs_dir_open
+    bgez    a0, .Lcrw_tmp_ok
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Lcrw_ret
+    mv      a0, sp
+    addi    a1, sp, 16
+    la      a2, _str_tmp_name
+    li      a3, OAFS_FLAG_DIR
+    li      a4, OAFS_TYPE_NONE
+    call    oafs_dir_create
+    bltz    a0, .Lcrw_ret
+.Lcrw_tmp_ok:
+    lw      t0, 16(sp); sw t0,  0(sp)
+    lw      t0, 20(sp); sw t0,  4(sp)
+    lw      t0, 24(sp); sw t0,  8(sp)
+    lw      t0, 28(sp); sw t0, 12(sp)
+
+    /* Open or create /tmp/ittytest_work */
+    mv      a0, sp
+    addi    a1, sp, 16
+    la      a2, _str_work_name
+    call    oafs_dir_open
+    bgez    a0, .Lcrw_empty
+    li      t0, OAFS_ERR_NOT_FOUND
+    bne     a0, t0, .Lcrw_ret
+    mv      a0, sp
+    addi    a1, sp, 16
+    la      a2, _str_work_name
+    li      a3, OAFS_FLAG_DIR
+    li      a4, OAFS_TYPE_NONE
+    call    oafs_dir_create
+    j       .Lcrw_ret
+
+.Lcrw_empty:
+    addi    a0, sp, 16
+    li      a1, 0
+    call    _conf_empty_dir
+
+.Lcrw_ret:
+    lw      ra, 60(sp)
+    addi    sp, sp, 64
+    ret
+.size _conf_reset_work_dir, . - _conf_reset_work_dir
+
+/* ----------------------------------------------------------------------------
+ * _conf_remove_work_dir()
+ *   Best-effort deletes empty `/tmp/ittytest_work` at end of conformance run.
+ * ---------------------------------------------------------------------------- */
+.type   _conf_remove_work_dir, @function
+_conf_remove_work_dir:
+    addi    sp, sp, -48             /* 0..15: root, 16..31: tmp, 32..47: regs */
+    sw      ra, 44(sp)
+    la      a0, conf_oafs_disk
+    mv      a1, sp
+    call    oafs_file_open_root
+    bltz    a0, .Lcrm_ret
+    mv      a0, sp
+    addi    a1, sp, 16
+    la      a2, _str_tmp_name
+    call    oafs_dir_open
+    bltz    a0, .Lcrm_ret
+    addi    a0, sp, 16
+    la      a1, _str_work_name
+    call    oafs_dir_delete
+.Lcrm_ret:
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+    ret
+.size _conf_remove_work_dir, . - _conf_remove_work_dir

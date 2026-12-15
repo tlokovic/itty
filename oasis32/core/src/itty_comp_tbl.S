@@ -351,6 +351,8 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_opfuncs
     li      t0, IMP_KIND_TIME
     beq     a0, t0, .Lls_time
+    li      t0, IMP_KIND_FILE
+    beq     a0, t0, .Lls_file
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -365,6 +367,28 @@ comp_lookup_stdlib:
 .Lls_time:
     la      t0, _tbl_time_names
     li      t1, ITTY_BI_TIME_MS
+    li      t2, ITTY_BI_FILE_ERR_STR
+    j       .Lls_loop
+.Lls_file:
+    /* First check compile-time integer constants */
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      a1,  8(sp)
+    sw      a2,  4(sp)
+    la      a0, _tbl_file_consts
+    call    comp_lookup_const_tbl
+    beqz    a0, .Lls_file_fn
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    li      a0, STDLIB_SYM_INT
+    ret
+.Lls_file_fn:
+    lw      a2,  4(sp)
+    lw      a1,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    la      t0, _tbl_file_names
+    li      t1, ITTY_BI_FILE_ERR_STR
     li      t2, ITTY_BI_EXT_END
 
 .Lls_loop:
@@ -408,6 +432,7 @@ _tbl_mod_names:
     .byte 3; .ascii "std"           /* IMP_KIND_STD = 1 */
     .byte 7; .ascii "opfuncs"       /* IMP_KIND_OPFUNCS = 2 */
     .byte 4; .ascii "time"          /* IMP_KIND_TIME = 3 */
+    .byte 4; .ascii "file"          /* IMP_KIND_FILE = 4 */
     .byte 0
 
 _tbl_std_names:
@@ -480,6 +505,48 @@ _tbl_time_names:
     .byte 7; .ascii "elapsed"
     .byte 8; .ascii "sleep_ms"
     .byte 8; .ascii "sleep_us"
+
+_tbl_file_names:
+    .byte 7;  .ascii "err_str"
+    .byte 4;  .ascii "open"
+    .byte 6;  .ascii "create"
+    .byte 5;  .ascii "close"
+    .byte 9;  .ascii "read_into"
+    .byte 5;  .ascii "write"
+    .byte 4;  .ascii "seek"
+    .byte 4;  .ascii "tell"
+    .byte 8;  .ascii "truncate"
+    .byte 8;  .ascii "read_all"
+    .byte 13; .ascii "read_all_into"
+    .byte 9;  .ascii "write_all"
+    .byte 10; .ascii "append_all"
+    .byte 4;  .ascii "stat"
+    .byte 7;  .ascii "listdir"
+    .byte 5;  .ascii "mkdir"
+    .byte 6;  .ascii "remove"
+    .byte 4;  .ascii "move"
+    .byte 6;  .ascii "getcwd"
+    .byte 5;  .ascii "chdir"
+
+_tbl_file_consts:
+    .byte 8;  .ascii "SEEK_SET";      .4byte 0
+    .byte 8;  .ascii "SEEK_CUR";      .4byte 1
+    .byte 8;  .ascii "SEEK_END";      .4byte 2
+    .byte 2;  .ascii "OK";            .4byte 0
+    .byte 6;  .ascii "ERR_IO";        .4byte -1
+    .byte 13; .ascii "ERR_NOT_FOUND"; .4byte -2
+    .byte 10; .ascii "ERR_EXISTS";    .4byte -3
+    .byte 10; .ascii "ERR_IS_DIR";    .4byte -4
+    .byte 11; .ascii "ERR_NOT_DIR";   .4byte -5
+    .byte 13; .ascii "ERR_NOT_EMPTY"; .4byte -6
+    .byte 12; .ascii "ERR_NO_SPACE";  .4byte -7
+    .byte 13; .ascii "ERR_READ_ONLY"; .4byte -8
+    .byte 13; .ascii "ERR_NO_DEVICE"; .4byte -9
+    .byte 12; .ascii "ERR_TOO_MANY";  .4byte -10
+    .byte 8;  .ascii "ERR_BUSY";      .4byte -11
+    .byte 10; .ascii "ERR_BAD_FD";    .4byte -12
+    .byte 11; .ascii "ERR_INVALID";   .4byte -13
+    .byte 0
 
 
 /* ----------------------------------------------------------------------------

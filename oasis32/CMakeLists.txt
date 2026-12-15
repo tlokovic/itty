@@ -54,10 +54,12 @@ target_compile_options(itty_core PRIVATE
 add_library(itty_bindings STATIC
     bindings/itty_ext.S
     bindings/itty_mod_time.S
+    bindings/itty_mod_file.S
 )
 target_link_libraries(itty_bindings PUBLIC
     itty_core
     oasis32_dos_abi
+    oasis32_oafs
 )
 target_compile_options(itty_bindings PRIVATE
     -march=rv32imac_zifencei
