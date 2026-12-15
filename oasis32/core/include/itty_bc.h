@@ -197,7 +197,16 @@
 #define ITTY_BI_FILE_MOVE           82
 #define ITTY_BI_FILE_GETCWD         83
 #define ITTY_BI_FILE_CHDIR          84
-#define ITTY_BI_EXT_END             85
+/* oasis32-dos module (85..92) */
+#define ITTY_BI_DOS_YIELD           85
+#define ITTY_BI_DOS_SET_GUI_ENABLED 86
+#define ITTY_BI_DOS_IS_GUI_ENABLED  87
+#define ITTY_BI_DOS_CONSOLE_CLEAR   88
+#define ITTY_BI_DOS_SET_BUSY_PROMPT 89
+#define ITTY_BI_DOS_RESP_SET_EN     90
+#define ITTY_BI_DOS_RESP_READ       91
+#define ITTY_BI_DOS_RESP_TRY_READ   92
+#define ITTY_BI_EXT_END             93
 
 /* ----------------------------------------------------------------------------
  * Lexer Token Kinds

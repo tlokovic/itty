@@ -248,8 +248,21 @@ _stub_write_stdout:
 .section .text._stub_write_error, "ax", @progbits
 .type   _stub_write_error, @function
 _stub_write_error:
-    /* Append to crash_ctx->buf (up to STUB_CRASH_DATA_CAP) */
+    /* Restore DOS GUI before printing first diagnostic line on fatal error */
     lw      t0, STUB_CRASH_OFF_LEN(a0)
+    bnez    t0, .Lswe_buf
+    addi    sp, sp, -16
+    sw      a0, 0(sp)
+    sw      a1, 4(sp)
+    li      a0, 1
+    li      a7, DOS_SET_GUI_ENABLED
+    ecall
+    lw      a0, 0(sp)
+    lw      a1, 4(sp)
+    addi    sp, sp, 16
+    li      t0, 0
+.Lswe_buf:
+    /* Append to crash_ctx->buf (up to STUB_CRASH_DATA_CAP) */
     li      t1, STUB_CRASH_DATA_CAP
     addi    t2, a0, STUB_CRASH_OFF_DATA
     add     t2, t2, t0

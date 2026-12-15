@@ -1,0 +1,104 @@
+# itty Oasis32-specific `dos` conformance test suite (CP437 encoded)
+
+@TEST dos_yield_and_gui_toggle
+imp "std";
+imp d "dos";
+assert(d.yield() == null);
+var orig = d.is_gui_enabled();
+assert(isbool(orig));
+assert(d.set_gui_enabled(false) == null);
+assert(d.is_gui_enabled() == false);
+assert(d.yield() == null);
+assert(d.set_gui_enabled(true) == null);
+assert(d.is_gui_enabled() == true);
+d.set_gui_enabled(orig);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST dos_busy_prompt
+imp "std";
+imp d "dos";
+assert(d.set_busy_prompt("working") == null);
+assert(d.yield() == null);
+assert(d.set_busy_prompt("") == null);
+assert(d.set_busy_prompt(null) == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST dos_response_try_read_empty
+imp "std";
+imp d "dos";
+assert(d.response_set_enabled(true, "?> ") == null);
+var r = d.response_try_read();
+assert(r == null);
+assert(d.response_set_enabled(true, null) == null);
+assert(d.response_set_enabled(false, null) == null);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST dos_response_try_read_disabled
+imp d "dos";
+d.response_set_enabled(false, null);
+d.response_try_read();
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_response_read_disabled
+imp d "dos";
+d.response_set_enabled(false, null);
+d.response_read();
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_busy_prompt_err_nul
+imp d "dos";
+d.set_busy_prompt("a\x00b");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_response_prompt_err_nul
+imp d "dos";
+d.response_set_enabled(true, "a\x00b");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_set_gui_err_type
+imp d "dos";
+d.set_gui_enabled(1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_busy_prompt_err_type
+imp d "dos";
+d.set_busy_prompt(42);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_response_set_err_type
+imp d "dos";
+d.response_set_enabled(1, null);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST dos_yield_err_arity
+imp d "dos";
+d.yield(1);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST

@@ -353,6 +353,8 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_time
     li      t0, IMP_KIND_FILE
     beq     a0, t0, .Lls_file
+    li      t0, IMP_KIND_DOS
+    beq     a0, t0, .Lls_dos
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -389,6 +391,11 @@ comp_lookup_stdlib:
     addi    sp, sp, 16
     la      t0, _tbl_file_names
     li      t1, ITTY_BI_FILE_ERR_STR
+    li      t2, ITTY_BI_DOS_YIELD
+    j       .Lls_loop
+.Lls_dos:
+    la      t0, _tbl_dos_names
+    li      t1, ITTY_BI_DOS_YIELD
     li      t2, ITTY_BI_EXT_END
 
 .Lls_loop:
@@ -433,6 +440,7 @@ _tbl_mod_names:
     .byte 7; .ascii "opfuncs"       /* IMP_KIND_OPFUNCS = 2 */
     .byte 4; .ascii "time"          /* IMP_KIND_TIME = 3 */
     .byte 4; .ascii "file"          /* IMP_KIND_FILE = 4 */
+    .byte 3; .ascii "dos"           /* IMP_KIND_DOS = 5 */
     .byte 0
 
 _tbl_std_names:
@@ -547,6 +555,16 @@ _tbl_file_consts:
     .byte 10; .ascii "ERR_BAD_FD";    .4byte -12
     .byte 11; .ascii "ERR_INVALID";   .4byte -13
     .byte 0
+
+_tbl_dos_names:
+    .byte 5;  .ascii "yield"
+    .byte 15; .ascii "set_gui_enabled"
+    .byte 14; .ascii "is_gui_enabled"
+    .byte 13; .ascii "console_clear"
+    .byte 15; .ascii "set_busy_prompt"
+    .byte 20; .ascii "response_set_enabled"
+    .byte 13; .ascii "response_read"
+    .byte 17; .ascii "response_try_read"
 
 
 /* ----------------------------------------------------------------------------

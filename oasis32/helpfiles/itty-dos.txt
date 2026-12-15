@@ -1,0 +1,68 @@
+ITTY DOS MODULE (`imp "dos";`)
+==============================
+
+Oasis32-specific module for cooperative DOS shell and UI integration over
+the resident DOS ABI (`help dos-abi`, `lib/dos/include/dos_abi.h`). Not
+available on the Python host interpreter.
+
+Console output (`DOS_CONSOLE_PUTS`) is provided by `std.print`, and current
+working directory (`DOS_GET_CWD`/`DOS_SET_CWD`) is provided by `file`.
+
+Passing the wrong argument type produces ERR_TYPE; passing the wrong argument
+count produces ERR_CALL; passing an embedded NUL in a prompt string or
+reading responses while response mode is disabled produces ERR_DOMAIN.
+
+
+1. DISPLAY OWNERSHIP AND FATAL ERRORS
+-------------------------------------
+
+While the DOS GUI is enabled (default), DOS owns TEXT_BUF, TEXT_ATTR, and
+keyboard polling. Calling `set_gui_enabled(false)` hands direct Video RAM
+and input ownership to the program (for `gfx` / `input`) without clearing
+Video RAM.
+
+- `std.print(...)` continues calling `DOS_CONSOLE_PUTS` when the GUI is
+  disabled, safely buffering into DOS's hidden scrollback without touching
+  Video RAM.
+- On any fatal error (`ERR_*`, `assert`, `fail`), `itty_vm_stub`
+  unconditionally calls `DOS_SET_GUI_ENABLED(1)` before printing the
+  diagnostic and backtrace (in addition to writing `/tmp/error`).
+- Returning from the program automatically restores the DOS GUI and disables
+  response mode.
+
+
+2. FUNCTIONS
+------------
+
+  yield()                         Runs one cooperative DOS UI pass (drains
+                                  keyboard input, updates scrollback and
+                                  busy spinner, checks disk removal). No-op
+                                  when GUI is disabled. Returns `null`.
+  set_gui_enabled(en)             Enables (`true`) or disables (`false`) the
+                                  split-pane DOS UI. Returns `null`.
+  is_gui_enabled()                Returns `true` if the DOS UI is currently
+                                  enabled, `false` if disabled.
+  console_clear()                 Clears DOS's 200-line scrollback buffer
+                                  and resets the console cursor to (0, 0).
+                                  Leaves Video RAM untouched when GUI is
+                                  disabled. Returns `null`.
+  set_busy_prompt(label)          Sets the busy spinner label (`str | null`,
+                                  up to 29 chars; `null` or `""` reverts to
+                                  the default executable basename). Embedded
+                                  NUL -> ERR_DOMAIN. Returns `null`.
+  response_set_enabled(en, prompt)
+                                  Enables (`true`) or disables (`false`)
+                                  interactive response input mode in the
+                                  command pane with an optional prompt
+                                  (`str | null`). Embedded NUL -> ERR_DOMAIN.
+                                  Returns `null`.
+  response_read()                 Blocking. Waits for the user to press
+                                  Enter and returns the response `str`.
+                                  Raises ERR_DOMAIN if response mode is
+                                  disabled.
+  response_try_read()             Non-blocking. Returns the latched response
+                                  `str` if ready, or `null` if none is
+                                  pending. Raises ERR_DOMAIN if response
+                                  mode is disabled.
+
+See also: `help itty`, `help dos-abi`, `help dos`, `help itty-file`.

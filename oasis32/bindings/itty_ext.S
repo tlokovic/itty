@@ -81,3 +81,12 @@ _ext_jtab:
     .word   itty_bi_file_move
     .word   itty_bi_file_getcwd
     .word   itty_bi_file_chdir
+    /* oasis32-dos (85..92) */
+    .word   itty_bi_dos_yield
+    .word   itty_bi_dos_set_gui_enabled
+    .word   itty_bi_dos_is_gui_enabled
+    .word   itty_bi_dos_console_clear
+    .word   itty_bi_dos_set_busy_prompt
+    .word   itty_bi_dos_response_set_enabled
+    .word   itty_bi_dos_response_read
+    .word   itty_bi_dos_response_try_read
