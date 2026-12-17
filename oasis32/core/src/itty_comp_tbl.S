@@ -1052,17 +1052,19 @@ comp_serialize_itbc:
     lw      t0, COMP_OFF_CODE_LEN(s0)
     add     t1, s7, t0                              /* lines_off (byte stream) */
     lw      t3, COMP_OFF_LINE_LEN(s0)
-    add     t4, t1, t3
-    addi    t4, t4, 3
-    andi    t4, t4, -4                              /* total_size */
+    add     t4, t1, t3                              /* ext_mods_off (raw byte end) */
+    lw      t5, COMP_OFF_NUM_EXT_MODS(s0)
+    add     t6, t4, t5
+    addi    t6, t6, 3
+    andi    t6, t6, -4                              /* total_size (4B-aligned) */
 
     lw      t2, COMP_OFF_OUT_CAP(s0)
-    bgtu    t4, t2, .Lser_oom
+    bgtu    t6, t2, .Lser_oom
 
-    /* Write 56-byte ITBC header */
+    /* Write 64-byte ITBC header */
     li      t0, ITBC_MAGIC
     sw      t0, ITBC_HDR_OFF_MAGIC(s1)
-    sw      t4, ITBC_HDR_OFF_TOTAL_SIZE(s1)
+    sw      t6, ITBC_HDR_OFF_TOTAL_SIZE(s1)
     lw      t0, COMP_OFF_NUM_POST(s0)
     sw      t0, ITBC_HDR_OFF_NUM_MODS(s1)
     lw      t0, COMP_OFF_NUM_FNS(s0)
@@ -1080,8 +1082,23 @@ comp_serialize_itbc:
     sw      t0, ITBC_HDR_OFF_CODE_LEN(s1)
     sw      t1, ITBC_HDR_OFF_LINES_OFF(s1)
     sw      t3, ITBC_HDR_OFF_LINES_LEN(s1)
-    sw      zero, ITBC_HDR_OFF_NUM_EXT_MODS(s1)
+    sw      t5, ITBC_HDR_OFF_NUM_EXT_MODS(s1)
+    beqz    t5, .Lser_no_ext
+    sw      t4, ITBC_HDR_OFF_EXT_MODS_OFF(s1)
+    /* Copy ext_mod_ids[0..num_ext_mods-1] at out_buf + ext_mods_off */
+    add     t0, s1, t4                              /* dst */
+    addi    t2, s0, COMP_OFF_EXT_MODS               /* src */
+    add     t6, t0, t5                              /* dst_end */
+.Lser_ext_cpy:
+    lbu     a0, 0(t2)
+    sb      a0, 0(t0)
+    addi    t2, t2, 1
+    addi    t0, t0, 1
+    bltu    t0, t6, .Lser_ext_cpy
+    j       .Lser_ext_done
+.Lser_no_ext:
     sw      zero, ITBC_HDR_OFF_EXT_MODS_OFF(s1)
+.Lser_ext_done:
 
     /* 1. Emit ModMeta[] (16 B each) in DFS post-order */
     add     t2, s1, s2              /* dst */

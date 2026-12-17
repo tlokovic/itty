@@ -732,11 +732,39 @@ _resolve_all:
     li      t0, EXP_KIND_CONST_INT
     beq     a0, t0, .Lra_patch_const_int_t1
 
-    /* EXP_KIND_BUILTIN (1) */
+    /* EXP_KIND_BUILTIN (1): a2 = bi_id (<256 core/legacy, >=256 (mod_id<<8)|fn_idx) */
+    li      t0, 256
+    bgeu    a2, t0, .Lra_patch_ext_t1
     li      t0, OP_CONST_BUILTIN
     sb      t0, 0(t1)
     sb      a2, 1(t1)               /* bi_id */
     sb      zero, 2(t1)             /* OP_NOP */
+    j       .Lra_fix_next
+
+.Lra_patch_ext_t1:
+    li      t0, OP_CONST_EXT
+    sb      t0, 0(t1)
+    srli    t2, a2, ITTY_EXT_MOD_SHIFT  /* mod_id (1..255) */
+    sb      t2, 1(t1)
+    sb      a2, 2(t1)               /* fn_idx (low 8 bits) */
+    /* Record unique mod_id in comp->ext_mods[] */
+    lw      t3, COMP_OFF_NUM_EXT_MODS(s0)
+    addi    t4, s0, COMP_OFF_EXT_MODS
+    li      t5, 0
+.Lra_ext_scan:
+    bgeu    t5, t3, .Lra_ext_add
+    add     t6, t4, t5
+    lbu     t6, 0(t6)
+    beq     t6, t2, .Lra_fix_next
+    addi    t5, t5, 1
+    j       .Lra_ext_scan
+.Lra_ext_add:
+    li      t5, COMP_MAX_EXT_MODS
+    bgeu    t3, t5, .Lra_err_res
+    add     t6, t4, t3
+    sb      t2, 0(t6)
+    addi    t3, t3, 1
+    sw      t3, COMP_OFF_NUM_EXT_MODS(s0)
     j       .Lra_fix_next
 
 .Lra_patch_const_int_t1:

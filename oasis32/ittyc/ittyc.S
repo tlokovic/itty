@@ -55,12 +55,16 @@ _ittyc_host_ops:
 .global _start
 .type   _start, @function
 _start:
-    addi    sp, sp, -32
-    sw      ra, 28(sp)
-    sw      s0, 24(sp)
-    sw      s1, 20(sp)
-    sw      s2, 16(sp)
-    sw      s3, 12(sp)
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+    sw      s5, 20(sp)
+    sw      s6, 16(sp)
+    sw      s7, 12(sp)
 
     mv      s0, a0                  /* argc */
     mv      s1, a1                  /* argv */
@@ -182,7 +186,82 @@ _start:
     li      t4, DOS_EXE_HEADER_SIZE
     bltu    t2, t4, .Lc_hdr_cpy
 
-    /* Compute chained IEEE 802.3 CRC-32 over stub_payload + itbc_blob */
+    /* Bundle any imported /lib/itty/<name>.imod files after vm_stub in scratch */
+    mv      s0, s2                          /* s0 = padded_itbc_sz */
+    li      s1, 0                           /* s1 = total_imods_sz */
+    la      t0, ittyc_scratch_buf
+    add     s4, t0, s3
+    addi    s4, s4, DOS_EXE_HEADER_SIZE + 15
+    andi    s4, s4, -16                     /* s4 = imods_buf_base (16B-aligned) */
+
+    la      t0, ittyc_out_buf
+    lw      s5, ITBC_HDR_OFF_NUM_EXT_MODS(t0)
+    beqz    s5, .Lc_imods_done
+
+    /* Zero-pad ITBC in ittyc_out_buf up to 16-byte alignment */
+    addi    s0, s2, 15
+    andi    s0, s0, -16
+    li      t1, ITTYC_OUT_CAP
+    bgtu    s0, t1, .Lc_imod_err
+    add     t1, t0, s2
+    add     t2, t0, s0
+.Lc_pad_itbc:
+    bgeu    t1, t2, .Lc_pad_done
+    sb      zero, 0(t1)
+    addi    t1, t1, 1
+    j       .Lc_pad_itbc
+.Lc_pad_done:
+
+    /* Load each imported mod_id's .imod file consecutively at s4 */
+    lw      t1, ITBC_HDR_OFF_EXT_MODS_OFF(t0)
+    add     s6, t0, t1                      /* s6 = ext_mod_ids ptr */
+    li      s7, 0                           /* s7 = loop index */
+.Lc_imod_loop:
+    bgeu    s7, s5, .Lc_imods_done
+    add     t0, s6, s7
+    lbu     t0, 0(t0)                       /* t0 = mod_id */
+    beqz    t0, .Lc_imod_err
+    li      t1, ITTY_MOD_RNG
+    bgtu    t0, t1, .Lc_imod_err
+
+    la      t1, _imod_path_tbl
+    slli    t2, t0, 2
+    add     t1, t1, t2
+    lw      a1, 0(t1)                       /* path cstr */
+    beqz    a1, .Lc_imod_err
+
+    /* dst = s4 + s1; rem = (ittyc_scratch_buf + ITTYC_SCRATCH_CAP) - dst */
+    add     a2, s4, s1
+    la      t2, ittyc_scratch_buf
+    li      t3, ITTYC_SCRATCH_CAP
+    add     t2, t2, t3
+    bgeu    a2, t2, .Lc_imod_err
+    sub     a3, t2, a2
+    la      a0, ittyc_disk
+    call    _ittyc_read_file
+    li      t0, IMOD_HDR_SIZE
+    blt     a0, t0, .Lc_imod_err
+    andi    t0, a0, 15
+    bnez    t0, .Lc_imod_err
+
+    /* Validate IMOD header magic, mod_id, and total_size == bytes_read */
+    add     t1, s4, s1
+    lw      t2, IMOD_HDR_OFF_MAGIC(t1)
+    li      t3, IMOD_MAGIC
+    bne     t2, t3, .Lc_imod_err
+    lhu     t2, IMOD_HDR_OFF_MOD_ID(t1)
+    add     t3, s6, s7
+    lbu     t3, 0(t3)
+    bne     t2, t3, .Lc_imod_err
+    lw      t2, IMOD_HDR_OFF_TOTAL_SIZE(t1)
+    bne     t2, a0, .Lc_imod_err
+
+    add     s1, s1, a0
+    addi    s7, s7, 1
+    j       .Lc_imod_loop
+
+.Lc_imods_done:
+    /* Compute chained IEEE 802.3 CRC-32 over stub_payload + padded_itbc + imods */
     li      a0, -1                          /* init crc = 0xFFFFFFFF */
     la      a1, ittyc_scratch_buf
     addi    a1, a1, DOS_EXE_HEADER_SIZE
@@ -190,17 +269,24 @@ _start:
     call    _crc32_update
 
     la      a1, ittyc_out_buf
-    mv      a2, s2
+    mv      a2, s0
     call    _crc32_update
+
+    beqz    s1, .Lc_crc_fin
+    mv      a1, s4
+    mv      a2, s1
+    call    _crc32_update
+.Lc_crc_fin:
     xori    t4, a0, -1                      /* final crc32 */
 
     /* Patch payload_sz and crc32 in ittyc_hdr_buf */
     la      t0, ittyc_hdr_buf
-    add     t1, s3, s2                      /* new_payload_sz */
+    add     t1, s3, s0
+    add     t1, t1, s1                      /* new_payload_sz */
     sw      t1, DOS_EXE_HEADER_OFF_PAYLOAD_SZ(t0)
     sw      t4, DOS_EXE_HEADER_OFF_CRC32(t0)
 
-    /* Open/create output file on OasisFS & write header + stub + ITBC */
+    /* Open/create output file on OasisFS & write header + stub + ITBC + imods */
     la      a0, ittyc_out_abs
     call    _ittyc_open_output
     bltz    a0, .Lc_write_err
@@ -220,10 +306,18 @@ _start:
 
     la      a0, ittyc_file
     la      a1, ittyc_out_buf
-    mv      a2, s2
+    mv      a2, s0
     call    oafs_file_write
     bltz    a0, .Lc_write_err
 
+    beqz    s1, .Lc_print_ok
+    la      a0, ittyc_file
+    mv      a1, s4
+    mv      a2, s1
+    call    oafs_file_write
+    bltz    a0, .Lc_write_err
+
+.Lc_print_ok:
     /* Print success summary */
     la      a0, str_ok_pfx
     li      a7, DOS_CONSOLE_PUTS
@@ -234,7 +328,8 @@ _start:
     la      a0, str_ok_mid
     li      a7, DOS_CONSOLE_PUTS
     ecall
-    add     a0, s3, s2
+    add     a0, s3, s0
+    add     a0, a0, s1
     addi    a0, a0, DOS_EXE_HEADER_SIZE
     la      a1, ittyc_dec_buf
     li      a2, 16
@@ -269,6 +364,13 @@ _start:
     li      a0, ITTY_ERR_LOAD
     j       .Lc_ret
 
+.Lc_imod_err:
+    la      a0, str_imod_err
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, ITTY_ERR_LOAD
+    j       .Lc_ret
+
 .Lc_write_err:
     la      a0, str_write_err
     li      a7, DOS_CONSOLE_PUTS
@@ -287,12 +389,16 @@ _start:
     mv      a0, s2
 
 .Lc_ret:
-    lw      s3, 12(sp)
-    lw      s2, 16(sp)
-    lw      s1, 20(sp)
-    lw      s0, 24(sp)
-    lw      ra, 28(sp)
-    addi    sp, sp, 32
+    lw      s7, 12(sp)
+    lw      s6, 16(sp)
+    lw      s5, 20(sp)
+    lw      s4, 24(sp)
+    lw      s3, 28(sp)
+    lw      s2, 32(sp)
+    lw      s1, 36(sp)
+    lw      s0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
     ret
 .size _start, . - _start
 
@@ -332,12 +438,16 @@ _crc32_update:
 .section .text._ittyc_read_file, "ax", @progbits
 .type   _ittyc_read_file, @function
 _ittyc_read_file:
-    addi    sp, sp, -32
-    sw      ra, 28(sp)
-    sw      s0, 24(sp)
-    sw      s1, 20(sp)
-    sw      s2, 16(sp)
-    sw      s3, 12(sp)
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      s0, 40(sp)
+    sw      s1, 36(sp)
+    sw      s2, 32(sp)
+    sw      s3, 28(sp)
+    sw      s4, 24(sp)
+    sw      s5, 20(sp)
+    sw      s6, 16(sp)
+    sw      s7, 12(sp)
 
     mv      s0, a0                  /* disk */
     mv      s1, a1                  /* path cursor */
@@ -630,8 +740,28 @@ str_dot_ity:    .asciz ".ity"
 str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
 str_load_err:     .asciz "ERROR: cannot open source file or disk\n"
 str_stub_err:     .asciz "ERROR: cannot load /lib/itty/vm_stub.bin\n"
+str_imod_err:     .asciz "ERROR: cannot load required .imod module from /lib/itty/\n"
 str_write_err:    .asciz "ERROR: cannot write output executable\n"
 str_vm_stub_path: .asciz "/lib/itty/vm_stub.bin"
+str_imod_time:    .asciz "/lib/itty/time.imod"
+str_imod_file:    .asciz "/lib/itty/file.imod"
+str_imod_dos:     .asciz "/lib/itty/dos.imod"
+str_imod_video:   .asciz "/lib/itty/video.imod"
+str_imod_input:   .asciz "/lib/itty/input.imod"
+str_imod_misc:    .asciz "/lib/itty/misc.imod"
+str_imod_draw:    .asciz "/lib/itty/draw.imod"
+str_imod_rng:     .asciz "/lib/itty/rng.imod"
+.balign 4
+_imod_path_tbl:
+    .word   0
+    .word   str_imod_time           /* ITTY_MOD_TIME (1) */
+    .word   str_imod_file           /* ITTY_MOD_FILE (2) */
+    .word   str_imod_dos            /* ITTY_MOD_DOS (3) */
+    .word   str_imod_video          /* ITTY_MOD_VIDEO (4) */
+    .word   str_imod_input          /* ITTY_MOD_INPUT (5) */
+    .word   str_imod_misc           /* ITTY_MOD_MISC (6) */
+    .word   str_imod_draw           /* ITTY_MOD_DRAW (7) */
+    .word   str_imod_rng            /* ITTY_MOD_RNG (8) */
 str_tmp_dir:    .asciz "tmp"
 str_crash_name: .asciz "error"
 str_ok_pfx:     .asciz "Compiled "

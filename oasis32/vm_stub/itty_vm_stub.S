@@ -38,12 +38,13 @@ _start:
     mv      s0, a0                  /* argc */
     mv      s1, a1                  /* argv */
 
-    /* Appended ITBC blob starts right at __payload_end */
-    la      a2, __payload_end
-    lw      t0, ITBC_HDR_OFF_TOTAL_SIZE(a2)
-    add     s2, a2, t0              /* s2 = crash_ctx (16B-aligned ram_base) */
-    addi    s2, s2, 15
-    andi    s2, s2, -16
+    /* Appended ITBC blob + optional bundled .imod blobs start at __payload_end */
+    la      a0, __payload_end
+    li      t1, 4096
+    sub     a1, sp, t1
+    call    itty_vm_imods_end       /* -> (a0 = mods_end, a1 = err) */
+    bnez    a1, .Lstub_bad_load
+    mv      s2, a0                  /* s2 = crash_ctx (16B-aligned ram_base) */
 
     /* Reserve 1 KB for crash_ctx; VM arena starts at s2 + 1024 */
     addi    a5, s2, STUB_CRASH_BUF_SIZE
@@ -78,6 +79,10 @@ _start:
 
 .Lstub_done:
     mv      a0, s3
+    j       .Lstub_ret
+
+.Lstub_bad_load:
+    li      a0, ITTY_ERR_LOAD
     j       .Lstub_ret
 
 .Lstub_oom:

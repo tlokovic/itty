@@ -260,6 +260,27 @@ itty_call_builtin:
     jr      t0
 
 .Lbi_ext:
+    /* 2D extension builtin: bi_id >= 256 -> (mod_id = bi_id>>8, fn_idx = bi_id&0xFF) */
+    srli    t0, a1, ITTY_EXT_MOD_SHIFT
+    beqz    t0, .Lbi_ext_host
+    lw      t1, VM_OFF_MOD_TABLE(a0)
+    beqz    t1, .Lbi_ext_host
+    lw      t2, VM_MODTBL_OFF_MAX_ID(t1)
+    bgtu    t0, t2, .Lbi_ext_err
+    slli    t2, t0, 3
+    add     t1, t1, t2
+    lw      t1, (VM_MODTBL_OFF_ENTRIES + VM_MODTBL_ENTRY_OFF_BASE)(t1)
+    beqz    t1, .Lbi_ext_err
+    andi    t2, a1, ITTY_EXT_FN_MASK
+    lhu     t3, IMOD_HDR_OFF_FN_COUNT(t1)
+    bgeu    t2, t3, .Lbi_ext_err
+    slli    t2, t2, 2
+    add     t2, t1, t2
+    lw      t2, IMOD_HDR_OFF_FN_OFFS(t2)
+    add     t2, t1, t2              /* target = mod_base + fn_offs[fn_idx] */
+    jr      t2
+
+.Lbi_ext_host:
     lw      t0, VM_OFF_HOST_OPS(a0)
     beqz    t0, .Lbi_ext_err
     lw      t0, ITTY_HOST_OFF_CALL_EXT(t0)

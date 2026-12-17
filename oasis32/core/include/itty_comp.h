@@ -222,6 +222,9 @@
 #define COMP_OFF_LOOP_JMPS          0x124   /* CompLoopJmp[COMP_MAX_LOOP_JMPS] */
 #define COMP_OFF_NUM_LOOP_JMPS      0x128   /* u32: active loop jump stack count */
 #define COMP_OFF_LOOP_DEPTH         0x12C   /* u32: enclosing loop depth (0 outside / in fun) */
-#define COMP_CTX_SIZE               0x130   /* 304 B */
+#define COMP_MAX_EXT_MODS           32
+#define COMP_OFF_NUM_EXT_MODS       0x130   /* u32: count of unique imported .imod IDs */
+#define COMP_OFF_EXT_MODS           0x134   /* u8[32]: unique imported mod_ids (0x134..0x153) */
+#define COMP_CTX_SIZE               0x160   /* 352 B */
 
 #endif /* ITTY_COMP_H */

@@ -142,10 +142,47 @@ itty_vm_run:
     li      t1, ITBC_MAGIC
     bne     t0, t1, .Lvm_bad_load
 
-    /* Align ram_base up to 16 bytes for VmCtx */
+    /* Align ram_base up to 16 bytes; load any bundled .imod modules first */
     add     t1, a5, a6              /* ram_end */
     addi    t0, a5, 15
-    andi    t0, t0, -16             /* vm = aligned ram_base */
+    andi    t0, t0, -16
+
+    /* Save caller regs on stack if we need to call itty_vm_load_imods */
+    lw      t2, ITBC_HDR_OFF_NUM_EXT_MODS(a2)
+    li      t5, 0                   /* t5 = mod_table (0 if none) */
+    beqz    t2, .Lvm_no_imods
+
+    addi    sp, sp, -48
+    sw      ra, 44(sp)
+    sw      a0, 40(sp)
+    sw      a1, 36(sp)
+    sw      a2, 32(sp)
+    sw      a3, 28(sp)
+    sw      a4, 24(sp)
+    sw      t1, 20(sp)
+
+    mv      a0, a2                  /* itbc_blob */
+    mv      a1, t0                  /* ram_base */
+    mv      a2, t1                  /* ram_end */
+    call    itty_vm_load_imods      /* -> (a0=mod_tbl, a1=new_ram_base, a2=err) */
+    mv      t5, a0
+    mv      t0, a1
+    mv      t6, a2
+
+    lw      t1, 20(sp)
+    lw      a4, 24(sp)
+    lw      a3, 28(sp)
+    lw      a2, 32(sp)
+    lw      a1, 36(sp)
+    lw      a0, 40(sp)
+    lw      ra, 44(sp)
+    addi    sp, sp, 48
+
+    beqz    t6, .Lvm_no_imods
+    mv      a0, t6
+    ret
+
+.Lvm_no_imods:
     sub     t2, t1, t0
     li      t3, (VM_CTX_SIZE + VM_VSTACK_BYTES_SMALL + VM_CSTACK_BYTES_SMALL + 256)
     bltu    t2, t3, .Lvm_early_oom
@@ -174,18 +211,18 @@ itty_vm_run:
 
     /* Zero fixed root block (cur_env, argv_vec, mod_envs[0..63]) */
     addi    t4, s0, VM_OFF_ROOTS_BASE
-    addi    t5, s0, VM_CTX_SIZE
+    addi    t6, s0, VM_CTX_SIZE
 .Lvm_zroots:
     sw      zero, 0(t4)
     addi    t4, t4, 4
-    bltu    t4, t5, .Lvm_zroots
+    bltu    t4, t6, .Lvm_zroots
 
     sw      a0, VM_OFF_HOST_OPS(s0)
     sw      a1, VM_OFF_HOST_CTX(s0)
     sw      a2, VM_OFF_BLOB_BASE(s0)
     la      t4, itty_vm_api_table
     sw      t4, VM_OFF_API_TABLE(s0)
-    sw      zero, VM_OFF_MOD_TABLE(s0)
+    sw      t5, VM_OFF_MOD_TABLE(s0)
 
     lw      t4, ITBC_HDR_OFF_CODE_OFF(a2)
     add     t4, a2, t4
@@ -237,6 +274,10 @@ itty_vm_run:
     sw      s2, ITTY_GC_OFF_VSTACK_PTR(s0)
     sw      s3, ITTY_GC_OFF_CSTACK_BASE(s0)
     sw      s3, ITTY_GC_OFF_CSTACK_PTR(s0)
+
+    /* Initialize any loaded PIC `.imod` modules (calls init_off(vm, state)) */
+    mv      a0, s0
+    call    itty_vm_init_imods
 
     /* Build shared argv vector (Vec of Strs) in root_argv_vec */
     mv      a0, s0
@@ -465,6 +506,19 @@ itty_vm_run:
     lbu     t0, 0(s1)
     addi    s1, s1, 1
     slli    t0, t0, 8
+    ori     t0, t0, ITTY_VAL_BUILTIN_TAG
+    bgeu    s2, s4, .Lvm_oom
+    sw      t0, 0(s2)
+    addi    s2, s2, 4
+    j       .Lvm_next
+
+.Lop_const_ext:
+    lbu     t0, 0(s1)               /* mod_id */
+    lbu     t1, 1(s1)               /* fn_idx */
+    addi    s1, s1, 2
+    slli    t0, t0, 16
+    slli    t1, t1, 8
+    or      t0, t0, t1
     ori     t0, t0, ITTY_VAL_BUILTIN_TAG
     bgeu    s2, s4, .Lvm_oom
     sw      t0, 0(s2)
@@ -1569,3 +1623,4 @@ _vm_op_jtab:
     .word .Lop_alloc_env            /* 0x24 OP_ALLOC_ENV */
     .word .Lop_enter_env            /* 0x25 OP_ENTER_ENV */
     .word .Lop_jmp_if_true          /* 0x26 OP_JMP_IF_TRUE */
+    .word .Lop_const_ext            /* 0x27 OP_CONST_EXT */

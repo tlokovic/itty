@@ -37,6 +37,7 @@ add_library(itty_core STATIC
     core/src/itty_parse.S
     core/src/itty_compile.S
     core/src/itty_vm.S
+    core/src/itty_imod.S
     core/src/itty_stdlib.S
     core/src/itty_err.S
 )
@@ -93,6 +94,16 @@ target_link_libraries(ittyc-oasis32-exe PRIVATE
     oasis32_oafs
 )
 
+# Test PIC `.imod` fixture embedded into `ittytest`
+itty_add_imod(test_imod
+    SOURCES ittytest/test_imod.S
+)
+
+set_source_files_properties(ittytest/itty_imod_test.S PROPERTIES
+    COMPILE_OPTIONS "-Wa,-I${CMAKE_CURRENT_BINARY_DIR}"
+    OBJECT_DEPENDS  "${CMAKE_CURRENT_BINARY_DIR}/test_imod.imod"
+)
+
 oasis32_add_dos_executable(ittytest
     ittytest/ittytest.S
     ittytest/test_sink_dos.S
@@ -101,8 +112,10 @@ oasis32_add_dos_executable(ittytest
     ittytest/itty_lex_test.S
     ittytest/itty_compile_test.S
     ittytest/itty_vm_test.S
+    ittytest/itty_imod_test.S
     ittytest/itty_conformance.S
 )
+add_dependencies(ittytest-oasis32-exe test_imod-imod)
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core
     itty_bindings
