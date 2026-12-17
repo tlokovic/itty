@@ -55,6 +55,28 @@ Eliminate unconditional linking of all native extension modules into `itty_vm_st
 
 ---
 
+## DRAW_MODULE: 2D Framebuffer Drawing Primitives (`imp "draw";`)
+
+Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1, 640x480 1bpp). Depends on `MODULAR_VM_BINDINGS`.
+
+### Agreed Design
+- **Screen-aligned 8x8 glyph patterns:** `pattern_glyph` in `0..255` (else `ERR_DOMAIN`) tiles the corresponding 8x8 glyph from `FONT_RAM` across screen coordinates (`pat = FONT_RAM[glyph * 8 + (y & 7)]`), opaque-overwriting pixels (`0x00` clears, `0xDB` fills white, `0xB0..0xB2` dither, custom `font_write` glyphs work automatically). Because `FRAMEBUF` and `FONT_RAM` are both byte-aligned to `x % 8 == 0`, horizontal span fills blast full bytes/words (`pat * 0x01010101`) with no speed penalty vs. solid fill.
+- **Clipping & errors:** All shape coordinates clip silently to `[0..639] x [0..479]` (future option: configurable clip rectangle). Invalid types $\rightarrow$ `ERR_TYPE`; invalid `pattern_glyph` outside `0..255`, `width <= 0`, or negative `w`/`h` $\rightarrow$ `ERR_DOMAIN`.
+- **API (v1):**
+  - `pixel(x, y, on)` — set/clear single pixel (`on` is bool); clips silently.
+  - `get_pixel(x, y)` — returns bool (`false` if clear or out of bounds).
+  - `line(x1, y1, x2, y2, width, pattern_glyph)` — `width == 1` fast-paths thin Bresenham; `width > 1` builds a perpendicular quad (via integer `isqrt`) and delegates to `trifill` twice.
+  - `rectfill(x, y, w, h, pattern_glyph)` — filled rectangle at `(x, y)` of size `w x h` (`w == 0` or `h == 0` is a no-op).
+  - `trifill(x1, y1, x2, y2, x3, y3, pattern_glyph)` — scanline-filled triangle with consistent shared-edge fill rule.
+
+### Tasks
+- [ ] **Spec & docs:** Finalize `draw` API details and write `oasis32/helpfiles/itty-draw.txt` (and add to `helpfiles/itty.txt`).
+- [ ] **Rasterizer core & unit tests:** Implement clipped `hline` word-aligned span filler, `pixel`/`get_pixel`, Bresenham `line`, `isqrt` perpendicular quad, `rectfill`, and `trifill` as a RAM-testable assembly component with unit tests in `ittytest`.
+- [ ] **`.imod` packaging:** Build `/lib/itty/draw.imod`, register module constants/dispatch, and include in `itty_installer`.
+- [ ] **Conformance & hardware verification:** Add `oasis32/ittytests/draw.ittytest` (verifying pixels via `get_pixel` / `fb_read_rect` for clipping, patterns, edge cases, and errors) and verify visually on hardware.
+
+---
+
 ## NATIVE_FIXED_POINT: Unboxed Precision-Tagged Fixed Point
 
 Optional future feature adding native, zero-allocation fixed-point values to Itty (both Python reference and Oasis32 VM) via a portable `fixp` module (`imp fixp "fixp";`).
