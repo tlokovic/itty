@@ -9,9 +9,9 @@ This document captures the agreed architecture for implementing the `itty` progr
 ## 1. Goal & System Envelope
 
 ### Goal
-1. Build a conforming, bare-metal RV32IMAC **bytecode compiler (`ittyc`)** and **compact VM/GC runtime stub (`itty_vm.stub`)** in this directory (`oasis32/`), consuming Oasis32 as an external CMake SDK.
-2. Have `ittyc` produce **genuine, standalone `Oasis32 DOS` executables (`OAEX`)** by streaming `itty_vm.stub`, appending the compiled bytecode + constant pool, and stamping the `OAEX` header (`payload_sz` and IEEE 802.3 `crc32`).
-3. Validate the Oasis32 implementation against the exact shared `../itty_tests.txt` conformance suite (~119 tests) via `ittytest`.
+1. Build a conforming, bare-metal RV32IMAC **bytecode compiler (`ittyc`)**, **compact external VM/GC runtime stub (`/lib/itty/vm_stub.bin`)**, and **position-independent native extension modules (`/lib/itty/*.imod`)** in this directory (`oasis32/`), consuming Oasis32 as an external CMake SDK.
+2. Have `ittyc` produce **genuine, standalone `Oasis32 DOS` executables (`OAEX`)** by reading `/lib/itty/vm_stub.bin`, appending the compiled `"ITBC"` bytecode + constant pool, appending only the imported `/lib/itty/<name>.imod` modules, and stamping the `OAEX` header (`payload_sz` and IEEE 802.3 `crc32`).
+3. Validate the Oasis32 implementation against the shared conformance suites (`../ittytests/*.ittytest` and `ittytests/*.ittytest`) via `ittytest`.
 
 ### System Envelope
 
@@ -30,13 +30,15 @@ This document captures the agreed architecture for implementing the `itty` progr
 Because `itty` is statically scoped, requires lexing/parsing all reachable modules before execution begins, and prioritizes **low RAM usage over raw speed**, we split the system into two small, cleanly decoupled components:
 
 1. **`ittyc` (DOS Executable — Compiler):**
-   - Loads the module graph in DFS order, lexes/parses all reachable modules (`ERR_LOAD`, `ERR_LEX`, `ERR_SYNTAX`), emits compact byte-stream bytecode + constant pool into a code buffer, resolves all hoisted `var` and import fixups (`ERR_NAME`, `ERR_CALL`), and writes a standalone `OAEX` executable by prepending `itty_vm.stub` and patching the `OAEX` header.
+   - Loads the module graph in DFS order, lexes/parses all reachable modules (`ERR_LOAD`, `ERR_LEX`, `ERR_SYNTAX`), emits compact byte-stream bytecode + constant pool into an `"ITBC"` buffer, resolves all hoisted `var` and import fixups (`ERR_NAME`, `ERR_CALL`), records any imported native extension `mod_id`s in the `"ITBC"` header, and writes a standalone `OAEX` executable by reading `/lib/itty/vm_stub.bin`, appending `"ITBC"` and only the imported `/lib/itty/<name>.imod` files, and patching the `OAEX` header.
    - Uses the full 392 KB TPA during compilation, then exits—zero compiler code remains in RAM when the compiled program runs.
-2. **`itty_vm.stub` (Embedded Runtime Stub — VM + Cheney GC + `std`/`opfuncs`):**
-   - A small (~5–9 KB) pre-linked `OAEX` payload containing the bytecode VM, Cheney semi-space GC, and `std`/`opfuncs` standard library.
-   - Contains **no fixed-address `.bss` after its payload**; instead, `_start` reads the patched `bc_size` word, locates the end of the appended bytecode blob, aligns to 16 bytes, and carves out the VM context, value stack, call stack, and Cheney semi-spaces dynamically from `[bc_end, __stack_top - STACK_RESERVE)`.
-3. **In-RAM Testing Mode (`ittytest`):**
-   - The pure compiler core (`itty_compile_to_buf`) and pure VM core (`itty_vm_run_buf`) are linked directly into `ittytest` so all ~119 conformance tests run in-memory without writing temporary `OAEX` files to SD.
+2. **`/lib/itty/vm_stub.bin` (External Runtime Stub — VM + Cheney GC + `std`/`opfuncs`):**
+   - A small pre-linked `OAEX` executable installed under `/lib/itty/vm_stub.bin` containing only the bytecode VM, Cheney semi-space GC, `.imod` loader, and `std`/`opfuncs` standard library.
+   - Contains **no `.bss` after its payload**; instead, `_start` locates the `"ITBC"` blob at `__payload_end`, walks any consecutive bundled `.imod` blobs via `itty_vm_imods_end`, aligns to 16 bytes, reserves a 1 KB crash-log buffer, and carves out `VmModTable`, per-module state, VM context, value stack, call stack, and Cheney semi-spaces dynamically from `[ram_base + 1024, sp - 4096)`.
+3. **PIC `.imod` Native Extension Modules (`/lib/itty/<name>.imod`):**
+   - Optional Oasis32/hardware/OS bindings (`time`, `file`, `dos`, `video`, `input`, `misc`) are compiled as base-0, zero-`.bss`, zero-relocation position-independent flat binaries and bundled into output `OAEX` executables only when imported (see §6.4).
+4. **In-RAM Testing Mode (`ittytest`):**
+   - The pure compiler core (`itty_compile`) and pure VM core (`itty_vm_run`) are linked directly into `ittytest` so unit tests and `.ittytest` conformance suites run in-memory without writing temporary `OAEX` files to SD.
 
 ### Three-Phase Pipeline
 
@@ -74,14 +76,13 @@ Phase 3: Execution (Standalone OAEX / VM Stub)
 ### Runtime TPA Layout (Compiled `OAEX` Executable)
 
 ```
-0x2001_0000                                                         0x2007_2000
-+--------------+------------+------------+------------+------------+----------+
-| itty_vm.stub | Bytecode & | VM Context | Cheney     | Cheney     | RV32 sp  |
-| .text/.rodata| Const Pool | + vstack   | From-Space | To-Space   | reserve  |
-| (~5–6 KB)    | (immutable)| + cstack   | (50% rem)  | (50% rem)  | (~4 KB)  |
-|              |            | (~12 KB)   | (~180 KB)  | (~180 KB)  |          |
-+--------------+------------+------------+------------+------------+----------+
-^ load_addr    ^ stub_end   ^ bc_end     ^ heap_base                          ^ USER_STACK_TOP
+0x2001_0000                                                                    0x2007_2000
++-------------+--------+----------+---------+-----------+------------+--------+----------+
+| vm_stub.bin | ITBC   | Bundled  | Crash + | VmCtx +   | Cheney     | Cheney | RV32 sp  |
+| .text/.ro   | + pad  | .imod(s) | ModTbl  | vstack +  | From-Space | To-    | reserve  |
+| (zero .bss) | (16 B) | (if any) | + state | cstack    | (50% rem)  | Space  | (4 KB)   |
++-------------+--------+----------+---------+-----------+------------+--------+----------+
+^ load_addr   ^__payload_end      ^mods_end             ^ heap_base            ^ USER_STACK_TOP
 ```
 
 ### Why Cheney Semi-Space (Behind a Swappable `itty_gc` Seam)
@@ -201,7 +202,8 @@ Variable-width (1–3 bytes) byte-stream bytecode maximizes RAM density (~4–6 
 | `OP_CONST_I8` | 2 B | `s8` | Push signed 8-bit integer as tagged fixnum (`s8 << 1`). |
 | `OP_CONST_INT` | 3 B | `u16` | Push 31-bit tagged fixnum from `const_ints[u16]`. |
 | `OP_CONST_STR` | 3 B | `u16` | Allocate fresh mutable `Str` + `RawBuf` copying `const_strs[u16]`; push. |
-| `OP_CONST_BUILTIN` | 2 B | `u8` | Push immediate `VAL_BUILTIN(u8)`. |
+| `OP_CONST_BUILTIN` | 2 B | `u8` | Push immediate core `VAL_BUILTIN(u8)` (`mod_id = 0`, `std`/`opfuncs`). |
+| `OP_CONST_EXT` | 3 B | `u8 mod_id, u8 fn_idx` | Push immediate extension `VAL_BUILTIN((mod_id << 8) \| fn_idx)` (`mod_id` in `1..255`). |
 | `OP_MAKE_CLOSURE` | 3 B | `u16` | Allocate `Closure(cur_env, fn_id)`; push. |
 | `OP_INIT_LOCAL` | 2 B | `u8` | Pop value into `cur_env.slot[u8]` (no `UNINIT` check). |
 | `OP_GET_LOCAL` | 2 B | `u8` | Load `cur_env.slot[u8]`; check `!= VAL_UNINIT` (`ERR_NAME`); push. |
@@ -270,7 +272,78 @@ With `a_tag = a << 1` and `b_tag = b << 1` (`bit 0 = 0`), every `val` integer op
 - **`argv()`:** Returns the pre-built, GC-rooted `argv_vec` (shared `Vec` of shared `Str`s; element `0` is the canonical absolute entry path).
 - **`exit(code)`:** Unwinds cleanly via `abort_jmpbuf` returning `code`.
 - **`print(...)`:** Formats each arg (same as `fmt`) and emits raw bytes via `host_ops->write_stdout(ctx, ptr, len)`. Returns `0`.
-- **Fatal errors (`ERR_LOAD = 1`..`ERR_RESOURCE = 8`):** Format `ERROR: <file>:<line>: <msg>\n` via `host_ops->write_error`, restore saved `sp`/`s0`–`s11`/`ra` from `abort_jmpbuf`, and return `a0 = code`.
+- **Fatal errors (`ERR_LOAD = 1`..`ERR_FAIL = 9`):** Format `ERROR: ERR_<NAME>` and `  at <file>:<line>` frames via `host_ops->write_error` (restoring the DOS GUI on first line and teeing to `/tmp/error` on exit), restore saved `ra`/`sp`/`s0`–`s11` from `VM_OFF_JMPBUF`, and return `a0 = code`.
+
+### 6.4 Modular VM Bindings: `/lib/itty/`, `.imod` Format & `vm_api` Contract
+
+To keep `ittyc` small and avoid linking unused native bindings into compiled executables, the VM stub and optional native extension modules are installed under `/lib/itty/` (by `itty_installer`) and bundled selectively by `ittyc` at compile time.
+
+#### On-System `/lib/itty/` Layout
+| Path | `mod_id` | Provides Itty Module(s) |
+| :--- | :--- | :--- |
+| `/lib/itty/vm_stub.bin` | `0` (core) | VM + Cheney GC + `std`, `opfuncs` (always bundled) |
+| `/lib/itty/time.imod` | `1` (`ITTY_MOD_TIME`) | `"time"` |
+| `/lib/itty/file.imod` | `2` (`ITTY_MOD_FILE`) | `"file"` |
+| `/lib/itty/dos.imod` | `3` (`ITTY_MOD_DOS`) | `"dos"` |
+| `/lib/itty/video.imod` | `4` (`ITTY_MOD_VIDEO`) | `"video"` |
+| `/lib/itty/input.imod` | `5` (`ITTY_MOD_INPUT`) | `"input"` |
+| `/lib/itty/misc.imod` | `6` (`ITTY_MOD_MISC`) | `"audio"`, `"led"`, `"sys"`, `"serial"` |
+
+*(Compile-time constant-only modules such as `"keycodes"` and `"cp437"` emit integer constants directly and bundle no `.imod`. IDs `7` (`draw.imod`) and `8` (`rng.imod`) are reserved for upcoming modules.)*
+
+#### Bundled Standalone `OAEX` Layout
+The 64-byte `"ITBC"` header (`core/include/itty_bc.h`) records imported extension modules at `ITBC_HDR_OFF_NUM_EXT_MODS` (`0x38`, `u32`) and `ITBC_HDR_OFF_EXT_MODS_OFF` (`0x3C`, `u32` offset to `u8 ext_mod_ids[num_ext_mods]`). `ittyc` emits:
+
+```
+[32 B OAEX hdr][vm_stub.bin payload][ITBC][0..15 B zero pad to 16 B][mod0.imod][mod1.imod]...
+```
+
+`OAEX.payload_sz` and `OAEX.crc32` cover the entire payload (`vm_stub` + padded `ITBC` + all bundled `.imod` blobs). Compiled programs have **zero runtime dependency on `/lib/itty/`**; `ittyc` only requires `/lib/itty/vm_stub.bin` and the `.imod` files for modules actually imported by the program being compiled.
+
+#### `.imod` Binary Format (`IMOD_MAGIC = 0x444F4D49`, `"IMOD"` LE)
+Each `.imod` is a base-0, 16-byte-aligned, zero-`.bss`, zero-`.got`, zero-relocation position-independent RV32IMAC flat binary built with `itty_add_imod` (`cmake/imod.cmake`, `cmake/imod.ld.S`, compiled/linked with `-mno-relax -Wl,--no-relax` and checked by `cmake/verify_imod.py`):
+
+| Offset | Type | Field | Constraints / Semantics |
+| :--- | :--- | :--- | :--- |
+| `0x00` | `u32` | `magic` | `IMOD_MAGIC` (`0x444F4D49`, ASCII `"IMOD"`). |
+| `0x04` | `u16` | `mod_id` | Extension module ID (`1..255`; `0` is reserved for core). |
+| `0x06` | `u16` | `fn_count` | Number of exported functions (`1..256`). |
+| `0x08` | `u32` | `total_size` | Total `.imod` file size in bytes (16-byte aligned, `>= 20 + 4*fn_count`). |
+| `0x0C` | `u32` | `init_off` | Byte offset from `mod_base` to `init(a0 = vm, a1 = state_ptr)`, or `0` if none. Must be 2-byte aligned and in `[hdr_end, total_size)`. |
+| `0x10` | `u32` | `state_size` | Bytes of zeroed pre-heap RAM carved by `itty_vm_load_imods`, or `0` if stateless. Rounded up to 16 bytes. |
+| `0x14` | `u32[fn_count]` | `fn_offs` | Byte offsets from `mod_base` to each exported function (`fn_idx = 0..fn_count-1`). Each must be 2-byte aligned and in `[hdr_end, total_size)`. |
+
+#### Startup Loading, `VmModTable` & 2D `(mod_id, fn_idx)` Dispatch
+1. `itty_vm_imods_end(itbc_blob, limit)` walks `num_ext_mods` consecutive `.imod` blobs starting at `align16(itbc_blob + itbc_total_size)` to find the end of the bundled payload.
+2. `itty_vm_load_imods(itbc_blob, ram_base, ram_end)` validates every `.imod` header, rejects duplicate `mod_id`s, carves `VmModTable` and each module's zeroed `align16(state_size)` block from the pre-heap arena, and verifies every `mod_id` in `ITBC.ext_mod_ids[]` is present (`ERR_LOAD` on missing/corrupt `.imod`, `ERR_RESOURCE` on OOM).
+   - `VmModTable` layout (`VM_OFF_MOD_TABLE = 0xAC` in `VmCtx`):
+     - `+0x00`: `max_mod_id` (`u32`)
+     - `+0x04 + mod_id * 8`: `{ u32 base, u32 state }` (`VM_MODTBL_ENTRY_SIZE = 8`)
+3. `itty_vm_init_imods(vm)` invokes `base + init_off(a0 = vm, a1 = state_ptr)` for each loaded module with `init_off != 0` before running module bytecode.
+4. `OP_CONST_EXT u8 mod_id, u8 fn_idx` pushes `VAL_BUILTIN(((mod_id << 8) | fn_idx))` (`(((mod_id << 8) | fn_idx) << 8) | 0x15`), supporting up to 255 extension modules × 256 functions = 65,280 builtins.
+5. `itty_call_builtin` checks `bi_id >= ITTY_BI_COUNT`; for `mod_id = bi_id >> 8 != 0`, it looks up `mod_base` in `VmModTable`, bounds-checks `fn_idx = bi_id & 0xFF < fn_count`, and tail-calls `mod_base + fn_offs[fn_idx]` via `jr` (zero `ecall` overhead). Exported `.imod` functions use the same ABI as core builtins:
+   - **In:** `a0 = vm`, `a1 = bi_id`, `a2 = args_ptr` (points into GC-rooted `vstack`), `a3 = argc`
+   - **Out:** `a0 = result_val`, `a1 = ITTY_ERR_OK | ITTY_ERR_*`
+
+#### `vm_api` Callback Table Contract (`VM_OFF_API_TABLE = 0xA8`)
+Because `.imod` binaries have zero ELF relocations, they cannot directly `call` symbols in `vm_stub.bin`. Instead, `VmCtx` exposes a read-only pointer `VM_OFF_API_TABLE` (`0xA8`) to `itty_vm_api_table` (36 B, 9 RV32 ILP32 function pointers) and `VM_OFF_MOD_TABLE` (`0xAC`). Note that `vm == gc_ctx` (`VM_OFF_GC_CTX == 0x00`), so `a0 = vm` is passed directly as `ctx`. Hardware and OS services use `ecall` directly (`dos_abi.h` / `bios_abi.h`).
+
+| Offset | Constant | Target | Signature (RV32 ILP32) |
+| :--- | :--- | :--- | :--- |
+| `0x00` | `VM_API_OFF_STR_NEW` | `itty_str_new` | `(a0 = vm, a1 = len_raw, a2 = fill_byte) -> (a0 = str_val, a1 = err)` |
+| `0x04` | `VM_API_OFF_STR_RESERVE` | `itty_str_reserve` | `(a0 = vm, a1 = str_val, a2 = cap_raw) -> (a0 = str_val, a1 = err)` |
+| `0x08` | `VM_API_OFF_VEC_NEW` | `itty_vec_new` | `(a0 = vm, a1 = init_cap_raw) -> (a0 = vec_val, a1 = err)` |
+| `0x0C` | `VM_API_OFF_VEC_PUSH` | `itty_vec_push` | `(a0 = vm, a1 = vec_val, a2 = elem_val) -> (a0 = vec_val, a1 = err)` |
+| `0x10` | `VM_API_OFF_VEC_CLEAR` | `itty_vec_clear` | `(a0 = vec_val) -> void` |
+| `0x14` | `VM_API_OFF_MAP_NEW` | `itty_map_new` | `(a0 = vm) -> (a0 = map_val, a1 = err)` |
+| `0x18` | `VM_API_OFF_MAP_SET_RAW_STR` | `itty_map_set_raw_str` | `(a0 = vm, a1 = map_val, a2 = ptr, a3 = len, a4 = val) -> (a0 = map_val, a1 = err)` |
+| `0x1C` | `VM_API_OFF_GC_COLLECT` | `itty_gc_collect` | `(a0 = vm) -> void` |
+| `0x20` | `VM_API_OFF_MOD_STATE` | `itty_vm_mod_state` | `(a0 = vm, a1 = mod_id) -> a0 = state_ptr (or 0)` |
+
+**GC & PIC rules for `.imod` authors:**
+- Any `vm_api` call that allocates (`str_new`, `str_reserve`, `vec_new`, `vec_push`, `map_new`, `map_set_raw_str`) or `gc_collect` may trigger a moving GC. Keep live heap values in `args_ptr[i]` (already rooted on `vstack`) or in `ITTY_GC_OFF_SCRATCH2`/`3` (note that `str_new`/`vec_push`/`map_set_raw_str` use `SCRATCH0`/`1` internally), and reload pointers after any allocation.
+- Never use `.bss` or `.got` (enforced at link time by `imod.ld.S` and post-build by `verify_imod.py`). Use `state_size` in `.imod_hdr` for mutable per-module state, and retrieve it via `VM_API_OFF_MOD_STATE` (or directly from `VM_OFF_MOD_TABLE`).
+- All intra-module symbol references must remain PC-relative (`-mno-relax -Wl,--no-relax`); jump tables or pointer tables in `.rodata` must store offsets from `_imod_base`, not absolute addresses.
 
 ---
 
@@ -279,18 +352,23 @@ With `a_tag = a << 1` and `b_tag = b << 1` (`bit 0 = 0`), every `val` integer op
 ### Repository Layout
 ```
 itty/
-  README.md                  # Language spec (single source of truth)
-  itty_tests.txt             # Shared conformance test suite (119 tests)
+  README.md                  # Repo overview & pointer to helpfiles/ spec
+  helpfiles/                 # Portable Itty language spec (80-col ASCII)
+  ittytests/                 # Shared portable `.ittytest` conformance suites
   python/                    # Reference Python interpreter & test driver
     itty.py
     itty_test.py
   oasis32/                   # Oasis32 bare-metal RV32IMAC implementation
     README.md                # This design document
-    CMakeLists.txt           # Client CMake consuming Oasis32 SDK
-    ittyc/                   # DOS executable compiler (ittyc.oasis32-exe)
-    ittytest/                # DOS executable conformance test runner (ittytest.oasis32-exe)
-    core/                    # (Planned) Pure RAM-testable compiler, GC, VM, stdlib
-    vm_stub/                 # (Planned) Pre-linked OAEX runtime stub (itty_vm.stub)
+    CMakeLists.txt           # Client CMake consuming Oasis32 SDK + itty_installer
+    cmake/                   # `imod.cmake`, `imod.ld.S`, `verify_imod.py`
+    core/                    # Pure RAM-testable compiler, GC, VM, .imod loader, stdlib
+    vm_stub/                 # Pre-linked OAEX runtime stub (`/lib/itty/vm_stub.bin`)
+    bindings/                # PIC `.imod` native modules (`time`, `file`, `dos`, `video`, `input`, `misc`)
+    ittyc/                   # DOS executable compiler (`ittyc.oasis32-exe`)
+    ittytest/                # DOS executable unit & conformance test runner
+    helpfiles/               # Oasis32-specific helpfiles (`ittyc.txt`, `itty-*.txt`)
+    ittytests/               # Oasis32-specific `.ittytest` suites (`dos`, `hw`, `video`, etc.)
 ```
 
 ### Out-of-Tree CMake Build

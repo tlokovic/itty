@@ -51,7 +51,7 @@ Eliminate unconditional linking of all native extension modules into `itty_vm_st
 - [x] **Specify `.imod` format, `OP_CONST_EXT`, `vm_api` table, and CMake build rule:** Define header/directory constants and `OP_CONST_EXT` in `itty_bc.h`/`itty_val.h`/`itty_vm.h`, add `VM_OFF_API_TABLE` and per-module base/state mapping, and add a CMake helper (`itty_add_imod`) that builds base-0 PIC `.imod` binaries with zero `.bss` and verifies zero relocations.
 - [x] **Implement `.imod` bundling in `ittyc` and dispatch in `itty_vm_stub`:** Emit `OP_CONST_EXT` and the imported `u8 mod_ids[]` list in `ITBC`, bundle only imported `/lib/itty/<name>.imod` files in `ittyc`, load/init them in `vm_stub`, and switch `call_ext` to `(mod_id, fn_idx)` dispatch; add unit tests in `ittytest` (including missing/invalid `.imod` handling).
 - [x] **Migrate existing native bindings to `.imod`:** Convert `video`, `input`, `misc` (`audio`/`led`/`sys`/`serial`), `dos`, `file`, and `time` to `.imod` modules installed under `/lib/itty/`; verify full conformance suite (`ittytest`, `dos.ittytest`, `hw.ittytest`, `video.ittytest`) and confirm compiled scripts only bundle imported modules.
-- [ ] **Update documentation:** Document `/lib/itty/` layout, `.imod` binary format, and `vm_api` contract in `oasis32/README.md` and `oasis32/helpfiles/ittyc.txt`.
+- [x] **Update documentation:** Document `/lib/itty/` layout, `.imod` binary format, and `vm_api` contract in `oasis32/README.md` and `oasis32/helpfiles/ittyc.txt`.
 
 ---
 

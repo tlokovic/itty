@@ -16,14 +16,38 @@ current DOS working directory; `imp` paths inside source files are resolved
 relative to the importing file's directory.
 
 The generated executable bundles the compact Itty bytecode VM runtime stub
-(~8.2 KB) with the compiled bytecode image and a valid Oasis32 executable
-header (magic "OAEX", CRC-32 verified). Compiled programs run directly from
-the DOS prompt with no external interpreter required, leaving ~390 KB of
-User SRAM for the GC heap and stacks.
+(loaded from `/lib/itty/vm_stub.bin`), the compiled bytecode image, and only
+the native extension modules (`.imod`) imported by the program, wrapped in a
+valid Oasis32 executable header (magic "OAEX", CRC-32 verified):
+
+  [OAEX hdr][vm_stub][ITBC bytecode][pad16][mod0.imod][mod1.imod]...
+
+Because all required runtime code is bundled at compile time, compiled
+programs run directly from the DOS prompt with no runtime dependency on
+`/lib/itty/`, leaving the rest of User SRAM (~390 KB) for the GC heap and
+stacks.
+
+RUNTIME FILES (`/lib/itty/`)
+----------------------------
+`ittyc` reads its runtime components from `/lib/itty/` (installed by
+`itty_installer`):
+
+  /lib/itty/vm_stub.bin   Core VM, Cheney GC, `std`, and `opfuncs`
+  /lib/itty/time.imod     `time` module
+  /lib/itty/file.imod     `file` module
+  /lib/itty/dos.imod      `dos` module
+  /lib/itty/video.imod    `video` module
+  /lib/itty/input.imod    `input` module
+  /lib/itty/misc.imod     `audio`, `led`, `sys`, and `serial` modules
+
+Compile-time constant modules (`keycodes`, `cp437`) require no `.imod` file.
+If `/lib/itty/vm_stub.bin` or a required `.imod` is missing or corrupt,
+`ittyc` prints an error and exits with `ERR_LOAD` (1).
 
 DIAGNOSTICS AND EXIT CODES
 --------------------------
-On success, `ittyc` prints nothing and exits with code 0.
+On success, `ittyc` prints `Compiled <out_exe> (<N> bytes)` and exits with
+code 0.
 
 On error, `ittyc` prints a diagnostic line to the console starting with
 `ERROR:`, writes a copy to `/tmp/error` (creating `/tmp` if needed), and
