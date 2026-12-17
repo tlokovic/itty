@@ -33,6 +33,36 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 
 ---
 
+## NATIVE_FIXED_POINT: Unboxed Precision-Tagged Fixed Point
+
+Optional future feature adding native, zero-allocation fixed-point values to Itty (both Python reference and Oasis32 VM) via a portable `fixp` module (`imp fixp "fixp";`).
+
+### Agreed Design
+- **Unboxed 32-bit representation (zero GC overhead):** Uses the unused `001` tag in `oasis32/core/include/itty_val.h`:
+  - `[31:4]`: 28-bit signed two's-complement payload (`val << 4`, raw range `-134,217,728 .. 134,217,727`)
+  - `[3]`: 1-bit precision slot selector (`0` or `1`)
+  - `[2:0]`: `001` (`fixp` tag)
+- **Two lazily assigned precision slots (`P` in `1..27`):**
+  - Stored as two 1-byte entries (`0 = unassigned`) in the existing unused 4-byte padding at `VmCtx` offset `0x6C..0x6F` (0 extra bytes in `VmCtx`).
+  - Constructors/rescalers (`fixp.from_int(n, P)`, etc.) lazily bind `P` to slot 0 or slot 1 on first use and fail if a 3rd distinct `P` is requested. Callers manage the 2-slot budget and pass `P` into reusable modules.
+- **Strict per-precision type semantics:**
+  - `fixp<P0>`, `fixp<P1>`, and `int` are distinct types for native operators and maps:
+    - `+`, `-`, `*`, `/`, unary `-`, `<`, `<=`, `>`, `>=` require matching precision slots (else `ERR_TYPE`); overflow or div-by-zero traps with `ERR_DOMAIN`.
+    - `==` / `!=` compares raw 32-bit tagged words (so different precisions and `int` are never equal).
+    - Map keys hash the raw 32-bit tagged word directly (matching `==` with no normalization needed).
+  - Same-precision `+`, `-`, unary `-`, and comparisons operate directly on the tagged words without reading the slot table; `*` uses 64-bit `mul`/`mulh` + right shift by `P`; `/` shifts left by `P` into 64-bit + signed divide.
+- **Explicit conversions & cross-precision ops in `fixp` module:** Explicit conversion to/from `int`, rescaling between precisions, formatting, and explicit cross-precision / `int` comparison helpers (`fixp.eq`, `fixp.gt`, etc.) live in the `fixp` module.
+
+### Tasks
+- [ ] Update language spec
+- [ ] Design `fixp` module
+- [ ] Implement compiler and VM support
+- [ ] Implement `fixp` module
+- [ ] Test
+- [ ] Update other docs
+
+---
+
 ## CLEANUPS: Drift, Hygiene & Minor Polish
 
 *(None currently.)*
