@@ -33,6 +33,28 @@ Our guiding priorities for the Oasis32 target are Reliability/Testability first,
 
 ---
 
+## MODULAR_VM_BINDINGS: External `vm_stub` & PIC `.imod` Native Modules
+
+Eliminate unconditional linking of all native extension modules into `itty_vm_stub` and remove the `.incbin` copy of `vm_stub` from `ittyc` so adding new native modules (`draw`, `rng`, etc.) does not bloat `ittyc` or unrelated user executables. Complete before adding `draw`, `rng`, or `NATIVE_FIXED_POINT`.
+
+### Architecture
+- **External `vm_stub`:** Install `itty_vm_stub` at `/lib/itty/vm_stub.bin` (via `itty_installer`) and have `ittyc` read it from OasisFS instead of embedding it via `.incbin`.
+- **Zero-relocation PIC `.imod` modules:** Each optional native module compiles to a base-0, zero-`.bss`, PC-relative flat binary `/lib/itty/<name>.imod`:
+  - Header: magic `"IMOD"` (4 B), `mod_id` (u16), `fn_count` (u16), `total_size` (u32, 16-byte aligned), `init_off` (u32, relative to `mod_base` or 0), followed by `fn_offs[fn_count]` (u32 offsets relative to `mod_base`).
+  - **VM callbacks via `vm_api` table:** Add `VM_OFF_API_TABLE` in `VmCtx` pointing to the small set of VM helpers modules need (`alloc_str`, `alloc_vec`, `vpush`, `type_err`, etc.). Hardware/OS access already uses `ecall`. Zero ELF relocations required.
+  - **Per-module state:** Stateless where possible, or initialized in `init_off(vm)` into a per-module `mod_state[mod_id]` pointer carved from the VM arena.
+- **Bundled standalone `OAEX` output:** Compiler records an imported-module bitmask in the `ITBC` header; `ittyc` concatenates `[OAEX hdr][vm_stub.bin][ITBC][mod0.imod][mod1.imod]...` with a compact directory so compiled programs remain standalone with no runtime `/lib/itty/` dependency.
+- **Direct jump dispatch:** Encode extension builtin IDs as `(mod_id << 8) | fn_idx`; `vm_stub` populates `mod_base[mod_id]` at startup and `call_ext` tail-calls `base + fn_offs[fn_idx]` via `jr` (no `ecall` overhead).
+
+### Tasks
+- [ ] **Externalize `vm_stub` from `ittyc`:** Remove `.incbin` from `ittyc.S`, package `/lib/itty/vm_stub.bin` in `itty_installer`, and have `ittyc` read it from OasisFS; verify `ittyc` compiles and runs existing programs and shrinks in size.
+- [ ] **Specify `.imod` format, `vm_api` table, and CMake build rule:** Define header/directory constants in `itty_val.h`/`itty_vm.h`, add `VM_OFF_API_TABLE` and `mod_base[]`/`mod_state[]` slots, and add a CMake helper (`itty_add_imod`) that builds base-0 PIC `.imod` binaries with zero `.bss` and verifies zero relocations.
+- [ ] **Implement `.imod` bundling in `ittyc` and dispatch in `itty_vm_stub`:** Emit imported-module bitmask in `ITBC`, bundle only imported `/lib/itty/<name>.imod` files in `ittyc`, load/init them in `vm_stub`, and switch `call_ext` to `(mod_id, fn_idx)` dispatch; add unit tests in `ittytest` (including missing/invalid `.imod` handling).
+- [ ] **Migrate existing native bindings to `.imod`:** Convert `video`, `input`, `misc` (`audio`/`led`/`sys`/`serial`), `dos`, `file`, and `time` to `.imod` modules installed under `/lib/itty/`; verify full conformance suite (`ittytest`, `dos.ittytest`, `hw.ittytest`, `video.ittytest`) and confirm compiled scripts only bundle imported modules.
+- [ ] **Update documentation:** Document `/lib/itty/` layout, `.imod` binary format, and `vm_api` contract in `oasis32/README.md` and `oasis32/helpfiles/ittyc.txt`.
+
+---
+
 ## NATIVE_FIXED_POINT: Unboxed Precision-Tagged Fixed Point
 
 Optional future feature adding native, zero-allocation fixed-point values to Itty (both Python reference and Oasis32 VM) via a portable `fixp` module (`imp fixp "fixp";`).
