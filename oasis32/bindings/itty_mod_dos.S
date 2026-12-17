@@ -21,6 +21,25 @@
 #include "dos_abi.h"
 #include "itty_vm.h"
 
+.section .imod_hdr, "a", @progbits
+.balign 4
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_DOS
+    .half   8
+    .word   _imod_total_size
+    .word   0                       /* init_off */
+    .word   0                       /* state_size */
+    .word   itty_bi_dos_yield - _imod_base
+    .word   itty_bi_dos_set_gui_enabled - _imod_base
+    .word   itty_bi_dos_is_gui_enabled - _imod_base
+    .word   itty_bi_dos_console_clear - _imod_base
+    .word   itty_bi_dos_set_busy_prompt - _imod_base
+    .word   itty_bi_dos_response_set_enabled - _imod_base
+    .word   itty_bi_dos_response_read - _imod_base
+    .word   itty_bi_dos_response_try_read - _imod_base
+
 #define DOS_PROMPT_BUF_SIZE     128
 
 /* ----------------------------------------------------------------------------
@@ -118,7 +137,9 @@ _dos_make_str:
 
     mv      a1, s1
     li      a2, 0
-    call    itty_str_new
+    lw      t0, VM_OFF_API_TABLE(a0)
+    lw      t0, VM_API_OFF_STR_NEW(t0)
+    jalr    ra, t0, 0
     bnez    a1, .Ldms_ret
     beqz    s1, .Ldms_ret
 

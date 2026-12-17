@@ -44,7 +44,8 @@ _start:
     sub     a1, sp, t1
     call    itty_vm_imods_end       /* -> (a0 = mods_end, a1 = err) */
     bnez    a1, .Lstub_bad_load
-    mv      s2, a0                  /* s2 = crash_ctx (16B-aligned ram_base) */
+    addi    s2, a0, 15
+    andi    s2, s2, -16             /* s2 = crash_ctx (16B-aligned ram_base) */
 
     /* Reserve 1 KB for crash_ctx; VM arena starts at s2 + 1024 */
     addi    a5, s2, STUB_CRASH_BUF_SIZE
@@ -53,9 +54,8 @@ _start:
     bgeu    a5, t1, .Lstub_oom
     sub     a6, t1, a5              /* ram_size */
 
-    /* Clear crash_ctx->len & initialize per-run bindings (anchors time) */
+    /* Clear crash_ctx->len */
     sw      zero, STUB_CRASH_OFF_LEN(s2)
-    call    itty_oasis32_ext_init
 
     la      a0, _stub_host_ops
     mv      a1, s2                  /* host_ctx = crash_ctx */
@@ -307,4 +307,4 @@ _stub_host_ops:
     .word   _stub_write_stdout
     .word   _stub_write_error
     .word   _stub_yield
-    .word   itty_oasis32_call_ext
+    .word   0                       /* call_ext (dispatched via VmModTable) */

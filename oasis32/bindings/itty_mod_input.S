@@ -13,6 +13,40 @@
 #include "abi/bios_abi.h"
 #include "itty_vm.h"
 
+.macro VM_API_CALL off
+    lw      t0, VM_OFF_API_TABLE(a0)
+    lw      t0, \off(t0)
+    jalr    ra, t0, 0
+.endm
+
+.section .imod_hdr, "a", @progbits
+.balign 4
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_INPUT
+    .half   17
+    .word   _imod_total_size
+    .word   0                       /* init_off */
+    .word   0                       /* state_size */
+    .word   itty_bi_inp_key_read - _imod_base
+    .word   itty_bi_inp_key_try_read - _imod_base
+    .word   itty_bi_inp_key_flush - _imod_base
+    .word   itty_bi_inp_key_state - _imod_base
+    .word   itty_bi_inp_key_to_ascii - _imod_base
+    .word   itty_bi_inp_key_set_repeat - _imod_base
+    .word   itty_bi_inp_key_repeat_delay - _imod_base
+    .word   itty_bi_inp_key_repeat_rate - _imod_base
+    .word   itty_bi_inp_mouse_pos_read - _imod_base
+    .word   itty_bi_inp_mouse_pos_try_read - _imod_base
+    .word   itty_bi_inp_mouse_pos_drain - _imod_base
+    .word   itty_bi_inp_mouse_pos_flush - _imod_base
+    .word   itty_bi_inp_mouse_btn_read - _imod_base
+    .word   itty_bi_inp_mouse_btn_try_read - _imod_base
+    .word   itty_bi_inp_mouse_btn_flush - _imod_base
+    .word   itty_bi_inp_mouse_state - _imod_base
+    .word   itty_bi_inp_mouse_set_pos - _imod_base
+
 .section .rodata.itty_mod_input, "a", @progbits
 _ik_code:       .ascii "code"
 _ik_mods:       .ascii "mods"
@@ -66,7 +100,7 @@ _inp_fill_key_map:
     li      a3, 4
     andi    a4, s1, KEY_EVENT_CODE_MASK
     slli    a4, a4, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifkm_ret
 
     /* mods */
@@ -77,7 +111,7 @@ _inp_fill_key_map:
     srli    a4, s1, KEY_EVENT_MOD_SHIFT
     andi    a4, a4, 0xFF
     slli    a4, a4, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifkm_ret
 
     /* down */
@@ -91,7 +125,7 @@ _inp_fill_key_map:
     beqz    t0, 1f
     li      a4, ITTY_VAL_TRUE
 1:
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifkm_ret
 
     /* repeat */
@@ -105,7 +139,7 @@ _inp_fill_key_map:
     beqz    t0, 2f
     li      a4, ITTY_VAL_TRUE
 2:
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
 
 .Lifkm_ret:
     lw      s1, 20(sp)
@@ -138,7 +172,7 @@ _inp_fill_mpos_map:
     slli    a4, a2, 1
     la      a2, _ik_x
     li      a3, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmp_ret
 
     /* y */
@@ -147,7 +181,7 @@ _inp_fill_mpos_map:
     la      a2, _ik_y
     li      a3, 1
     slli    a4, s1, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmp_ret
 
     /* dx */
@@ -156,7 +190,7 @@ _inp_fill_mpos_map:
     la      a2, _ik_dx
     li      a3, 2
     slli    a4, s2, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmp_ret
 
     /* dy */
@@ -165,7 +199,7 @@ _inp_fill_mpos_map:
     la      a2, _ik_dy
     li      a3, 2
     slli    a4, s3, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmp_ret
 
     /* dwheel */
@@ -174,7 +208,7 @@ _inp_fill_mpos_map:
     la      a2, _ik_dwheel
     li      a3, 6
     slli    a4, s4, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
 
 .Lifmp_ret:
     lw      s4, 24(sp)
@@ -209,7 +243,7 @@ _inp_fill_mbtn_map:
     li      a3, 3
     andi    a4, s1, MOUSE_EVENT_BTN_MASK
     slli    a4, a4, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmb_ret
 
     /* state */
@@ -220,7 +254,7 @@ _inp_fill_mbtn_map:
     srli    a4, s1, MOUSE_EVENT_STATE_SHIFT
     andi    a4, a4, 0xFF
     slli    a4, a4, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmb_ret
 
     /* down */
@@ -234,7 +268,7 @@ _inp_fill_mbtn_map:
     beqz    t0, 1f
     li      a4, ITTY_VAL_TRUE
 1:
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmb_ret
 
     /* x */
@@ -243,7 +277,7 @@ _inp_fill_mbtn_map:
     la      a2, _ik_x
     li      a3, 1
     slli    a4, s2, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lifmb_ret
 
     /* y */
@@ -252,7 +286,7 @@ _inp_fill_mbtn_map:
     la      a2, _ik_y
     li      a3, 1
     slli    a4, s3, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
 
 .Lifmb_ret:
     lw      s3, 12(sp)
@@ -391,8 +425,10 @@ itty_bi_inp_key_state:
     mv      s0, a0                  /* vm */
     mv      s1, t1                  /* out_vec */
 
+    lw      t0, VM_OFF_API_TABLE(s0)
+    lw      t0, VM_API_OFF_VEC_CLEAR(t0)
     mv      a0, s1
-    call    itty_vec_clear
+    jalr    ra, t0, 0
 
     mv      a0, sp
     li      a7, BIOS_KEYBOARD_STATE
@@ -407,7 +443,7 @@ itty_bi_inp_key_state:
     slli    a2, a2, 1               /* keycode fixnum */
     mv      a0, s0
     mv      a1, s1
-    call    itty_vec_push
+    VM_API_CALL VM_API_OFF_VEC_PUSH
     bnez    a1, .Liks_err
     mv      s1, a0                  /* updated vec */
     addi    s4, s4, 1
@@ -811,7 +847,7 @@ itty_bi_inp_mouse_state:
     mv      a1, s1
     la      a2, _ik_buttons
     li      a3, 7
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lims_err
 
     mv      a1, a0
@@ -819,7 +855,7 @@ itty_bi_inp_mouse_state:
     la      a2, _ik_x
     li      a3, 1
     slli    a4, s2, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lims_err
 
     mv      a1, a0
@@ -827,7 +863,7 @@ itty_bi_inp_mouse_state:
     la      a2, _ik_y
     li      a3, 1
     slli    a4, s3, 1
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lims_err
     li      a0, ITTY_VAL_NULL
     j       .Lims_ret

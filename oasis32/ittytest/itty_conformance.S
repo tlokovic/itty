@@ -60,7 +60,29 @@ conf_host_ops:
     .word   _conf_write_stdout
     .word   0
     .word   _conf_yield
-    .word   itty_oasis32_call_ext
+    .word   0                       /* call_ext (dispatched via VmModTable) */
+
+_conf_str_lib:      .asciz "lib"
+_conf_str_itty:     .asciz "itty"
+_conf_imod_time:    .asciz "time.imod"
+_conf_imod_file:    .asciz "file.imod"
+_conf_imod_dos:     .asciz "dos.imod"
+_conf_imod_video:   .asciz "video.imod"
+_conf_imod_input:   .asciz "input.imod"
+_conf_imod_misc:    .asciz "misc.imod"
+_conf_imod_draw:    .asciz "draw.imod"
+_conf_imod_rng:     .asciz "rng.imod"
+.balign 4
+_conf_imod_names:
+    .word   0
+    .word   _conf_imod_time
+    .word   _conf_imod_file
+    .word   _conf_imod_dos
+    .word   _conf_imod_video
+    .word   _conf_imod_input
+    .word   _conf_imod_misc
+    .word   _conf_imod_draw
+    .word   _conf_imod_rng
 
 .section .text.itty_conformance, "ax", @progbits
 
@@ -187,6 +209,136 @@ _oafs_read_file_lba:
     addi    sp, sp, 32
     ret
 .size _oafs_read_file_lba, . - _oafs_read_file_lba
+
+
+/* ----------------------------------------------------------------------------
+ * _conf_bundle_imods(a0 = itbc_src, a1 = dst_buf, a2 = dst_cap)
+ *   -> (a0 = ram_base, a1 = err, a2 = used_file)
+ *   Copies ITBC to `dst_buf`, aligns to 16 B, and loads any required
+ *   `/lib/itty/<name>.imod` files from `conf_oafs_disk` right after it.
+ * ---------------------------------------------------------------------------- */
+.type   _conf_bundle_imods, @function
+_conf_bundle_imods:
+    addi    sp, sp, -80
+    sw      ra, 76(sp)
+    sw      s0, 72(sp)
+    sw      s1, 68(sp)
+    sw      s2, 64(sp)
+    sw      s3, 60(sp)
+    sw      s4, 56(sp)
+    sw      s5, 52(sp)
+    sw      s6, 48(sp)
+    sw      s7, 44(sp)
+    /* 0(sp)..15(sp) = lib_dir (16B), 16(sp)..31(sp) = itty_dir (16B) */
+
+    mv      s0, a0                  /* itbc_src */
+    mv      s1, a1                  /* dst_buf */
+    add     s2, a1, a2              /* dst_end */
+    li      s7, 0                   /* used_file = 0 */
+
+    /* Copy ITBC (4B-aligned total_size) to dst_buf */
+    lw      t0, ITBC_HDR_OFF_TOTAL_SIZE(s0)
+    addi    t1, t0, 15
+    andi    t1, t1, -16             /* aligned_itbc_sz */
+    add     s3, s1, t1              /* s3 = cur (first imod / ram_base) */
+    bgtu    s3, s2, .Lcbi_err
+
+    mv      t2, s0
+    mv      t3, s1
+    add     t4, s0, t0
+.Lcbi_cpy:
+    bgeu    t2, t4, .Lcbi_pad
+    lw      t5, 0(t2)
+    sw      t5, 0(t3)
+    addi    t2, t2, 4
+    addi    t3, t3, 4
+    j       .Lcbi_cpy
+.Lcbi_pad:
+    bgeu    t3, s3, .Lcbi_chk
+    sw      zero, 0(t3)
+    addi    t3, t3, 4
+    j       .Lcbi_pad
+
+.Lcbi_chk:
+    lw      s4, ITBC_HDR_OFF_NUM_EXT_MODS(s1)
+    beqz    s4, .Lcbi_ok
+
+    /* Open /lib/itty on conf_oafs_disk */
+    la      a0, conf_oafs_disk
+    mv      a1, sp                  /* root_dir -> 0(sp) */
+    call    oafs_file_open_root
+    bltz    a0, .Lcbi_err
+    mv      a0, sp
+    addi    a1, sp, 16              /* lib_dir -> 16(sp) */
+    la      a2, _conf_str_lib
+    call    oafs_dir_open
+    bltz    a0, .Lcbi_err
+    addi    a0, sp, 16
+    mv      a1, sp                  /* itty_dir -> 0(sp) */
+    la      a2, _conf_str_itty
+    call    oafs_dir_open
+    bltz    a0, .Lcbi_err
+
+    lw      t0, ITBC_HDR_OFF_EXT_MODS_OFF(s1)
+    add     s5, s1, t0              /* ext_mod_ids ptr */
+    li      s6, 0                   /* i */
+.Lcbi_loop:
+    bgeu    s6, s4, .Lcbi_ok
+    add     t0, s5, s6
+    lbu     t0, 0(t0)               /* mod_id */
+    li      t1, ITTY_MOD_FILE
+    bne     t0, t1, .Lcbi_not_file
+    li      s7, 1
+.Lcbi_not_file:
+    beqz    t0, .Lcbi_err
+    li      t1, ITTY_MOD_RNG
+    bgtu    t0, t1, .Lcbi_err
+
+    la      t1, _conf_imod_names
+    slli    t2, t0, 2
+    add     t1, t1, t2
+    lw      a2, 0(t1)               /* "<name>.imod" */
+    mv      a0, sp                  /* itty_dir */
+    la      a1, conf_oafs_file
+    call    oafs_dir_open
+    bltz    a0, .Lcbi_err
+
+    la      a0, conf_oafs_file
+    call    oafs_file_stat
+    bltz    a0, .Lcbi_err
+    sub     t0, s2, s3              /* remaining space */
+    bgtu    a1, t0, .Lcbi_err
+    mv      a2, a1                  /* size */
+    la      a0, conf_oafs_file
+    mv      a1, s3
+    call    oafs_file_read
+    bltz    a0, .Lcbi_err
+    add     s3, s3, a0
+    addi    s6, s6, 1
+    j       .Lcbi_loop
+
+.Lcbi_ok:
+    mv      a0, s3                  /* ram_base */
+    li      a1, ITTY_ERR_OK
+    mv      a2, s7                  /* used_file */
+    j       .Lcbi_ret
+.Lcbi_err:
+    li      a0, 0
+    li      a1, ITTY_ERR_LOAD
+    li      a2, 0
+.Lcbi_ret:
+    lw      s7, 44(sp)
+    lw      s6, 48(sp)
+    lw      s5, 52(sp)
+    lw      s4, 56(sp)
+    lw      s3, 60(sp)
+    lw      s2, 64(sp)
+    lw      s1, 68(sp)
+    lw      s0, 72(sp)
+    lw      ra, 76(sp)
+    addi    sp, sp, 80
+    ret
+.size _conf_bundle_imods, . - _conf_bundle_imods
 
 
 /* ----------------------------------------------------------------------------
@@ -421,6 +573,8 @@ _run_one_conformance_test:
     sw      ra, 28(sp)
     sw      s0, 24(sp)
     sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
 
     /* Reset stdout capture */
     la      t0, conf_act_out_len
@@ -438,30 +592,43 @@ _run_one_conformance_test:
     call    itty_compile
     bnez    a1, .Lroct_comp_err
 
+    /* Copy ITBC + any required /lib/itty/<name>.imod into comp_test_scratch */
+    la      a0, comp_test_out
+    la      a1, comp_test_scratch
+    li      a2, 98304
+    call    _conf_bundle_imods      /* -> (a0 = ram_base, a1 = err, a2 = used_file) */
+    bnez    a1, .Lroct_bundle_err
+    mv      s2, a0                  /* ram_base */
+    mv      s3, a2                  /* used_file flag */
+
     /* Run VM inside isolated /tmp/ittytest_work */
     la      a0, _str_work_dir
     li      a7, DOS_SET_CWD
     ecall
-    call    itty_oasis32_ext_init
     la      a0, conf_host_ops
     la      a1, conf_files
-    la      a2, comp_test_out
+    la      a2, comp_test_scratch   /* ITBC + bundled .imods */
     la      t0, conf_argc
     lw      a3, 0(t0)
     la      a4, conf_argv
-    la      a5, comp_test_scratch
-    li      a6, 98304
+    mv      a5, s2                  /* ram_base */
+    la      t0, comp_test_scratch
+    li      t1, 98304
+    add     t0, t0, t1
+    sub     a6, t0, s2              /* ram_size */
     call    itty_vm_run
     mv      s0, a0                  /* actual_rc */
 
-    /* Restore DOS CWD and wipe /tmp/ittytest_work if file module was used */
+    /* Restore DOS CWD and wipe /tmp/ittytest_work if file module was imported */
     la      a0, conf_cwd_buf
     li      a7, DOS_SET_CWD
     ecall
-    call    itty_mod_file_was_used
-    beqz    a0, .Lroct_check
-    call    itty_mod_file_init
+    beqz    s3, .Lroct_check
     call    _conf_reset_work_dir
+    j       .Lroct_check
+
+.Lroct_bundle_err:
+    mv      s0, a1                  /* actual_rc = load err */
     j       .Lroct_check
 
 .Lroct_comp_err:
@@ -534,6 +701,8 @@ _run_one_conformance_test:
     li      a7, DOS_SYS_YIELD
     ecall
 
+    lw      s3, 12(sp)
+    lw      s2, 16(sp)
     lw      s1, 20(sp)
     lw      s0, 24(sp)
     lw      ra, 28(sp)

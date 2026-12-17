@@ -86,13 +86,10 @@ function(itty_add_imod NAME)
         COMMAND "${CMAKE_OBJCOPY}" -Obinary
             "$<TARGET_FILE:${_elf_target}>"
             "${_imod_out}"
-        COMMAND "${CMAKE_OBJDUMP}" -d -S
-            "$<TARGET_FILE:${_elf_target}>"
-            > "${_dis_out}"
         COMMAND "${Python3_EXECUTABLE}" "${ITTY_IMOD_VERIFY_PY}"
             "$<TARGET_FILE:${_elf_target}>"
             "${_imod_out}"
-        BYPRODUCTS "${_imod_out}" "${_dis_out}" "${_map_out}"
+        BYPRODUCTS "${_imod_out}" "${_map_out}"
         COMMENT "Flattening and verifying ${NAME}.imod"
         VERBATIM
     )

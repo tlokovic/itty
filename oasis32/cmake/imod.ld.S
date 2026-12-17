@@ -38,12 +38,13 @@ SECTIONS
     .data : ALIGN(4)
     {
         *(.data .data.* .sdata .sdata.*)
-        . = ALIGN(16);
     }
 
-    /* Ensure the flat binary ends on a 16-byte boundary even if .data is empty */
+    /* Emit real zero-padded bytes to guarantee flat binary is 16-byte aligned */
     .imod_pad :
     {
+        FILL(0x00);
+        BYTE(0x00);
         . = ALIGN(16);
         _imod_total_size = .;
     }

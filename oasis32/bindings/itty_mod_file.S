@@ -42,14 +42,55 @@
 #define FSLOT_SIZE              24
 #define FILE_GEN_MASK           0x03FFFFFF
 
+/* Pre-heap zeroed module state layout (carved by itty_vm_load_imods) */
+#define FSTATE_OFF_READY        0
+#define FSTATE_OFF_DISK         4
+#define FSTATE_OFF_SLOTS        (4 + OAFS_DISK_SIZE)
+#define FILE_STATE_SIZE         (FSTATE_OFF_SLOTS + FILE_MAX_FDS * FSLOT_SIZE)
+
+.macro VM_API_CALL off
+    lw      t0, VM_OFF_API_TABLE(a0)
+    lw      t0, \off(t0)
+    jalr    ra, t0, 0
+.endm
+
+.section .imod_hdr, "a", @progbits
+.balign 4
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_FILE
+    .half   20
+    .word   _imod_total_size
+    .word   itty_mod_file_init - _imod_base
+    .word   FILE_STATE_SIZE
+    .word   itty_bi_file_err_str - _imod_base
+    .word   itty_bi_file_open - _imod_base
+    .word   itty_bi_file_create - _imod_base
+    .word   itty_bi_file_close - _imod_base
+    .word   itty_bi_file_read_into - _imod_base
+    .word   itty_bi_file_write - _imod_base
+    .word   itty_bi_file_seek - _imod_base
+    .word   itty_bi_file_tell - _imod_base
+    .word   itty_bi_file_truncate - _imod_base
+    .word   itty_bi_file_read_all - _imod_base
+    .word   itty_bi_file_read_all_into - _imod_base
+    .word   itty_bi_file_write_all - _imod_base
+    .word   itty_bi_file_append_all - _imod_base
+    .word   itty_bi_file_stat - _imod_base
+    .word   itty_bi_file_listdir - _imod_base
+    .word   itty_bi_file_mkdir - _imod_base
+    .word   itty_bi_file_remove - _imod_base
+    .word   itty_bi_file_move - _imod_base
+    .word   itty_bi_file_getcwd - _imod_base
+    .word   itty_bi_file_chdir - _imod_base
+
 /* ----------------------------------------------------------------------------
- * Module State in `.data` (ZERO `.bss`)
+ * Module State Pointer (4 B in `.data`; actual 1428 B state is carved pre-heap)
  * ---------------------------------------------------------------------------- */
 .section .data.itty_mod_file, "aw", @progbits
 .balign 4
-_file_disk_ready:   .word 0
-_file_oafs_disk:    .space OAFS_DISK_SIZE, 0
-_file_slots:        .space (FILE_MAX_FDS * FSLOT_SIZE), 0
+g_file_state_ptr:   .word 0
 
 /* ----------------------------------------------------------------------------
  * Error Strings Table
@@ -76,20 +117,20 @@ _fstr_size_key:     .ascii "size"
 
 .balign 4
 _fstr_err_tbl:
-    .word   _fstr_ok            /*  0 */
-    .word   _fstr_io            /* -1 */
-    .word   _fstr_not_found     /* -2 */
-    .word   _fstr_exists        /* -3 */
-    .word   _fstr_is_dir        /* -4 */
-    .word   _fstr_not_dir       /* -5 */
-    .word   _fstr_not_empty     /* -6 */
-    .word   _fstr_no_space      /* -7 */
-    .word   _fstr_read_only     /* -8 */
-    .word   _fstr_no_device     /* -9 */
-    .word   _fstr_too_many      /* -10 */
-    .word   _fstr_busy          /* -11 */
-    .word   _fstr_bad_fd        /* -12 */
-    .word   _fstr_invalid       /* -13 */
+    .word   _fstr_ok - _imod_base            /*  0 */
+    .word   _fstr_io - _imod_base            /* -1 */
+    .word   _fstr_not_found - _imod_base     /* -2 */
+    .word   _fstr_exists - _imod_base        /* -3 */
+    .word   _fstr_is_dir - _imod_base        /* -4 */
+    .word   _fstr_not_dir - _imod_base       /* -5 */
+    .word   _fstr_not_empty - _imod_base     /* -6 */
+    .word   _fstr_no_space - _imod_base      /* -7 */
+    .word   _fstr_read_only - _imod_base     /* -8 */
+    .word   _fstr_no_device - _imod_base     /* -9 */
+    .word   _fstr_too_many - _imod_base      /* -10 */
+    .word   _fstr_busy - _imod_base          /* -11 */
+    .word   _fstr_bad_fd - _imod_base        /* -12 */
+    .word   _fstr_invalid - _imod_base       /* -13 */
 
 
 /* ============================================================================
@@ -97,15 +138,20 @@ _fstr_err_tbl:
  * ============================================================================ */
 
 /* ----------------------------------------------------------------------------
- * itty_mod_file_init() — reset disk state & invalidate all 16 FD slots
+ * itty_mod_file_init(a0 = vm, a1 = state_ptr) — bind state & reset FD slots
  * ---------------------------------------------------------------------------- */
 .section .text.itty_mod_file_init, "ax", @progbits
 .global itty_mod_file_init
 .type   itty_mod_file_init, @function
 itty_mod_file_init:
-    la      t0, _file_disk_ready
-    sw      zero, 0(t0)
-    la      t0, _file_slots
+    la      t0, g_file_state_ptr
+    sw      a1, 0(t0)
+_file_reset_state:
+    la      t0, g_file_state_ptr
+    lw      t0, 0(t0)
+    sw      zero, FSTATE_OFF_READY(t0)
+    li      t3, FSTATE_OFF_SLOTS
+    add     t0, t0, t3
     li      t1, FILE_MAX_FDS
     li      t4, FILE_GEN_MASK
 .Lmfi_loop:
@@ -122,19 +168,6 @@ itty_mod_file_init:
     bnez    t1, .Lmfi_loop
     ret
 .size itty_mod_file_init, . - itty_mod_file_init
-
-
-/* ----------------------------------------------------------------------------
- * itty_mod_file_was_used() -> a0 = 1 if disk was opened since init, else 0
- * ---------------------------------------------------------------------------- */
-.section .text.itty_mod_file_was_used, "ax", @progbits
-.global itty_mod_file_was_used
-.type   itty_mod_file_was_used, @function
-itty_mod_file_was_used:
-    la      t0, _file_disk_ready
-    lw      a0, 0(t0)
-    ret
-.size itty_mod_file_was_used, . - itty_mod_file_was_used
 
 
 /* ----------------------------------------------------------------------------
@@ -188,24 +221,26 @@ _file_ensure_disk:
     andi    t0, a0, DISK_STATUS_READY
     beqz    t0, .Lfed_removed
 
-    la      t1, _file_disk_ready
-    lw      t2, 0(t1)
+    la      t1, g_file_state_ptr
+    lw      t1, 0(t1)
+    lw      t2, FSTATE_OFF_READY(t1)
     bnez    t2, .Lfed_ok
 
-    la      a0, _file_oafs_disk
+    addi    a0, t1, FSTATE_OFF_DISK
     li      a1, DOS_USER_FS_SUPER_LBA
     call    oafs_disk_open
     bltz    a0, .Lfed_err
 
-    la      t1, _file_disk_ready
+    la      t1, g_file_state_ptr
+    lw      t1, 0(t1)
     li      t2, 1
-    sw      t2, 0(t1)
+    sw      t2, FSTATE_OFF_READY(t1)
 .Lfed_ok:
     li      a0, FILE_OK
     j       .Lfed_ret
 
 .Lfed_removed:
-    call    itty_mod_file_init
+    call    _file_reset_state
     li      a0, FILE_ERR_NO_DEVICE
     j       .Lfed_ret
 
@@ -254,7 +289,7 @@ _file_make_str:
 
     mv      a1, s1
     li      a2, 0
-    call    itty_str_new
+    VM_API_CALL VM_API_OFF_STR_NEW
     bnez    a1, .Lfms_ret
     beqz    s1, .Lfms_ret
 
@@ -289,7 +324,10 @@ _file_lookup_fd:
     srli    t1, a0, 4               /* expected gen */
     li      t2, FSLOT_SIZE
     mul     t0, t0, t2
-    la      t2, _file_slots
+    la      t2, g_file_state_ptr
+    lw      t2, 0(t2)
+    li      t3, FSTATE_OFF_SLOTS
+    add     t2, t2, t3
     add     t0, t2, t0
     lw      t3, FSLOT_OFF_ACTIVE(t0)
     beqz    t3, .Lflf_bad
@@ -309,7 +347,10 @@ _file_lookup_fd:
 .section .text._file_alloc_slot, "ax", @progbits
 .type   _file_alloc_slot, @function
 _file_alloc_slot:
-    la      t0, _file_slots
+    la      t0, g_file_state_ptr
+    lw      t0, 0(t0)
+    li      t1, FSTATE_OFF_SLOTS
+    add     t0, t0, t1
     li      t1, 0
     li      t2, FILE_MAX_FDS
 .Lfas_loop:
@@ -334,7 +375,10 @@ _file_alloc_slot:
 .section .text._file_has_alias, "ax", @progbits
 .type   _file_has_alias, @function
 _file_has_alias:
-    la      t0, _file_slots
+    la      t0, g_file_state_ptr
+    lw      t0, 0(t0)
+    li      t1, FSTATE_OFF_SLOTS
+    add     t0, t0, t1
     li      t1, FILE_MAX_FDS
 .Lfha_loop:
     beq     t0, a1, .Lfha_next
@@ -433,7 +477,9 @@ _file_walk_parent:
     mv      s1, a1                  /* out_parent_dir */
     mv      s2, a2                  /* out_leaf_48 */
 
-    la      a0, _file_oafs_disk
+    la      a0, g_file_state_ptr
+    lw      a0, 0(a0)
+    addi    a0, a0, FSTATE_OFF_DISK
     mv      a1, s1
     call    oafs_file_open_root
     bltz    a0, .Lfwp_oafs_err
@@ -568,6 +614,8 @@ itty_bi_file_err_str:
     slli    t2, t2, 2
     add     t4, t4, t2
     lw      a1, 0(t4)
+    la      t0, _imod_base
+    add     a1, a1, t0
     j       .Lfes_len
 .Lfes_unk:
     la      a1, _fstr_unknown
@@ -848,7 +896,7 @@ itty_bi_file_read_into:
     mv      a0, s0
     mv      a1, s2
     mv      a2, s3
-    call    itty_str_reserve
+    VM_API_CALL VM_API_OFF_STR_RESERVE
     bnez    a1, .Lfri_vm_err
     mv      s2, a0                  /* updated buf */
 
@@ -1192,7 +1240,7 @@ itty_bi_file_read_all:
     mv      a0, s0
     mv      a1, s2
     li      a2, 0
-    call    itty_str_new
+    VM_API_CALL VM_API_OFF_STR_NEW
     bnez    a1, .Lfra_vm_err
     mv      s1, a0                  /* new Str */
     beqz    s2, .Lfra_ok
@@ -1283,7 +1331,7 @@ itty_bi_file_read_all_into:
     mv      a0, s0
     mv      a1, s2
     mv      a2, s3
-    call    itty_str_reserve
+    VM_API_CALL VM_API_OFF_STR_RESERVE
     bnez    a1, .Lfrai_vm_err
     mv      s2, a0
 
@@ -1515,7 +1563,7 @@ itty_bi_file_stat:
 
 .Lfst_mkmap:
     mv      a0, s0
-    call    itty_map_new
+    VM_API_CALL VM_API_OFF_MAP_NEW
     bnez    a1, .Lfst_vm_err
 
     mv      a1, a0                  /* map */
@@ -1526,7 +1574,7 @@ itty_bi_file_stat:
     beqz    s1, 1f
     li      a4, ITTY_VAL_TRUE
 1:
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lfst_vm_err
 
     mv      a1, a0                  /* map */
@@ -1534,7 +1582,7 @@ itty_bi_file_stat:
     la      a2, _fstr_size_key
     li      a3, 4
     slli    a4, s2, 1               /* size fixnum */
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lfst_vm_err
     j       .Lfst_ret
 
@@ -1596,7 +1644,7 @@ itty_bi_file_listdir:
 
     mv      a0, s0
     li      a1, 0
-    call    itty_vec_new
+    VM_API_CALL VM_API_OFF_VEC_NEW
     bnez    a1, .Lfld_vm_err
     sw      a0, ITTY_GC_OFF_SCRATCH3(s0)    /* root vec across loop */
 
@@ -1630,7 +1678,7 @@ itty_bi_file_listdir:
     mv      a2, a0                  /* name Str */
     mv      a0, s0
     lw      a1, ITTY_GC_OFF_SCRATCH3(s0)
-    call    itty_vec_push
+    VM_API_CALL VM_API_OFF_VEC_PUSH
     bnez    a1, .Lfld_vm_err_clr
     sw      a0, ITTY_GC_OFF_SCRATCH3(s0)
     j       .Lfld_loop

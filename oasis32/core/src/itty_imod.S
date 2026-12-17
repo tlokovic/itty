@@ -26,9 +26,9 @@ itty_vm_imods_end:
     bne     t0, t1, .Lime_err
 
     lw      t0, ITBC_HDR_OFF_TOTAL_SIZE(a0)
-    add     t2, a0, t0
-    addi    t2, t2, 15
-    andi    t2, t2, -16                 /* t2 = first imod (16B-aligned) */
+    addi    t0, t0, 15
+    andi    t0, t0, -16
+    add     t2, a0, t0                  /* t2 = first imod (itbc + align16(sz)) */
     bgtu    t2, a1, .Lime_err
 
     lw      t3, ITBC_HDR_OFF_NUM_EXT_MODS(a0)
@@ -98,11 +98,11 @@ itty_vm_load_imods:
     mv      s2, a2                      /* ram_end */
     mv      s3, t0                      /* num_ext_mods */
 
-    /* First imod starts at align16(itbc_blob + itbc_total_size) */
+    /* First imod starts at itbc_blob + align16(itbc_total_size) */
     lw      t0, ITBC_HDR_OFF_TOTAL_SIZE(s0)
-    add     s4, s0, t0
-    addi    s4, s4, 15
-    andi    s4, s4, -16                 /* s4 = imods_start */
+    addi    t0, t0, 15
+    andi    t0, t0, -16
+    add     s4, s0, t0                  /* s4 = imods_start */
 
     /* Pass 1: validate every .imod header and find max_mod_id */
     mv      t0, s4                      /* cursor */

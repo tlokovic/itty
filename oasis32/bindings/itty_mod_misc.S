@@ -14,6 +14,46 @@
 
 #define MISC_MASK30             0x3FFFFFFF
 
+.macro VM_API_CALL off
+    lw      t0, VM_OFF_API_TABLE(a0)
+    lw      t0, \off(t0)
+    jalr    ra, t0, 0
+.endm
+
+.section .imod_hdr, "a", @progbits
+.balign 4
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_MISC
+    .half   19
+    .word   _imod_total_size
+    .word   0                       /* init_off */
+    .word   0                       /* state_size */
+    /* audio (0..1) */
+    .word   itty_bi_audio_tone - _imod_base
+    .word   itty_bi_audio_stop - _imod_base
+    /* led (2..3) */
+    .word   itty_bi_led_write - _imod_base
+    .word   itty_bi_led_read - _imod_base
+    /* sys (4..9) */
+    .word   itty_bi_sys_bios_version - _imod_base
+    .word   itty_bi_sys_dos_version - _imod_base
+    .word   itty_bi_sys_restart - _imod_base
+    .word   itty_bi_sys_gc - _imod_base
+    .word   itty_bi_sys_heap_free - _imod_base
+    .word   itty_bi_sys_heap_used - _imod_base
+    /* serial (10..18) */
+    .word   itty_bi_ser_read_byte - _imod_base
+    .word   itty_bi_ser_try_read_byte - _imod_base
+    .word   itty_bi_ser_write_byte - _imod_base
+    .word   itty_bi_ser_try_write_byte - _imod_base
+    .word   itty_bi_ser_try_read_into - _imod_base
+    .word   itty_bi_ser_write - _imod_base
+    .word   itty_bi_ser_try_write - _imod_base
+    .word   itty_bi_ser_get_stats - _imod_base
+    .word   itty_bi_ser_reset_stats - _imod_base
+
 .section .rodata.itty_mod_misc, "a", @progbits
 _sk_rx_bytes:       .ascii "rx_bytes"
 _sk_tx_bytes:       .ascii "tx_bytes"
@@ -24,12 +64,12 @@ _sk_boot_retries:   .ascii "boot_retries"
 
 .balign 4
 _ser_stat_keys:
-    .word   _sk_rx_bytes,     8
-    .word   _sk_tx_bytes,     8
-    .word   _sk_rx_overrun,   10
-    .word   _sk_rx_framing,   10
-    .word   _sk_rx_break,     8
-    .word   _sk_boot_retries, 12
+    .word   _sk_rx_bytes - _imod_base,     8
+    .word   _sk_tx_bytes - _imod_base,     8
+    .word   _sk_rx_overrun - _imod_base,   10
+    .word   _sk_rx_framing - _imod_base,   10
+    .word   _sk_rx_break - _imod_base,     8
+    .word   _sk_boot_retries - _imod_base, 12
 
 
 /* ============================================================================
@@ -187,7 +227,7 @@ itty_bi_sys_gc:
     bnez    a3, .Lsgc_call
     addi    sp, sp, -16
     sw      ra, 12(sp)
-    call    itty_gc_collect         /* a0 == vm == gc_ctx */
+    VM_API_CALL VM_API_OFF_GC_COLLECT   /* a0 == vm == gc_ctx */
     li      a0, ITTY_VAL_NULL
     li      a1, ITTY_ERR_OK
     lw      ra, 12(sp)
@@ -346,7 +386,7 @@ itty_bi_ser_try_read_into:
     mv      s1, t2                  /* max_len */
     mv      a1, t1                  /* buf */
     mv      a2, s1
-    call    itty_str_reserve
+    VM_API_CALL VM_API_OFF_STR_RESERVE
     bnez    a1, .Lstri_err
     mv      s0, a0                  /* updated buf */
 
@@ -538,9 +578,11 @@ itty_bi_ser_get_stats:
     slli    a4, a4, 1               /* 30-bit fixnum */
     mv      a0, s0
     mv      a1, s1
-    lw      a2, 0(s3)               /* key ptr */
+    lw      a2, 0(s3)               /* key offset from _imod_base */
+    la      t0, _imod_base
+    add     a2, a2, t0              /* key ptr */
     lw      a3, 4(s3)               /* key len */
-    call    itty_map_set_raw_str
+    VM_API_CALL VM_API_OFF_MAP_SET_RAW_STR
     bnez    a1, .Lsgs_err
     mv      s1, a0                  /* updated map */
     addi    s3, s3, 8

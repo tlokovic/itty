@@ -438,16 +438,12 @@ _crc32_update:
 .section .text._ittyc_read_file, "ax", @progbits
 .type   _ittyc_read_file, @function
 _ittyc_read_file:
-    addi    sp, sp, -48
-    sw      ra, 44(sp)
-    sw      s0, 40(sp)
-    sw      s1, 36(sp)
-    sw      s2, 32(sp)
-    sw      s3, 28(sp)
-    sw      s4, 24(sp)
-    sw      s5, 20(sp)
-    sw      s6, 16(sp)
-    sw      s7, 12(sp)
+    addi    sp, sp, -32
+    sw      ra, 28(sp)
+    sw      s0, 24(sp)
+    sw      s1, 20(sp)
+    sw      s2, 16(sp)
+    sw      s3, 12(sp)
 
     mv      s0, a0                  /* disk */
     mv      s1, a1                  /* path cursor */

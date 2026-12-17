@@ -21,6 +21,54 @@
 #define GFX_FLAG_READ           1
 #define GFX_FLAG_CHECK_ATTR     2
 
+.section .imod_hdr, "a", @progbits
+.balign 4
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_VIDEO
+    .half   37
+    .word   _imod_total_size
+    .word   0                       /* init_off */
+    .word   0                       /* state_size */
+    .word   itty_bi_gfx_frame_count - _imod_base
+    .word   itty_bi_gfx_wait_vsync - _imod_base
+    .word   itty_bi_gfx_get_ctrl - _imod_base
+    .word   itty_bi_gfx_set_ctrl - _imod_base
+    .word   itty_bi_gfx_fb_clear - _imod_base
+    .word   itty_bi_gfx_fb_write_range - _imod_base
+    .word   itty_bi_gfx_fb_read_range - _imod_base
+    .word   itty_bi_gfx_fb_write_rect - _imod_base
+    .word   itty_bi_gfx_fb_read_rect - _imod_base
+    .word   itty_bi_gfx_text_write_range - _imod_base
+    .word   itty_bi_gfx_text_read_range - _imod_base
+    .word   itty_bi_gfx_text_write_rect - _imod_base
+    .word   itty_bi_gfx_text_read_rect - _imod_base
+    .word   itty_bi_gfx_attr_write_range - _imod_base
+    .word   itty_bi_gfx_attr_read_range - _imod_base
+    .word   itty_bi_gfx_attr_write_rect - _imod_base
+    .word   itty_bi_gfx_attr_read_rect - _imod_base
+    .word   itty_bi_gfx_font_write - _imod_base
+    .word   itty_bi_gfx_font_read - _imod_base
+    .word   itty_bi_gfx_font_reset - _imod_base
+    .word   itty_bi_gfx_text_clear - _imod_base
+    .word   itty_bi_gfx_text_putc - _imod_base
+    .word   itty_bi_gfx_text_puts - _imod_base
+    .word   itty_bi_gfx_text_set_cursor - _imod_base
+    .word   itty_bi_gfx_text_cursor_col - _imod_base
+    .word   itty_bi_gfx_text_cursor_row - _imod_base
+    .word   itty_bi_gfx_text_set_cursor_state - _imod_base
+    .word   itty_bi_gfx_text_scroll_up - _imod_base
+    .word   itty_bi_gfx_text_scroll_down - _imod_base
+    .word   itty_bi_gfx_text_set_attr - _imod_base
+    .word   itty_bi_gfx_text_get_attr - _imod_base
+    .word   itty_bi_gfx_sprite_set - _imod_base
+    .word   itty_bi_gfx_sprite_move - _imod_base
+    .word   itty_bi_gfx_sprite_disable - _imod_base
+    .word   itty_bi_gfx_sprite_disable_all - _imod_base
+    .word   itty_bi_gfx_sprite_pat_write - _imod_base
+    .word   itty_bi_gfx_sprite_pat_read - _imod_base
+
 /* ============================================================================
  * Shared Internal Helpers
  * ============================================================================ */

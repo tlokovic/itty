@@ -20,42 +20,64 @@
 
 #define TIME_MASK30             0x3FFFFFFF
 #define TIME_YIELD_STEP_US      16000
+#define TIME_STATE_SIZE         8
 
-.section .data.itty_mod_time, "aw", @progbits
+.section .imod_hdr, "a", @progbits
 .balign 4
-_time_start_lo:     .word 0
-_time_start_hi:     .word 0
+.global _imod_hdr
+_imod_hdr:
+    .word   IMOD_MAGIC
+    .half   ITTY_MOD_TIME
+    .half   5
+    .word   _imod_total_size
+    .word   itty_mod_time_init - _imod_base
+    .word   TIME_STATE_SIZE
+    .word   itty_bi_time_ms - _imod_base
+    .word   itty_bi_time_us - _imod_base
+    .word   itty_bi_time_elapsed - _imod_base
+    .word   itty_bi_time_sleep_ms - _imod_base
+    .word   itty_bi_time_sleep_us - _imod_base
 
 /* ----------------------------------------------------------------------------
- * itty_mod_time_init() — anchor 64-bit start_us from BIOS_TIME_US
+ * itty_mod_time_init(a0 = vm, a1 = state_ptr) — anchor 64-bit start_us
  * ---------------------------------------------------------------------------- */
 .section .text.itty_mod_time_init, "ax", @progbits
 .global itty_mod_time_init
 .type   itty_mod_time_init, @function
 itty_mod_time_init:
+    addi    sp, sp, -16
+    sw      s0, 12(sp)
+    mv      s0, a1                  /* state_ptr (preserved across ecall) */
     li      a7, BIOS_TIME_US
     ecall
-    la      t0, _time_start_lo
-    sw      a0, 0(t0)
-    sw      a1, 4(t0)
+    sw      a0, 0(s0)
+    sw      a1, 4(s0)
+    lw      s0, 12(sp)
+    addi    sp, sp, 16
     ret
 .size itty_mod_time_init, . - itty_mod_time_init
 
 /* ----------------------------------------------------------------------------
- * Internal: _time_delta_us() -> (a0 = delta_lo, a1 = delta_hi)
+ * Internal: _time_delta_us(a0 = vm) -> (a0 = delta_lo, a1 = delta_hi)
  * ---------------------------------------------------------------------------- */
 .section .text._time_delta_us, "ax", @progbits
 .type   _time_delta_us, @function
 _time_delta_us:
+    addi    sp, sp, -16
+    sw      s0, 12(sp)
+    mv      s0, a0                  /* vm (preserved across ecall) */
     li      a7, BIOS_TIME_US
     ecall                           /* a0 = now_lo, a1 = now_hi */
-    la      t0, _time_start_lo
+    lw      t0, VM_OFF_MOD_TABLE(s0)
+    lw      t0, (VM_MODTBL_OFF_ENTRIES + ITTY_MOD_TIME * VM_MODTBL_ENTRY_SIZE + VM_MODTBL_ENTRY_OFF_STATE)(t0)
     lw      t1, 0(t0)               /* start_lo */
     lw      t2, 4(t0)               /* start_hi */
     sltu    t3, a0, t1              /* borrow */
     sub     a0, a0, t1              /* delta_lo */
     sub     a1, a1, t2
     sub     a1, a1, t3              /* delta_hi */
+    lw      s0, 12(sp)
+    addi    sp, sp, 16
     ret
 .size _time_delta_us, . - _time_delta_us
 

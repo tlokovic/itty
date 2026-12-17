@@ -21,6 +21,10 @@ project(itty_oasis32 LANGUAGES C ASM)
 # Oasis32 shared ABI target & bare-metal build helpers
 include("${OASIS32_DIR}/cmake/oasis32.cmake")
 
+if (NOT Python3_EXECUTABLE)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+endif()
+
 # Itty PIC `.imod` native module build helper
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/imod.cmake")
 
@@ -54,25 +58,34 @@ target_compile_options(itty_core PRIVATE
     -g
 )
 
-# Oasis32 hardware/OS bindings (outside pure itty_core; zero .bss for vm_stub)
-add_library(itty_bindings STATIC
-    bindings/itty_ext.S
-    bindings/itty_mod_time.S
-    bindings/itty_mod_file.S
-    bindings/itty_mod_dos.S
-    bindings/itty_mod_video.S
-    bindings/itty_mod_input.S
-    bindings/itty_mod_misc.S
+# PIC `.imod` native extension modules installed under `/lib/itty/`
+itty_add_imod(time
+    SOURCES bindings/itty_mod_time.S
 )
-target_link_libraries(itty_bindings PUBLIC
-    itty_core
-    oasis32_dos_abi
-    oasis32_oafs
+itty_add_imod(file
+    SOURCES bindings/itty_mod_file.S
+    LIBS    oasis32_oafs oasis32_path oasis32_strings
 )
-target_compile_options(itty_bindings PRIVATE
-    -march=rv32imac_zifencei
-    -mabi=ilp32
-    -g
+itty_add_imod(dos
+    SOURCES bindings/itty_mod_dos.S
+)
+itty_add_imod(video
+    SOURCES bindings/itty_mod_video.S
+)
+itty_add_imod(input
+    SOURCES bindings/itty_mod_input.S
+)
+itty_add_imod(misc
+    SOURCES bindings/itty_mod_misc.S
+)
+
+set(ITTY_IMOD_TARGETS
+    time-imod
+    file-imod
+    dos-imod
+    video-imod
+    input-imod
+    misc-imod
 )
 
 # Pre-linked OAEX runtime stub installed at `/lib/itty/vm_stub.bin`
@@ -81,7 +94,6 @@ oasis32_add_dos_executable(itty_vm_stub
 )
 target_link_libraries(itty_vm_stub-oasis32-exe PRIVATE
     itty_core
-    itty_bindings
     oasis32_oafs
 )
 
@@ -118,7 +130,6 @@ oasis32_add_dos_executable(ittytest
 add_dependencies(ittytest-oasis32-exe test_imod-imod)
 target_link_libraries(ittytest-oasis32-exe PRIVATE
     itty_core
-    itty_bindings
     oasis32_test_harness
     oasis32_oafs
     oasis32_glob
@@ -157,7 +168,8 @@ set(_itty_stage_py  "${CMAKE_CURRENT_BINARY_DIR}/stage_itty_installer.py")
 
 file(WRITE "${_itty_stage_py}"
 "import os, shutil, sys\n"
-"stage, ittyc_exe, vm_stub_exe, ittytest_exe, tests_dir_a, tests_dir_b, help_dir_a, help_dir_b = sys.argv[1:9]\n"
+"stage, ittyc_exe, vm_stub_exe, ittytest_exe, build_dir, tests_dir_a, tests_dir_b, help_dir_a, help_dir_b = sys.argv[1:10]\n"
+"imods = sys.argv[10:]\n"
 "if os.path.exists(stage):\n"
 "    shutil.rmtree(stage)\n"
 "for sub in ('bin', 'lib/itty', 'lib/ittytest', 'lib/helpfiles'):\n"
@@ -169,6 +181,8 @@ file(WRITE "${_itty_stage_py}"
 "        f.write(data)\n"
 "shutil.copyfile(ittyc_exe, os.path.join(stage, 'bin', 'ittyc'))\n"
 "shutil.copyfile(vm_stub_exe, os.path.join(stage, 'lib', 'itty', 'vm_stub.bin'))\n"
+"for m in imods:\n"
+"    shutil.copyfile(os.path.join(build_dir, m), os.path.join(stage, 'lib', 'itty', m))\n"
 "shutil.copyfile(ittytest_exe, os.path.join(stage, 'lib', 'ittytest', 'ittytest'))\n"
 "for tdir in (tests_dir_a, tests_dir_b):\n"
 "    if os.path.isdir(tdir):\n"
@@ -188,10 +202,12 @@ add_custom_command(
         "$<TARGET_FILE_DIR:ittyc-oasis32-exe>/ittyc.oasis32-exe"
         "$<TARGET_FILE_DIR:itty_vm_stub-oasis32-exe>/itty_vm_stub.oasis32-exe"
         "$<TARGET_FILE_DIR:ittytest-oasis32-exe>/ittytest.oasis32-exe"
+        "${CMAKE_CURRENT_BINARY_DIR}"
         "${CMAKE_CURRENT_LIST_DIR}/../ittytests"
         "${CMAKE_CURRENT_LIST_DIR}/ittytests"
         "${CMAKE_CURRENT_LIST_DIR}/../helpfiles"
         "${CMAKE_CURRENT_LIST_DIR}/helpfiles"
+        time.imod file.imod dos.imod video.imod input.imod misc.imod
     COMMAND ${Python3_EXECUTABLE} "${OASIS32_DIR}/tools/oasis32_pack.py"
         -r "${_itty_stage_dir}" "${_itty_pack_out}"
     COMMAND ${Python3_EXECUTABLE} -c
@@ -201,6 +217,7 @@ add_custom_command(
         ittyc-oasis32-exe
         itty_vm_stub-oasis32-exe
         ittytest-oasis32-exe
+        ${ITTY_IMOD_TARGETS}
         "${_itty_stage_py}"
         "${OASIS32_UNPACK_EXE}"
         "${OASIS32_DIR}/tools/oasis32_pack.py"

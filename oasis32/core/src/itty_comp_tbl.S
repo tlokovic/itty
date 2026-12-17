@@ -384,8 +384,8 @@ comp_lookup_stdlib:
     j       .Lls_loop
 .Lls_time:
     la      t0, _tbl_time_names
-    li      t1, ITTY_BI_TIME_MS
-    li      t2, ITTY_BI_FILE_ERR_STR
+    li      t1, ITTY_EXT_ID(ITTY_MOD_TIME, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_TIME, 5)
     j       .Lls_loop
 .Lls_file:
     /* First check compile-time integer constants */
@@ -406,13 +406,13 @@ comp_lookup_stdlib:
     lw      ra, 12(sp)
     addi    sp, sp, 16
     la      t0, _tbl_file_names
-    li      t1, ITTY_BI_FILE_ERR_STR
-    li      t2, ITTY_BI_DOS_YIELD
+    li      t1, ITTY_EXT_ID(ITTY_MOD_FILE, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_FILE, 20)
     j       .Lls_loop
 .Lls_dos:
     la      t0, _tbl_dos_names
-    li      t1, ITTY_BI_DOS_YIELD
-    li      t2, ITTY_BI_GFX_FRAME_COUNT
+    li      t1, ITTY_EXT_ID(ITTY_MOD_DOS, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_DOS, 8)
     j       .Lls_loop
 .Lls_gfx:
     addi    sp, sp, -16
@@ -432,15 +432,15 @@ comp_lookup_stdlib:
     lw      ra, 12(sp)
     addi    sp, sp, 16
     la      t0, _tbl_gfx_names
-    li      t1, ITTY_BI_GFX_FRAME_COUNT
-    li      t2, ITTY_BI_INP_KEY_READ
+    li      t1, ITTY_EXT_ID(ITTY_MOD_VIDEO, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_VIDEO, 37)
     j       .Lls_loop
 
 .Lls_input:
     la      t4, _tbl_input_consts
     la      t5, _tbl_input_names
-    li      t1, ITTY_BI_INP_KEY_READ
-    li      t2, ITTY_BI_AUDIO_TONE
+    li      t1, ITTY_EXT_ID(ITTY_MOD_INPUT, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_INPUT, 17)
     j       .Lls_const_and_fn
 .Lls_keycodes:
     la      a0, _tbl_keycodes_consts
@@ -450,25 +450,25 @@ comp_lookup_stdlib:
     j       .Lls_const_only
 .Lls_audio:
     la      t0, _tbl_audio_names
-    li      t1, ITTY_BI_AUDIO_TONE
-    li      t2, ITTY_BI_LED_WRITE
+    li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 2)
     j       .Lls_loop
 .Lls_led:
     la      t4, _tbl_led_consts
     la      t5, _tbl_led_names
-    li      t1, ITTY_BI_LED_WRITE
-    li      t2, ITTY_BI_SYS_BIOS_VER
+    li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 2)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 4)
     j       .Lls_const_and_fn
 .Lls_sys:
     la      t0, _tbl_sys_names
-    li      t1, ITTY_BI_SYS_BIOS_VER
-    li      t2, ITTY_BI_SER_READ_BYTE
+    li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 4)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 10)
     j       .Lls_loop
 .Lls_serial:
     la      t4, _tbl_serial_consts
     la      t5, _tbl_serial_names
-    li      t1, ITTY_BI_SER_READ_BYTE
-    li      t2, ITTY_BI_EXT_END
+    li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 10)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 19)
     /* fall through to .Lls_const_and_fn */
 
 .Lls_const_and_fn:
