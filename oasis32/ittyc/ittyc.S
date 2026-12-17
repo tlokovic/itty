@@ -6,8 +6,8 @@
  *   ittyc <src.ity> <out_exe>    Compile <src.ity> to DOS executable <out_exe>
  *   ittyc <src.ity>              Compile <src.ity> to <src> (strips ".ity")
  *
- * Embeds `itty_vm_stub.oasis32-exe` via `.incbin`, compiles `<src.ity>` (and
- * all reachable imports) into an `"ITBC"` bytecode blob, appends it to the
+ * Reads `/lib/itty/vm_stub.bin` from OasisFS, compiles `<src.ity>` (and all
+ * reachable imports) into an `"ITBC"` bytecode blob, appends it to the
  * runtime stub, stamps `payload_sz` and IEEE 802.3 `crc32` into the 32-byte
  * `OAEX` header, and writes the standalone DOS executable to OasisFS.
  * ============================================================================
@@ -38,12 +38,6 @@ ittyc_crash_buf:    .space  512
 .balign 16
 ittyc_out_buf:      .space  ITTYC_OUT_CAP
 ittyc_scratch_buf:  .space  ITTYC_SCRATCH_CAP
-
-.section .rodata.ittyc_stub, "a", @progbits
-.balign 4
-_vm_stub_start:
-    .incbin "itty_vm_stub.oasis32-exe"
-_vm_stub_end:
 
 .section .rodata.ittyc_ops, "a", @progbits
 .balign 4
@@ -158,8 +152,25 @@ _start:
     bnez    a1, .Lc_comp_err
     mv      s2, a0                  /* s2 = itbc_size */
 
-    /* Build 32-byte OAEX header in ittyc_hdr_buf */
-    la      t0, _vm_stub_start
+    /* Load external /lib/itty/vm_stub.bin into freed ittyc_scratch_buf */
+    la      a0, ittyc_disk
+    la      a1, str_vm_stub_path
+    la      a2, ittyc_scratch_buf
+    li      a3, ITTYC_SCRATCH_CAP
+    call    _ittyc_read_file
+    li      t0, DOS_EXE_HEADER_SIZE
+    blt     a0, t0, .Lc_stub_err
+    addi    s3, a0, -DOS_EXE_HEADER_SIZE    /* s3 = stub_payload_sz */
+
+    /* Validate OAEX magic and payload_sz == file_size - 32 */
+    la      t0, ittyc_scratch_buf
+    lw      t1, DOS_EXE_HEADER_OFF_MAGIC(t0)
+    li      t2, DOS_EXE_HEADER_MAGIC
+    bne     t1, t2, .Lc_stub_err
+    lw      t1, DOS_EXE_HEADER_OFF_PAYLOAD_SZ(t0)
+    bne     t1, s3, .Lc_stub_err
+
+    /* Copy 32-byte OAEX header into ittyc_hdr_buf */
     la      t1, ittyc_hdr_buf
     li      t2, 0
 .Lc_hdr_cpy:
@@ -171,15 +182,9 @@ _start:
     li      t4, DOS_EXE_HEADER_SIZE
     bltu    t2, t4, .Lc_hdr_cpy
 
-    /* stub_payload_sz = (_vm_stub_end - _vm_stub_start) - 32 */
-    la      t0, _vm_stub_start
-    la      t1, _vm_stub_end
-    sub     s3, t1, t0
-    addi    s3, s3, -DOS_EXE_HEADER_SIZE    /* s3 = stub_payload_sz */
-
     /* Compute chained IEEE 802.3 CRC-32 over stub_payload + itbc_blob */
     li      a0, -1                          /* init crc = 0xFFFFFFFF */
-    la      a1, _vm_stub_start
+    la      a1, ittyc_scratch_buf
     addi    a1, a1, DOS_EXE_HEADER_SIZE
     mv      a2, s3
     call    _crc32_update
@@ -207,7 +212,7 @@ _start:
     bltz    a0, .Lc_write_err
 
     la      a0, ittyc_file
-    la      a1, _vm_stub_start
+    la      a1, ittyc_scratch_buf
     addi    a1, a1, DOS_EXE_HEADER_SIZE
     mv      a2, s3
     call    oafs_file_write
@@ -252,6 +257,13 @@ _start:
 
 .Lc_load_err:
     la      a0, str_load_err
+    li      a7, DOS_CONSOLE_PUTS
+    ecall
+    li      a0, ITTY_ERR_LOAD
+    j       .Lc_ret
+
+.Lc_stub_err:
+    la      a0, str_stub_err
     li      a7, DOS_CONSOLE_PUTS
     ecall
     li      a0, ITTY_ERR_LOAD
@@ -616,8 +628,10 @@ _ittyc_write_crash_file:
 .section .rodata.ittyc_str, "a", @progbits
 str_dot_ity:    .asciz ".ity"
 str_usage:      .asciz "ERROR: usage: ittyc <src.ity> [output_exe]\n"
-str_load_err:   .asciz "ERROR: cannot open source file or disk\n"
-str_write_err:  .asciz "ERROR: cannot write output executable\n"
+str_load_err:     .asciz "ERROR: cannot open source file or disk\n"
+str_stub_err:     .asciz "ERROR: cannot load /lib/itty/vm_stub.bin\n"
+str_write_err:    .asciz "ERROR: cannot write output executable\n"
+str_vm_stub_path: .asciz "/lib/itty/vm_stub.bin"
 str_tmp_dir:    .asciz "tmp"
 str_crash_name: .asciz "error"
 str_ok_pfx:     .asciz "Compiled "

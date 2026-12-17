@@ -71,7 +71,7 @@ target_compile_options(itty_bindings PRIVATE
     -g
 )
 
-# Pre-linked OAEX runtime stub embedded into `ittyc` via .incbin
+# Pre-linked OAEX runtime stub installed at `/lib/itty/vm_stub.bin`
 oasis32_add_dos_executable(itty_vm_stub
     vm_stub/itty_vm_stub.S
 )
@@ -82,13 +82,9 @@ target_link_libraries(itty_vm_stub-oasis32-exe PRIVATE
 )
 
 # Standalone DOS compiler executable (`ittyc.oasis32-exe`)
-set_source_files_properties(ittyc/ittyc.S PROPERTIES
-    COMPILE_OPTIONS "-Wa,-I${CMAKE_CURRENT_BINARY_DIR}"
-)
 oasis32_add_dos_executable(ittyc
     ittyc/ittyc.S
 )
-add_dependencies(ittyc-oasis32-exe itty_vm_stub-oasis32-exe)
 target_link_libraries(ittyc-oasis32-exe PRIVATE
     itty_core
     oasis32_oafs
@@ -145,10 +141,10 @@ set(_itty_stage_py  "${CMAKE_CURRENT_BINARY_DIR}/stage_itty_installer.py")
 
 file(WRITE "${_itty_stage_py}"
 "import os, shutil, sys\n"
-"stage, ittyc_exe, ittytest_exe, tests_dir_a, tests_dir_b, help_dir_a, help_dir_b = sys.argv[1:8]\n"
+"stage, ittyc_exe, vm_stub_exe, ittytest_exe, tests_dir_a, tests_dir_b, help_dir_a, help_dir_b = sys.argv[1:9]\n"
 "if os.path.exists(stage):\n"
 "    shutil.rmtree(stage)\n"
-"for sub in ('bin', 'lib/ittytest', 'lib/helpfiles'):\n"
+"for sub in ('bin', 'lib/itty', 'lib/ittytest', 'lib/helpfiles'):\n"
 "    os.makedirs(os.path.join(stage, sub), exist_ok=True)\n"
 "def copy_lf(src, dst):\n"
 "    with open(src, 'rb') as f:\n"
@@ -156,6 +152,7 @@ file(WRITE "${_itty_stage_py}"
 "    with open(dst, 'wb') as f:\n"
 "        f.write(data)\n"
 "shutil.copyfile(ittyc_exe, os.path.join(stage, 'bin', 'ittyc'))\n"
+"shutil.copyfile(vm_stub_exe, os.path.join(stage, 'lib', 'itty', 'vm_stub.bin'))\n"
 "shutil.copyfile(ittytest_exe, os.path.join(stage, 'lib', 'ittytest', 'ittytest'))\n"
 "for tdir in (tests_dir_a, tests_dir_b):\n"
 "    if os.path.isdir(tdir):\n"
@@ -173,6 +170,7 @@ add_custom_command(
     COMMAND ${Python3_EXECUTABLE} "${_itty_stage_py}"
         "${_itty_stage_dir}"
         "$<TARGET_FILE_DIR:ittyc-oasis32-exe>/ittyc.oasis32-exe"
+        "$<TARGET_FILE_DIR:itty_vm_stub-oasis32-exe>/itty_vm_stub.oasis32-exe"
         "$<TARGET_FILE_DIR:ittytest-oasis32-exe>/ittytest.oasis32-exe"
         "${CMAKE_CURRENT_LIST_DIR}/../ittytests"
         "${CMAKE_CURRENT_LIST_DIR}/ittytests"
@@ -185,6 +183,7 @@ add_custom_command(
         "${OASIS32_UNPACK_EXE}" "${_itty_pack_out}" "${_itty_sfx_out}"
     DEPENDS
         ittyc-oasis32-exe
+        itty_vm_stub-oasis32-exe
         ittytest-oasis32-exe
         "${_itty_stage_py}"
         "${OASIS32_UNPACK_EXE}"
