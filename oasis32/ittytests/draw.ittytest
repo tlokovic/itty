@@ -1,0 +1,249 @@
+# itty Oasis32-specific `draw` conformance test suite (CP437 encoded)
+
+@TEST draw_constants
+imp "std";
+imp d "draw";
+assert(d.COORD_MIN == -16384 && d.COORD_MAX == 16383);
+assert(d.PAT_BLACK == 0 && d.PAT_WHITE == 219);
+assert(d.PAT_DITHER25 == 176 && d.PAT_DITHER50 == 177 && d.PAT_DITHER75 == 178);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST draw_pixel_and_clipping
+imp "std";
+imp v "video";
+imp d "draw";
+v.fb_clear(0);
+
+assert(d.pixel(0, 0, true) == null);
+assert(d.pixel(639, 0, true) == null);
+assert(d.pixel(0, 479, true) == null);
+assert(d.pixel(639, 479, true) == null);
+assert(d.pixel(13, 27, true) == null);
+
+assert(d.get_pixel(0, 0) == true);
+assert(d.get_pixel(639, 0) == true);
+assert(d.get_pixel(0, 479) == true);
+assert(d.get_pixel(639, 479) == true);
+assert(d.get_pixel(13, 27) == true);
+assert(d.get_pixel(12, 27) == false);
+
+assert(d.pixel(13, 27, false) == null);
+assert(d.get_pixel(13, 27) == false);
+
+// Silent clipping outside [0..639] x [0..479]
+assert(d.pixel(-1, 0, true) == null);
+assert(d.pixel(640, 0, true) == null);
+assert(d.pixel(0, -1, true) == null);
+assert(d.pixel(0, 480, true) == null);
+assert(d.pixel(d.COORD_MIN, d.COORD_MAX, true) == null);
+assert(d.get_pixel(-1, 0) == false);
+assert(d.get_pixel(640, 0) == false);
+assert(d.get_pixel(0, -1) == false);
+assert(d.get_pixel(0, 480) == false);
+assert(d.get_pixel(d.COORD_MIN, d.COORD_MAX) == false);
+
+// Verify LSB-left byte layout via video.fb_read_rect
+assert(d.pixel(8, 0, true) == null);
+assert(d.pixel(15, 0, true) == null);
+var b = str(1, 0);
+v.fb_read_rect(1, 0, b, 0, 1, 1, 1);
+assert(b[0] == 129);
+
+v.fb_clear(0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST draw_rectfill_patterns_and_clipping
+imp "std";
+imp v "video";
+imp d "draw";
+v.fb_clear(0);
+
+assert(d.rectfill(10, 20, 12, 5, d.PAT_WHITE) == null);
+assert(d.get_pixel(10, 20) == true);
+assert(d.get_pixel(21, 24) == true);
+assert(d.get_pixel(9, 20) == false);
+assert(d.get_pixel(22, 20) == false);
+assert(d.get_pixel(10, 19) == false);
+assert(d.get_pixel(10, 25) == false);
+
+// Opaque black overwrite inside white rect
+assert(d.rectfill(12, 21, 4, 3, d.PAT_BLACK) == null);
+assert(d.get_pixel(12, 21) == false);
+assert(d.get_pixel(15, 23) == false);
+assert(d.get_pixel(11, 21) == true);
+assert(d.get_pixel(16, 21) == true);
+
+// Zero-size no-ops
+assert(d.rectfill(10, 20, 0, 5, d.PAT_BLACK) == null);
+assert(d.rectfill(10, 20, 12, 0, d.PAT_BLACK) == null);
+assert(d.get_pixel(10, 20) == true);
+
+// Clipped rect crossing top-left corner
+assert(d.rectfill(-5, -5, 10, 10, d.PAT_WHITE) == null);
+assert(d.get_pixel(0, 0) == true);
+assert(d.get_pixel(4, 4) == true);
+assert(d.get_pixel(5, 0) == false);
+assert(d.get_pixel(0, 5) == false);
+
+// Custom 8x8 glyph pattern via video.font_write
+v.fb_clear(0);
+v.font_write(1, "\x55\xAA\x55\xAA\x55\xAA\x55\xAA", 0, 1);
+assert(d.rectfill(0, 0, 16, 4, 1) == null);
+var pat = str(4, 0);
+v.fb_read_rect(0, 0, pat, 0, 2, 2, 2);
+assert(pat == "\x55\x55\xAA\xAA");
+assert(d.get_pixel(0, 0) == true);
+assert(d.get_pixel(1, 0) == false);
+assert(d.get_pixel(0, 1) == false);
+assert(d.get_pixel(1, 1) == true);
+v.font_reset();
+
+v.fb_clear(0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST draw_line_thin_and_thick
+imp "std";
+imp v "video";
+imp d "draw";
+v.fb_clear(0);
+
+// Thin diagonal & single-point lines
+assert(d.line(10, 10, 15, 15, 1, d.PAT_WHITE) == null);
+assert(d.get_pixel(10, 10) == true);
+assert(d.get_pixel(12, 12) == true);
+assert(d.get_pixel(15, 15) == true);
+assert(d.get_pixel(10, 11) == false);
+
+assert(d.line(30, 30, 30, 30, 1, d.PAT_WHITE) == null);
+assert(d.get_pixel(30, 30) == true);
+assert(d.get_pixel(31, 30) == false);
+
+// Thick horizontal line (width 5)
+assert(d.line(50, 100, 70, 100, 5, d.PAT_WHITE) == null);
+assert(d.get_pixel(60, 100) == true);
+assert(d.get_pixel(60, 98) == true);
+assert(d.get_pixel(60, 102) == true);
+assert(d.get_pixel(60, 96) == false);
+assert(d.get_pixel(60, 104) == false);
+
+// Zero-length thick line -> centered 6x6 square
+assert(d.line(100, 100, 100, 100, 6, d.PAT_WHITE) == null);
+assert(d.get_pixel(100, 100) == true);
+assert(d.get_pixel(97, 97) == true);
+assert(d.get_pixel(102, 102) == true);
+assert(d.get_pixel(96, 100) == false);
+assert(d.get_pixel(103, 100) == false);
+
+// Clipped line crossing full screen width
+assert(d.line(-50, 240, 700, 240, 1, d.PAT_WHITE) == null);
+assert(d.get_pixel(0, 240) == true);
+assert(d.get_pixel(320, 240) == true);
+assert(d.get_pixel(639, 240) == true);
+
+v.fb_clear(0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST draw_trifill_shared_edge_and_degenerate
+imp "std";
+imp v "video";
+imp d "draw";
+v.fb_clear(0);
+
+// Two triangles sharing diagonal (40,40)-(56,56) cover [40..56) x [40..56)
+assert(d.trifill(40, 40, 56, 40, 56, 56, d.PAT_WHITE) == null);
+assert(d.trifill(40, 40, 56, 56, 40, 56, d.PAT_WHITE) == null);
+for (y in 40..56) {
+    for (x in 40..56) {
+        assert(d.get_pixel(x, y) == true);
+    }
+}
+assert(d.get_pixel(39, 40) == false);
+assert(d.get_pixel(56, 40) == false);
+assert(d.get_pixel(40, 39) == false);
+assert(d.get_pixel(40, 56) == false);
+
+// Degenerate triangles draw nothing
+v.fb_clear(0);
+assert(d.trifill(10, 10, 20, 10, 30, 10, d.PAT_WHITE) == null);
+assert(d.trifill(10, 10, 20, 20, 30, 30, d.PAT_WHITE) == null);
+assert(d.get_pixel(10, 10) == false);
+assert(d.get_pixel(20, 20) == false);
+
+v.fb_clear(0);
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST draw_err_arity
+imp d "draw";
+d.pixel(0, 0);
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_type_bool
+imp d "draw";
+d.pixel(0, 0, 1);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_type_coord
+imp d "draw";
+d.get_pixel("0", 0);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_domain_coord_lo
+imp d "draw";
+d.pixel(-16385, 0, true);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_domain_coord_hi
+imp d "draw";
+d.get_pixel(0, 16384);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_domain_pat
+imp d "draw";
+d.rectfill(0, 0, 4, 4, 256);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_domain_neg_w
+imp d "draw";
+d.rectfill(0, 0, -1, 4, d.PAT_WHITE);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST draw_err_domain_line_w0
+imp d "draw";
+d.line(0, 0, 10, 10, 0, d.PAT_WHITE);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST

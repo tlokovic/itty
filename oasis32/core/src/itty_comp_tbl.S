@@ -371,6 +371,8 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_sys
     li      t0, IMP_KIND_SERIAL
     beq     a0, t0, .Lls_serial
+    li      t0, IMP_KIND_DRAW
+    beq     a0, t0, .Lls_draw
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -469,6 +471,12 @@ comp_lookup_stdlib:
     la      t5, _tbl_serial_names
     li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 10)
     li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 19)
+    j       .Lls_const_and_fn
+.Lls_draw:
+    la      t4, _tbl_draw_consts
+    la      t5, _tbl_draw_names
+    li      t1, ITTY_EXT_ID(ITTY_MOD_DRAW, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_DRAW, 5)
     /* fall through to .Lls_const_and_fn */
 
 .Lls_const_and_fn:
@@ -557,6 +565,7 @@ _tbl_mod_names:
     .byte 3; .ascii "led"           /* IMP_KIND_LED = 11 */
     .byte 3; .ascii "sys"           /* IMP_KIND_SYS = 12 */
     .byte 6; .ascii "serial"        /* IMP_KIND_SERIAL = 13 */
+    .byte 4; .ascii "draw"          /* IMP_KIND_DRAW = 14 */
     .byte 0
 
 _tbl_std_names:
@@ -1001,6 +1010,23 @@ _tbl_serial_names:
 
 _tbl_serial_consts:
     .byte 4;  .ascii "BAUD";         .4byte 921600
+    .byte 0
+
+_tbl_draw_names:
+    .byte 5;  .ascii "pixel"
+    .byte 9;  .ascii "get_pixel"
+    .byte 4;  .ascii "line"
+    .byte 8;  .ascii "rectfill"
+    .byte 7;  .ascii "trifill"
+
+_tbl_draw_consts:
+    .byte 9;  .ascii "COORD_MIN";    .4byte -16384
+    .byte 9;  .ascii "COORD_MAX";    .4byte 16383
+    .byte 9;  .ascii "PAT_BLACK";    .4byte 0x00
+    .byte 9;  .ascii "PAT_WHITE";    .4byte 0xDB
+    .byte 12; .ascii "PAT_DITHER25"; .4byte 0xB0
+    .byte 12; .ascii "PAT_DITHER50"; .4byte 0xB1
+    .byte 12; .ascii "PAT_DITHER75"; .4byte 0xB2
     .byte 0
 
 

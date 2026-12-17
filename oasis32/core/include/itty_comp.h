@@ -67,6 +67,7 @@
 #define IMP_KIND_LED                11
 #define IMP_KIND_SYS                12
 #define IMP_KIND_SERIAL             13
+#define IMP_KIND_DRAW               14
 
 /* ----------------------------------------------------------------------------
  * Scratch Record Layouts

@@ -1,0 +1,89 @@
+ITTY DRAW MODULE (`imp "draw";`)
+================================
+
+Oasis32-specific, zero-allocation 2D framebuffer drawing module targeting
+Layer 1 (`FRAMEBUF`, 640x480 1bpp) using 8x8 glyph patterns from `FONT_RAM`
+(`help itty-video`, `help itty-cp437`, `help video`). Not available on the
+Python host interpreter.
+
+Call `dos.set_gui_enabled(false)` before drawing directly to Video RAM if
+the DOS shell is active. Every call validates all arguments before drawing
+(wrong arity -> ERR_CALL, wrong type -> ERR_TYPE, out-of-range coordinate,
+size, width, or pattern -> ERR_DOMAIN).
+
+
+1. CONSTANTS
+------------
+
+  COORD_MIN      -16384   Minimum accepted signed coordinate
+  COORD_MAX       16383   Maximum accepted signed coordinate (and size/width)
+
+Common CP437 pattern glyph indices (with default FONT_RAM):
+  PAT_BLACK        0x00   Solid black (all-0s)
+  PAT_WHITE        0xDB   Solid white (all-1s)
+  PAT_DITHER25     0xB0   25% light shade
+  PAT_DITHER50     0xB1   50% medium shade
+  PAT_DITHER75     0xB2   75% dark shade
+
+Display dimensions (`WIDTH`, `HEIGHT`) are exported by `video`
+(`help itty-video`); additional CP437 glyph byte indices are exported by
+`cp437` (`help itty-cp437`).
+
+
+2. PATTERNS, CLIPPING, AND COORDINATE RANGE
+-------------------------------------------
+
+- Bit order: LSB-left (bit 0 = leftmost pixel, 1 = white, 0 = black),
+  matching `FRAMEBUF` and `FONT_RAM`.
+- Screen-aligned 8x8 glyph patterns: `pattern_glyph` must be an `int` in
+  `0..255` (else ERR_DOMAIN). Each scanline `y` tiles the 8-bit row byte
+  `FONT_RAM[pattern_glyph * 8 + (y & 7)]` across screen X coordinates,
+  opaque-overwriting existing pixels. With the default CP437 font,
+  `PAT_BLACK` (`0x00`) clears to black, `PAT_WHITE` (`0xDB`) fills solid
+  white, and `PAT_DITHER25`..`PAT_DITHER75` (`0xB0`..`0xB2`) dither; custom
+  glyphs written via `video.font_write` work automatically.
+- Coordinates and clipping: all `x`/`y` coordinates must be in
+  `[COORD_MIN, COORD_MAX]` (`-16384..16383`, else ERR_DOMAIN) and clip
+  silently to `[0..639] x [0..479]`.
+
+
+3. FUNCTIONS
+------------
+
+All drawing functions return `null`; `get_pixel` returns `bool`.
+
+  pixel(x, y, on)
+      Sets pixel `(x, y)` to white (`on == true`) or black (`on == false`).
+      `on` must be a `bool` (else ERR_TYPE). Clips silently outside
+      `[0..639] x [0..479]`.
+
+  get_pixel(x, y)
+      Returns `true` if pixel `(x, y)` is set, or `false` if clear or
+      outside `[0..639] x [0..479]`.
+
+  line(x1, y1, x2, y2, width, pattern_glyph)
+      Draws a line segment from `(x1, y1)` to `(x2, y2)` with thickness
+      `width` (`1..COORD_MAX`, else ERR_DOMAIN) and screen-aligned
+      `pattern_glyph` (`0..255`):
+        - `width == 1`: inclusive integer Bresenham line applying the
+          screen-aligned pattern to each pixel.
+        - `width > 1`: butt-capped perpendicular quad of thickness `width`
+          rasterized as two shared-edge filled triangles. If `x1 == x2` and
+          `y1 == y2`, draws a centered `width x width` filled square.
+
+  rectfill(x, y, w, h, pattern_glyph)
+      Fills the axis-aligned rectangle `[x, x + w) x [y, y + h)` with
+      `pattern_glyph` (`0..255`). `w` and `h` must be in `0..COORD_MAX`
+      (else ERR_DOMAIN); `w == 0` or `h == 0` is a no-op.
+
+  trifill(x1, y1, x2, y2, x3, y3, pattern_glyph)
+      Fills the triangle `(x1, y1)-(x2, y2)-(x3, y3)` with `pattern_glyph`
+      (`0..255`) using the exact integer top-left fill rule (scanlines
+      `[y_min, y_max)`, half-open spans `[x_left, x_right)`). Triangles
+      sharing an edge with identical opposing vertices produce zero gaps and
+      zero overlapping pixels. Degenerate (collinear or zero-height)
+      triangles draw nothing.
+
+
+See also: `help itty`, `help itty-video`, `help itty-cp437`,
+`help itty-dos`, `help video`.

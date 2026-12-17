@@ -60,18 +60,20 @@ Eliminate unconditional linking of all native extension modules into `itty_vm_st
 Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1, 640x480 1bpp). Thin wrapper over `Oasis32`'s `lib/draw` (`oasis32_draw`, see `Oasis32/TASKS.md` → `DRAW_LIBRARY`) passing `VIDEO_FRAMEBUF_BASE` and `VIDEO_FONT_RAM_BASE`. Depends on `MODULAR_VM_BINDINGS` and `Oasis32` `DRAW_LIBRARY`.
 
 ### Agreed Design
+- **Flat `int` arguments & static `.rodata` `draw_ctx`:** Itty `OP_CALL` passes args on `vstack` (no 8-register limit), so primitives take flat `int` coordinates with zero heap allocation; `draw.imod` passes a static 8-byte `.rodata` `draw_ctx` (`{ VIDEO_FRAMEBUF_BASE, VIDEO_FONT_RAM_BASE }`) to `oasis32_draw`.
 - **Screen-aligned 8x8 glyph patterns:** `pattern_glyph` in `0..255` (else `ERR_DOMAIN`) tiles the corresponding 8x8 glyph from `FONT_RAM` across screen coordinates (`0x00` clears, `0xDB` fills white, `0xB0..0xB2` dither, custom `font_write` glyphs work automatically), opaque-overwriting pixels.
-- **Clipping & errors:** All shape coordinates clip silently to `[0..639] x [0..479]` (future option: configurable clip rectangle). Invalid types $\rightarrow$ `ERR_TYPE`; invalid `pattern_glyph` outside `0..255`, `width <= 0`, or negative `w`/`h` $\rightarrow$ `ERR_DOMAIN`.
-- **API (v1):**
-  - `pixel(x, y, on)` — set/clear single pixel (`on` is bool); clips silently.
-  - `get_pixel(x, y)` — returns bool (`false` if clear or out of bounds).
-  - `line(x1, y1, x2, y2, width, pattern_glyph)` — `width == 1` thin Bresenham; `width > 1` perpendicular quad via `trifill`.
-  - `rectfill(x, y, w, h, pattern_glyph)` — filled rectangle at `(x, y)` of size `w x h` (`w == 0` or `h == 0` is a no-op).
-  - `trifill(x1, y1, x2, y2, x3, y3, pattern_glyph)` — scanline-filled triangle with consistent shared-edge fill rule.
+- **Coordinate bounds, clipping & errors:** All `x`/`y` coordinates must be in `[COORD_MIN, COORD_MAX]` (`-16384..16383`, else `ERR_DOMAIN`) and clip silently to `[0..639] x [0..479]`. `w`/`h` in `0..COORD_MAX`, `width` in `1..COORD_MAX`, `pattern_glyph` in `0..255` (else `ERR_DOMAIN`); wrong arity $\rightarrow$ `ERR_CALL`; invalid types $\rightarrow$ `ERR_TYPE`.
+- **Constants:** Export `COORD_MIN` (`-16384`), `COORD_MAX` (`16383`), and pattern shortcuts `PAT_BLACK` (`0x00`), `PAT_WHITE` (`0xDB`), `PAT_DITHER25` (`0xB0`), `PAT_DITHER50` (`0xB1`), `PAT_DITHER75` (`0xB2`) (`WIDTH`/`HEIGHT` live in `video`, full glyph table in `cp437`).
+- **API (v1; `hline` kept internal):**
+  - `pixel(x, y, on) -> null` — set/clear single pixel (`on` is bool); clips silently.
+  - `get_pixel(x, y) -> bool` — returns `true` if set, `false` if clear or out of bounds.
+  - `line(x1, y1, x2, y2, width, pattern_glyph) -> null` — `width == 1` thin Bresenham; `width > 1` perpendicular quad via `trifill` (or centered `width x width` square if `x1 == x2 && y1 == y2`).
+  - `rectfill(x, y, w, h, pattern_glyph) -> null` — filled rectangle at `(x, y)` of size `w x h` (`w == 0` or `h == 0` is a no-op).
+  - `trifill(x1, y1, x2, y2, x3, y3, pattern_glyph) -> null` — scanline-filled triangle with exact integer top-left fill rule.
 
 ### Tasks
-- [ ] **Spec & docs:** Finalize `draw` API details and write `oasis32/helpfiles/itty-draw.txt` (and add to `helpfiles/itty.txt`).
-- [ ] **`.imod` wrapper & packaging:** Implement thin `/lib/itty/draw.imod` binding over `oasis32_draw` (argument validation + `VIDEO_FRAMEBUF_BASE`/`VIDEO_FONT_RAM_BASE` forwarding), register module dispatch, and include in `itty_installer`.
+- [x] **Spec & docs:** Finalize `draw` API details and write `oasis32/helpfiles/itty-draw.txt` (and add to `helpfiles/itty.txt`).
+- [x] **`.imod` wrapper & packaging:** Implement thin `/lib/itty/draw.imod` binding over `oasis32_draw` (argument validation + `VIDEO_FRAMEBUF_BASE`/`VIDEO_FONT_RAM_BASE` forwarding), register module dispatch, and include in `itty_installer`.
 - [ ] **Conformance & hardware verification:** Add `oasis32/ittytests/draw.ittytest` (verifying pixels via `get_pixel` / `fb_read_rect` for clipping, patterns, edge cases, and errors) and verify visually on hardware.
 
 ---

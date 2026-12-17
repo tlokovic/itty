@@ -16,6 +16,7 @@ TOPICS
   `help itty-time`          Portable monotonic clock and sleep module
   `help itty-dos`           Oasis32-specific DOS shell and UI bindings
   `help itty-video`         Oasis32-specific display, text, and sprite module
+  `help itty-draw`          Oasis32-specific 2D framebuffer drawing module
   `help itty-input`         Oasis32-specific keyboard and mouse module
   `help itty-keycodes`      Oasis32-specific keyboard keycode constants
   `help itty-cp437`         Oasis32-specific CP437 glyph byte constants
@@ -154,6 +155,6 @@ be reported earlier (statically).
 
 See also: `help itty-introduction`, `help itty-lang`, `help itty-grammar`,
 `help itty-stdlib`, `help itty-fixedpoint`, `help itty-file`, `help itty-time`,
-`help itty-dos`, `help itty-video`, `help itty-input`, `help itty-keycodes`,
-`help itty-cp437`, `help itty-audio`, `help itty-led`, `help itty-sys`,
-`help itty-serial`, `help ittyc`, `help itty-imod-format`.
+`help itty-dos`, `help itty-video`, `help itty-draw`, `help itty-input`,
+`help itty-keycodes`, `help itty-cp437`, `help itty-audio`, `help itty-led`,
+`help itty-sys`, `help itty-serial`, `help ittyc`, `help itty-imod-format`.
