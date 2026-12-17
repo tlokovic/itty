@@ -3,7 +3,7 @@
  * ittytest — Itty Unit & Conformance Test Runner for Oasis32 DOS
  * ============================================================================
  * Usage:
- *   ittytest                       Run unit tests + /lib/ittytest/*.ittytest
+ *   ittytest                       Run unit tests + /lib/itty/tests/*.ittytest
  *   ittytest <path_or_glob ...>    Run unit tests + matching .ittytest file(s)
  *
  * Returns 0 on all-pass, 1 on any failure.
@@ -40,7 +40,7 @@ _start:
     call    test_sink_dos_run
     bnez    a0, .Ldone
 
-    /* Conformance suite(s): argv[1..argc-1] or default /lib/ittytest/*.ittytest */
+    /* Conformance suite(s): argv[1..argc-1] or default /lib/itty/tests/*.ittytest */
     mv      a0, s0
     mv      a1, s1
     call    itty_run_conformance_args

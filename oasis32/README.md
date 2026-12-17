@@ -288,6 +288,8 @@ To keep `ittyc` small and avoid linking unused native bindings into compiled exe
 | `/lib/itty/video.imod` | `4` (`ITTY_MOD_VIDEO`) | `"video"` |
 | `/lib/itty/input.imod` | `5` (`ITTY_MOD_INPUT`) | `"input"` |
 | `/lib/itty/misc.imod` | `6` (`ITTY_MOD_MISC`) | `"audio"`, `"led"`, `"sys"`, `"serial"` |
+| `/lib/itty/ittytest` | — | On-system unit & conformance test runner |
+| `/lib/itty/tests/*.ittytest` | — | Default conformance test suites for `ittytest` |
 
 *(Compile-time constant-only modules such as `"keycodes"` and `"cp437"` emit integer constants directly and bundle no `.imod`. IDs `7` (`draw.imod`) and `8` (`rng.imod`) are reserved for upcoming modules.)*
 
