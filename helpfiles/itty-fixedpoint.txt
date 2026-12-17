@@ -1,0 +1,216 @@
+FIXED-POINT ARITHMETIC IN ITTY
+==============================
+
+Guide to representing and computing with fractional values using Itty's
+31-bit signed integers. See `help itty` for integer range and error rules,
+and `help itty-stdlib` for `muldiv` and bitwise functions in `std`.
+
+
+1. OVERVIEW
+-----------
+
+Itty's only numeric type is 31-bit signed two's-complement integers
+(-1,073,741,824 to 1,073,741,823, i.e. -2^30 to 2^30 - 1). Fixed-point
+arithmetic represents fractional values by scaling every number by a fixed
+constant S and storing the scaled result as a plain integer.
+
+This guide uses binary fixed point with precision P:
+
+  S = 2^P            Scale factor (the representation of 1.0)
+  fixp<P>            An int `x` representing the real value `x / 2^P`
+
+Spending P of the 31 bits on the fractional part leaves 31 - P bits for the
+signed (two's-complement) integer part. Larger P gives finer resolution;
+smaller P gives a wider numeric range.
+
+Addition, subtraction, negation, and comparisons work directly on `fixp<P>`
+values. Multiplication and division require rescaling via `muldiv()` from
+`std` (see Section 4).
+
+Any positive integer scale factor S works with `muldiv()` (for example,
+S = 100 for exact decimal cents). Binary scaling (S = 2^P) is standard when
+exact decimal fractions are not required because conversion, floor, and
+fractional extraction can use shifts and bitmasks.
+
+
+2. PRECISION TABLE
+------------------
+
+For precision P (1..29), with S = 2^P:
+- Whole-integer range: -2^(30 - P) .. 2^(30 - P) - 1
+- Exact value range:   -2^(30 - P) .. 2^(30 - P) - 2^(-P)
+- Step (resolution):   1 / 2^P (smallest nonzero increment)
+
+  P   Scale (2^P)  Whole-Integer Range          Step (1/2^P)
+  --  -----------  ---------------------------  ------------
+   1            2  -536,870,912 .. 536,870,911  0.5
+   2            4  -268,435,456 .. 268,435,455  0.25
+   3            8  -134,217,728 .. 134,217,727  0.125
+   4           16   -67,108,864 .. 67,108,863   0.0625
+   5           32   -33,554,432 .. 33,554,431   0.03125
+   6           64   -16,777,216 .. 16,777,215   0.015625
+   7          128    -8,388,608 .. 8,388,607    0.0078125
+   8          256    -4,194,304 .. 4,194,303    0.00390625
+   9          512    -2,097,152 .. 2,097,151    0.0019531
+  10        1,024    -1,048,576 .. 1,048,575    0.00097656
+  11        2,048      -524,288 .. 524,287      0.00048828
+  12        4,096      -262,144 .. 262,143      0.00024414
+  13        8,192      -131,072 .. 131,071      0.00012207
+  14       16,384       -65,536 .. 65,535       6.1035e-5
+  15       32,768       -32,768 .. 32,767       3.0518e-5
+  16       65,536       -16,384 .. 16,383       1.5259e-5
+  17      131,072        -8,192 .. 8,191        7.6294e-6
+  18      262,144        -4,096 .. 4,095        3.8147e-6
+  19      524,288        -2,048 .. 2,047        1.9073e-6
+  20    1,048,576        -1,024 .. 1,023        9.5367e-7
+  21    2,097,152          -512 .. 511          4.7684e-7
+  22    4,194,304          -256 .. 255          2.3842e-7
+  23    8,388,608          -128 .. 127          1.1921e-7
+  24   16,777,216           -64 .. 63           5.9605e-8
+  25   33,554,432           -32 .. 31           2.9802e-8
+  26   67,108,864           -16 .. 15           1.4901e-8
+  27  134,217,728            -8 .. 7            7.4506e-9
+  28  268,435,456            -4 .. 3            3.7253e-9
+  29  536,870,912            -2 .. 1            1.8626e-9
+
+Step values for P >= 9 are rounded to 5 significant digits.
+
+P = 30 is omitted because S = 2^30 (1,073,741,824) exceeds INT_MAX
+(1,073,741,823) and cannot be stored as a positive 31-bit integer
+(`shl(1, 30)` produces -1,073,741,824).
+
+
+3. CONVERTING TO AND FROM FIXED POINT
+-------------------------------------
+
+The examples below assume `imp "std";` and constants:
+
+  var P = 16;
+  var S = shl(1, P);         // 65536 (1.0 in fixp<16>)
+  var HALF = shl(1, P - 1);  // 32768 (0.5 in fixp<16>)
+
+Int to `fixp<P>`:
+  n * S               Checked: traps with ERR_DOMAIN if `n` is out of range.
+  shl(n, P)           Unchecked: silently discards high bits on overflow.
+
+Fractional constants and ratios to `fixp<P>`:
+  muldiv(num, S, den) Converts `num / den` to `fixp<P>` (truncates toward
+                      zero). Example: `muldiv(314159, S, 100000)` -> 205887.
+                      For hot paths, precompute and store the integer.
+
+`fixp<P>` to int:
+  shr_s(x, P)         Floor (toward -inf). Cheapest; never overflows.
+                      Example (P=2): 3 (0.75) -> 0, -1 (-0.25) -> -1.
+  x / S               Truncate toward zero. Never overflows for P >= 1.
+                      Example (P=2): 3 (0.75) -> 0, -1 (-0.25) -> 0.
+  shr_s(x + HALF, P)  Round to nearest, half toward +inf.
+                      Example (P=2): 2 (0.5) -> 1, -2 (-0.5) -> 0.
+  shr_s(x + S - 1, P) Ceiling (toward +inf).
+                      Example (P=2): 1 (0.25) -> 1, -1 (-0.25) -> 0.
+
+Symmetric round to nearest (half away from zero):
+
+  var round_fp = fun(x) {
+    if (x >= 0) { ret (x + HALF) / S; }
+    ret (x - HALF) / S;
+  };
+
+Rescaling between precisions (`fixp<P1>` to `fixp<P2>`):
+  If P2 > P1: `x * shl(1, P2 - P1)` (checked) or `shl(x, P2 - P1)`.
+  If P2 < P1: `shr_s(x, P1 - P2)` (floor) or `x / shl(1, P1 - P2)`
+              (truncate toward zero).
+
+Formatting for display:
+To format a `fixp<P>` value with `digits` decimal places (where
+`dec = 10^digits`, e.g. `digits = 4`, `dec = 10000`), split via `/` and `%`
+so that values in (-1, 0) keep their leading `-` sign and INT_MIN does not
+overflow on negation:
+
+  var fmt_fp = fun(x, s, digits, dec) {
+    var sign = "";
+    var whole = x / s;
+    var rem = x % s;
+    if (x < 0) {
+      sign = "-";
+      whole = -whole;
+      rem = -rem;
+    }
+    var frac = muldiv(rem, dec, s);
+    var fs = fmt(frac);
+    var pad = str(digits - slen(fs), 48);  // 48 = ASCII '0'
+    ret scat(sign, fmt(whole), ".", pad, fs);
+  };
+
+`fmt_fp` truncates the fractional digits toward zero (so `-1` in `fixp<16>`
+formats as `"-0.0000"`).
+
+
+4. MATH ON FIXED-POINT VALUES
+-----------------------------
+
+Operations that work directly (both operands must share the same P):
+  a + b               Addition (overflow -> ERR_DOMAIN)
+  a - b               Subtraction (overflow -> ERR_DOMAIN)
+  -a                  Negation (`-INT_MIN` -> ERR_DOMAIN)
+  ==  !=  <  <=  >  >=  Comparisons
+  a * n               Multiply `fixp<P>` by plain int `n` -> `fixp<P>`
+  a / n               Divide `fixp<P>` by plain int `n` -> `fixp<P>`
+                      (truncates toward zero)
+
+Operations that require rescaling via `muldiv(a, b, c)` (`imp "std";`):
+`muldiv(a, b, c)` computes `(a * b) / c` using a 64-bit signed intermediate
+and truncates toward zero, trapping with ERR_DOMAIN only if `c == 0` or the
+final result does not fit in a 31-bit signed int (see `help itty-stdlib`).
+
+  muldiv(a, b, S)     Multiply `fixp<P>` by `fixp<P>` -> `fixp<P>`
+  muldiv(a, S, b)     Divide `fixp<P>` by `fixp<P>` -> `fixp<P>`
+
+Do not write `(a * b) / S` or `(a * S) / b`: Itty's `*` checks for 31-bit
+overflow before `/` runs. For P >= 15, even `1.0 * 1.0` (`S * S >= 2^30`)
+traps with ERR_DOMAIN. `muldiv` avoids intermediate overflow.
+
+Mixed-precision multiply/divide:
+  `muldiv(a, b, shl(1, P2))` multiplies `fixp<P1>` by `fixp<P2>` and
+  returns `fixp<P1>` directly (useful when multiplying a position by a
+  higher-precision sine/cosine table entry).
+
+Extracting integer and fractional parts:
+  `x / S` and `x % S`         Truncate-toward-zero pair. `x % S` has the
+                              same sign as `x` (`-(S - 1) .. S - 1`).
+  `shr_s(x, P)` and           Floor pair. `band(x, S - 1)` is always in
+  `band(x, S - 1)`            `0 .. S - 1` (the distance above floor(x)).
+
+
+5. GOTCHAS
+----------
+
+- `shl` does not trap on overflow: `n * S` raises ERR_DOMAIN if `n` exceeds
+  the `fixp<P>` range, whereas `shl(n, P)` silently discards upper bits and
+  can flip the sign. Prefer `n * S` unless range is already guaranteed.
+
+- `shr_s` vs `/` on negatives: `shr_s(x, P)` rounds toward -inf (floor),
+  while `x / S` rounds toward zero. Similarly, `band(x, S - 1)` is always
+  non-negative, while `x % S` keeps the sign of `x`. Do not mix the two
+  conventions in the same calculation.
+
+- Formatting values in (-1, 0): for `x = -16384` (-0.25 in `fixp<16>`),
+  `x / S` is `0`, not `-0`. Always test `x < 0` rather than `whole < 0`
+  when deciding whether to emit a minus sign.
+
+- Rounding overflow near INT_MAX / INT_MIN: `x + HALF` and `x + S - 1` trap
+  with ERR_DOMAIN if `x` is within `HALF` (or `S - 1`) of `1,073,741,823`;
+  `x - HALF` traps near `-1,073,741,824`.
+
+- Asymmetric minimum (`-2^30`): `-x` and `x / -1` trap with ERR_DOMAIN when
+  `x == -1,073,741,824`.
+
+- Truncation drift: `muldiv` truncates toward zero. Chaining many fixed-
+  point multiplies or divides slowly biases results toward zero; use a
+  larger P for intermediate accumulators if precision matters.
+
+- No type safety: `fixp<P>` is an ordinary `int` at runtime. Itty will not
+  flag adding a plain `int` to a `fixp<P>`, or mixing `fixp<8>` with
+  `fixp<16>`. Use consistent variable suffixes (such as `_fp` or `_q16`) to
+  keep scales visible.
+
+See also: `help itty`, `help itty-lang`, `help itty-stdlib`.
