@@ -57,23 +57,44 @@ Eliminate unconditional linking of all native extension modules into `itty_vm_st
 
 ## DRAW_MODULE: 2D Framebuffer Drawing Primitives (`imp "draw";`)
 
-Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1, 640x480 1bpp). Depends on `MODULAR_VM_BINDINGS`.
+Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1, 640x480 1bpp). Thin wrapper over `Oasis32`'s `lib/draw` (`oasis32_draw`, see `Oasis32/TASKS.md` → `DRAW_LIBRARY`) passing `VIDEO_FRAMEBUF_BASE` and `VIDEO_FONT_RAM_BASE`. Depends on `MODULAR_VM_BINDINGS` and `Oasis32` `DRAW_LIBRARY`.
 
 ### Agreed Design
-- **Screen-aligned 8x8 glyph patterns:** `pattern_glyph` in `0..255` (else `ERR_DOMAIN`) tiles the corresponding 8x8 glyph from `FONT_RAM` across screen coordinates (`pat = FONT_RAM[glyph * 8 + (y & 7)]`), opaque-overwriting pixels (`0x00` clears, `0xDB` fills white, `0xB0..0xB2` dither, custom `font_write` glyphs work automatically). Because `FRAMEBUF` and `FONT_RAM` are both byte-aligned to `x % 8 == 0`, horizontal span fills blast full bytes/words (`pat * 0x01010101`) with no speed penalty vs. solid fill.
+- **Screen-aligned 8x8 glyph patterns:** `pattern_glyph` in `0..255` (else `ERR_DOMAIN`) tiles the corresponding 8x8 glyph from `FONT_RAM` across screen coordinates (`0x00` clears, `0xDB` fills white, `0xB0..0xB2` dither, custom `font_write` glyphs work automatically), opaque-overwriting pixels.
 - **Clipping & errors:** All shape coordinates clip silently to `[0..639] x [0..479]` (future option: configurable clip rectangle). Invalid types $\rightarrow$ `ERR_TYPE`; invalid `pattern_glyph` outside `0..255`, `width <= 0`, or negative `w`/`h` $\rightarrow$ `ERR_DOMAIN`.
 - **API (v1):**
   - `pixel(x, y, on)` — set/clear single pixel (`on` is bool); clips silently.
   - `get_pixel(x, y)` — returns bool (`false` if clear or out of bounds).
-  - `line(x1, y1, x2, y2, width, pattern_glyph)` — `width == 1` fast-paths thin Bresenham; `width > 1` builds a perpendicular quad (via integer `isqrt`) and delegates to `trifill` twice.
+  - `line(x1, y1, x2, y2, width, pattern_glyph)` — `width == 1` thin Bresenham; `width > 1` perpendicular quad via `trifill`.
   - `rectfill(x, y, w, h, pattern_glyph)` — filled rectangle at `(x, y)` of size `w x h` (`w == 0` or `h == 0` is a no-op).
   - `trifill(x1, y1, x2, y2, x3, y3, pattern_glyph)` — scanline-filled triangle with consistent shared-edge fill rule.
 
 ### Tasks
 - [ ] **Spec & docs:** Finalize `draw` API details and write `oasis32/helpfiles/itty-draw.txt` (and add to `helpfiles/itty.txt`).
-- [ ] **Rasterizer core & unit tests:** Implement clipped `hline` word-aligned span filler, `pixel`/`get_pixel`, Bresenham `line`, `isqrt` perpendicular quad, `rectfill`, and `trifill` as a RAM-testable assembly component with unit tests in `ittytest`.
-- [ ] **`.imod` packaging:** Build `/lib/itty/draw.imod`, register module constants/dispatch, and include in `itty_installer`.
+- [ ] **`.imod` wrapper & packaging:** Implement thin `/lib/itty/draw.imod` binding over `oasis32_draw` (argument validation + `VIDEO_FRAMEBUF_BASE`/`VIDEO_FONT_RAM_BASE` forwarding), register module dispatch, and include in `itty_installer`.
 - [ ] **Conformance & hardware verification:** Add `oasis32/ittytests/draw.ittytest` (verifying pixels via `get_pixel` / `fb_read_rect` for clipping, patterns, edge cases, and errors) and verify visually on hardware.
+
+---
+
+## RNG_MODULE: Portable Pseudorandom Number Generator (`imp "rng";`)
+
+Portable PRNG module (Python reference interpreter + Oasis32 `/lib/itty/rng.imod` wrapping `Oasis32/lib/rng` (`oasis32_rng`), see `Oasis32/TASKS.md` → `RNG_LIBRARY`). Depends on `MODULAR_VM_BINDINGS` and `Oasis32` `RNG_LIBRARY`.
+
+### Agreed Design
+- **Shared state representation (zero conversion, zero per-draw allocation):** `rng.new(seed)` returns a 16-byte Itty `str` storing the 4 little-endian `uint32_t` words of `xoshiro128++` state (seeded via `SplitMix32`). Because an Itty `RawBuf` payload starts at `raw_ptr + 4` (4-byte aligned), `rng.imod` validates `isstr(r)`, `slen(r) == 16`, and non-zero state (else `ERR_TYPE`/`ERR_DOMAIN`), then passes the `RawBuf` pointer straight to `oasis32_rng`. On Python, the same 16-byte `bytearray` produces bit-for-bit identical sequences and serialized states.
+- **API:**
+  - `rng.new(seed)` — returns a new 16-byte `str` RNG state seeded from `int` via `SplitMix32`.
+  - `rng.entropy()` — returns a non-deterministic 30-bit `int` seed (raw boot-relative `BIOS_TIME_US` on Oasis32, not startup-anchored `time.us()`; `os.urandom` on Python).
+  - `rng.next(r)` — advances `r` and returns a 30-bit non-negative `int` (`0..1,073,741,823`).
+  - `rng.range(r, lo, hi)` — unbiased integer in half-open `[lo, hi)` (`lo >= hi` $\rightarrow$ `ERR_DOMAIN`).
+  - `rng.bool(r)` — returns random `true` or `false`.
+  - `rng.shuffle(r, v)` — in-place Fisher-Yates shuffle on `vec` `v`; returns `null`.
+
+### Tasks
+- [ ] **Spec & docs:** Write `helpfiles/itty-rng.txt` and add `help itty-rng` to `helpfiles/itty.txt`.
+- [ ] **Compliance tests:** Add `ittytests/rng.ittytest` covering bit-exact reference vectors, serialized 16-byte state round-tripping, `range`/`bool`/`shuffle`, and error cases (wrong type, bad state length, all-zero state, `lo >= hi`).
+- [ ] **Python reference implementation:** Implement `rng` in `itty/python` using the exact 16-byte little-endian `xoshiro128++` / `SplitMix32` layout and verify compliance tests pass.
+- [ ] **Oasis32 `.imod` wrapper:** Build `/lib/itty/rng.imod` over `oasis32_rng` + `BIOS_TIME_US`, wire into `itty_installer`, and verify compliance tests pass on hardware.
 
 ---
 
