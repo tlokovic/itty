@@ -1080,6 +1080,8 @@ comp_serialize_itbc:
     sw      t0, ITBC_HDR_OFF_CODE_LEN(s1)
     sw      t1, ITBC_HDR_OFF_LINES_OFF(s1)
     sw      t3, ITBC_HDR_OFF_LINES_LEN(s1)
+    sw      zero, ITBC_HDR_OFF_NUM_EXT_MODS(s1)
+    sw      zero, ITBC_HDR_OFF_EXT_MODS_OFF(s1)
 
     /* 1. Emit ModMeta[] (16 B each) in DFS post-order */
     add     t2, s1, s2              /* dst */

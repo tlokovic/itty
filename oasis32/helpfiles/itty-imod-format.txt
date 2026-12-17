@@ -1,0 +1,117 @@
+itty-imod-format ("Itty module", Oasis32 .imod Binary Format & ABI)
+===================================================================
+
+Oasis32-specific binary format for position-independent native extension
+modules (`.imod`) installed under `/lib/itty/` and bundled into standalone
+Itty executables by `ittyc` (`help ittyc`).
+
+
+1. OVERVIEW AND ON-DISK LAYOUT
+------------------------------
+
+Itty runtime binaries live under `/lib/itty/`:
+
+  /lib/itty/vm_stub.bin    Base Itty bytecode VM + Cheney GC + std/opfuncs
+  /lib/itty/<name>.imod    Optional native extension modules (time, file,
+                           dos, video, input, misc, draw, rng, ...)
+
+When compiling an Itty program, `ittyc` reads `/lib/itty/vm_stub.bin` and
+only the `.imod` files actually imported by the program, producing a
+standalone DOS executable (`help exe-format`):
+
+  [OAEX hdr (32 B)][vm_stub payload][ITBC][pad16][imod_0][imod_1]...
+
+Compiled executables have zero runtime dependency on `/lib/itty/`. Every
+unbundled module (and its per-run state) leaves more User SRAM for the
+Cheney GC heap.
+
+
+2. BINARY HEADER ("IMOD")
+-------------------------
+
+Every `.imod` file is a base-0, little-endian, RV32IMAC flat binary whose
+total length is a multiple of 16 bytes, with zero `.bss`, zero `.got`, and
+zero ELF relocations.
+
+  Offset  Constant                 Size  Field
+  ------  -----------------------  ----  ------------------------------------
+  +0x00   IMOD_HDR_OFF_MAGIC       4 B   Magic "IMOD" (0x444F4D49 LE)
+  +0x04   IMOD_HDR_OFF_MOD_ID      2 B   u16 extension module ID (1..255)
+  +0x06   IMOD_HDR_OFF_FN_COUNT    2 B   u16 exported function count (1..256)
+  +0x08   IMOD_HDR_OFF_TOTAL_SIZE  4 B   u32 total file size (16B-aligned)
+  +0x0C   IMOD_HDR_OFF_INIT_OFF    4 B   u32 init(vm, state) offset, or 0
+  +0x10   IMOD_HDR_OFF_STATE_SIZE  4 B   u32 pre-heap zeroed state B, or 0
+  +0x14   IMOD_HDR_OFF_FN_OFFS     4*N   u32[fn_count] function offsets
+
+Fixed prefix size: `IMOD_HDR_SIZE = 20` (0x14).
+All offsets (`init_off` and `fn_offs[0..fn_count-1]`) are byte offsets
+relative to `mod_base` (offset 0 of the `.imod` image), must be 2-byte
+aligned, and must lie within `[20 + 4*fn_count, total_size)`.
+
+Assigned Module IDs (`mod_id = 0` is reserved for core `std`/`opfuncs`):
+
+  ID  File               Itty Module(s)
+  --  -----------------  ----------------------------------------------------
+  1   time.imod          "time"
+  2   file.imod          "file"
+  3   dos.imod           "dos"
+  4   video.imod         "video"
+  5   input.imod         "input"
+  6   misc.imod          "audio", "led", "sys", "serial"
+  7   draw.imod          "draw"
+  8   rng.imod           "rng"
+
+
+3. POSITION-INDEPENDENCE RULES
+------------------------------
+
+Because `.imod` blobs are loaded at arbitrary 16-byte-aligned addresses after
+the `"ITBC"` bytecode blob:
+
+- Compile and link with `-mno-relax -Wl,--no-relax` so `la` stays strictly
+  PC-relative (`auipc` + `addi`) and is never relaxed to `zero`-relative.
+- Never place absolute symbol addresses (`.word sym`) in `.rodata`/`.data`;
+  use PC-relative loads or base-relative offsets (`.word sym - _imod_base`).
+- Keep `.bss` and `.got` empty (enforced by `imod.ld.S` and `verify_imod.py`).
+- Hardware and OS services are invoked directly via `ecall` (`help bios`,
+  `help dos-abi`).
+
+
+4. RUNTIME CALLING CONVENTION AND `vm_api` TABLE
+------------------------------------------------
+
+At startup, `itty_vm_stub` walks the `num_ext_mods` consecutive `.imod`
+blobs starting at `align16(itbc_base + itbc_total_size)`, validates each
+header, carves `align16(state_size)` zeroed bytes from the pre-heap arena
+for stateful modules, populates `VmModTable` (at `VM_OFF_MOD_TABLE`), and
+calls `mod_base + init_off` if `init_off != 0`:
+
+  init(a0 = vm, a1 = state_ptr) -> void
+
+Exported module functions are invoked by 2D `(mod_id, fn_idx)` dispatch via
+`jr (mod_base + fn_offs[fn_idx])` with the standard Itty builtin ABI:
+
+  fn(a0 = vm, a1 = bi_id, a2 = args_ptr, a3 = argc)
+    -> (a0 = result_val, a1 = err_code)
+
+Core VM and GC helpers are reached indirectly through the read-only callback
+table pointed to by `lw t0, VM_OFF_API_TABLE(vm)` (offset `0xA8` in `VmCtx`):
+
+  Offset  Constant                    Target Function
+  ------  --------------------------  ---------------------------------------
+  +0x00   VM_API_OFF_STR_NEW          itty_str_new
+  +0x04   VM_API_OFF_STR_RESERVE      itty_str_reserve
+  +0x08   VM_API_OFF_VEC_NEW          itty_vec_new
+  +0x0C   VM_API_OFF_VEC_PUSH         itty_vec_push
+  +0x10   VM_API_OFF_VEC_CLEAR        itty_vec_clear
+  +0x14   VM_API_OFF_MAP_NEW          itty_map_new
+  +0x18   VM_API_OFF_MAP_SET_RAW_STR  itty_map_set_raw_str
+  +0x1C   VM_API_OFF_GC_COLLECT       itty_gc_collect
+  +0x20   VM_API_OFF_MOD_STATE        itty_vm_mod_state(vm, mod_id) -> ptr
+
+
+SEE ALSO
+--------
+  `help itty`
+  `help ittyc`
+  `help exe-format`

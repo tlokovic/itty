@@ -49,6 +49,9 @@
 #define ITTY_VAL_UNINIT             0x05        /* uninitialized var slot */
 #define ITTY_VAL_EMPTY_BUF          0x0D        /* 0-cap Str/Vec buf & root env */
 #define ITTY_VAL_BUILTIN_TAG        0x15        /* (id << 8) | 0x15 */
+#define ITTY_EXT_MOD_SHIFT          8           /* id = (mod_id << 8) | fn_idx */
+#define ITTY_EXT_FN_MASK            0xFF
+#define ITTY_EXT_ID(mod_id, fn_idx) (((mod_id) << ITTY_EXT_MOD_SHIFT) | (fn_idx))
 #define ITTY_VAL_FALSE              0x1D        /* boolean false */
 #define ITTY_VAL_TRUE               0x25        /* boolean true */
 #define ITTY_VAL_NULL               0x2D        /* null sentinel */

@@ -13,7 +13,7 @@
 #define ITTY_BC_H
 
 /* ----------------------------------------------------------------------------
- * Self-Contained Position-Independent Bytecode Image Header ("ITBC", 56 B)
+ * Self-Contained Position-Independent Bytecode Image Header ("ITBC", 64 B)
  * All offsets are byte offsets relative to `blob_base`.
  * ---------------------------------------------------------------------------- */
 #define ITBC_MAGIC                  0x43425449  /* ASCII "ITBC" little-endian */
@@ -31,7 +31,34 @@
 #define ITBC_HDR_OFF_CODE_LEN       0x2C
 #define ITBC_HDR_OFF_LINES_OFF      0x30        /* -> delta line table bytes */
 #define ITBC_HDR_OFF_LINES_LEN      0x34
-#define ITBC_HDR_SIZE               0x38
+#define ITBC_HDR_OFF_NUM_EXT_MODS   0x38        /* count of imported .imod IDs */
+#define ITBC_HDR_OFF_EXT_MODS_OFF   0x3C        /* -> u8 ext_mod_ids[num_ext_mods] */
+#define ITBC_HDR_SIZE               0x40        /* 64 B (16-byte aligned) */
+
+/* ----------------------------------------------------------------------------
+ * Position-Independent Native Extension Module Header ("IMOD", 20 B + fn_offs)
+ * Bundled consecutively at align16(itbc_base + itbc_total_size).
+ * ---------------------------------------------------------------------------- */
+#define IMOD_MAGIC                  0x444F4D49  /* ASCII "IMOD" little-endian */
+#define IMOD_HDR_OFF_MAGIC          0x00        /* u32: IMOD_MAGIC */
+#define IMOD_HDR_OFF_MOD_ID         0x04        /* u16: extension module ID (1..255) */
+#define IMOD_HDR_OFF_FN_COUNT       0x06        /* u16: exported function count */
+#define IMOD_HDR_OFF_TOTAL_SIZE     0x08        /* u32: 16-byte aligned total size */
+#define IMOD_HDR_OFF_INIT_OFF       0x0C        /* u32: init(vm, state) off from base, or 0 */
+#define IMOD_HDR_OFF_STATE_SIZE     0x10        /* u32: pre-heap zeroed state bytes, or 0 */
+#define IMOD_HDR_OFF_FN_OFFS        0x14        /* u32[fn_count]: offsets from mod_base */
+#define IMOD_HDR_SIZE               0x14        /* 20 B fixed prefix */
+
+/* Native Extension Module IDs (mod_id = 0 reserved for core std/opfuncs) */
+#define ITTY_MOD_CORE               0
+#define ITTY_MOD_TIME               1           /* /lib/itty/time.imod */
+#define ITTY_MOD_FILE               2           /* /lib/itty/file.imod */
+#define ITTY_MOD_DOS                3           /* /lib/itty/dos.imod */
+#define ITTY_MOD_VIDEO              4           /* /lib/itty/video.imod */
+#define ITTY_MOD_INPUT              5           /* /lib/itty/input.imod */
+#define ITTY_MOD_MISC               6           /* /lib/itty/misc.imod (audio/led/sys/serial) */
+#define ITTY_MOD_DRAW               7           /* /lib/itty/draw.imod */
+#define ITTY_MOD_RNG                8           /* /lib/itty/rng.imod */
 
 /* ModMeta (16 B each, 4-byte aligned) */
 #define ITBC_MOD_OFF_ENTRY_IP       0x00        /* start byte offset in code */
@@ -96,6 +123,7 @@
 #define OP_ALLOC_ENV                0x24        /* 2B: u8 n -> alloc Env(cur_env,n), push vstack */
 #define OP_ENTER_ENV                0x25        /* 1B: activate parked Env on vstack & reset slots */
 #define OP_JMP_IF_TRUE              0x26        /* 3B: s16 -> pop cond; if true jmp */
+#define OP_CONST_EXT                0x27        /* 3B: u8 mod_id, u8 fn_idx -> push VAL_BUILTIN((mod_id<<8)|fn_idx) */
 
 /* Compile-time only 3-byte placeholders (patched in-place during Phase 2) */
 #define OP_UNRES_GET                0xFE        /* 3B: placeholder for id read */

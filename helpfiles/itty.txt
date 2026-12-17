@@ -24,6 +24,7 @@ TOPICS
   `help itty-sys`           Oasis32-specific system info, reboot, and GC module
   `help itty-serial`        Oasis32-specific raw UART serial I/O module
   `help ittyc`              Oasis32 compiler and standalone executable builder
+  `help itty-imod-format`   Oasis32-specific .imod native module binary format
 
 
 1. EXAMPLE
@@ -155,4 +156,4 @@ See also: `help itty-introduction`, `help itty-lang`, `help itty-grammar`,
 `help itty-stdlib`, `help itty-fixedpoint`, `help itty-file`, `help itty-time`,
 `help itty-dos`, `help itty-video`, `help itty-input`, `help itty-keycodes`,
 `help itty-cp437`, `help itty-audio`, `help itty-led`, `help itty-sys`,
-`help itty-serial`, `help ittyc`.
+`help itty-serial`, `help ittyc`, `help itty-imod-format`.

@@ -44,6 +44,49 @@ itty_vm_unwind:
 .size itty_vm_unwind, . - itty_vm_unwind
 
 
+/* ----------------------------------------------------------------------------
+ * itty_vm_mod_state(a0 = vm, a1 = mod_id) -> a0 = state_ptr or 0
+ *   Pure leaf lookup into VmModTable for PIC `.imod` per-module state.
+ * ---------------------------------------------------------------------------- */
+.section .text.itty_vm_mod_state, "ax", @progbits
+.global itty_vm_mod_state
+.type   itty_vm_mod_state, @function
+itty_vm_mod_state:
+    lw      t0, VM_OFF_MOD_TABLE(a0)
+    beqz    t0, .Lvms_zero
+    lw      t1, VM_MODTBL_OFF_MAX_ID(t0)
+    bgtu    a1, t1, .Lvms_zero
+    slli    t2, a1, 3
+    add     t0, t0, t2
+    lw      a0, (VM_MODTBL_OFF_ENTRIES + VM_MODTBL_ENTRY_OFF_STATE)(t0)
+    ret
+.Lvms_zero:
+    li      a0, 0
+    ret
+.size itty_vm_mod_state, . - itty_vm_mod_state
+
+
+/* ----------------------------------------------------------------------------
+ * Read-Only VM Callback Table (`itty_vm_api_table`) for PIC `.imod` Modules
+ * ---------------------------------------------------------------------------- */
+.section .rodata.itty_vm_api, "a", @progbits
+.balign 4
+.global itty_vm_api_table
+itty_vm_api_table:
+    .word   itty_str_new                /* VM_API_OFF_STR_NEW (0x00) */
+    .word   itty_str_reserve            /* VM_API_OFF_STR_RESERVE (0x04) */
+    .word   itty_vec_new                /* VM_API_OFF_VEC_NEW (0x08) */
+    .word   itty_vec_push               /* VM_API_OFF_VEC_PUSH (0x0C) */
+    .word   itty_vec_clear              /* VM_API_OFF_VEC_CLEAR (0x10) */
+    .word   itty_map_new                /* VM_API_OFF_MAP_NEW (0x14) */
+    .word   itty_map_set_raw_str        /* VM_API_OFF_MAP_SET_RAW_STR (0x18) */
+    .word   itty_gc_collect             /* VM_API_OFF_GC_COLLECT (0x1C) */
+    .word   itty_vm_mod_state           /* VM_API_OFF_MOD_STATE (0x20) */
+.size itty_vm_api_table, . - itty_vm_api_table
+
+.section .text.itty_vm_run, "ax", @progbits
+
+
 /* Internal helper: _vm_alloc_env(a0 = vm, a1 = parent_env_or_0, a2 = n_slots)
  *   Note: `a1` is NOT used directly if GC happens; caller stores parent after!
  *   Actually: allocates Env with (1 + n_slots) words, fills slots with VAL_UNINIT.
@@ -140,6 +183,9 @@ itty_vm_run:
     sw      a0, VM_OFF_HOST_OPS(s0)
     sw      a1, VM_OFF_HOST_CTX(s0)
     sw      a2, VM_OFF_BLOB_BASE(s0)
+    la      t4, itty_vm_api_table
+    sw      t4, VM_OFF_API_TABLE(s0)
+    sw      zero, VM_OFF_MOD_TABLE(s0)
 
     lw      t4, ITBC_HDR_OFF_CODE_OFF(a2)
     add     t4, a2, t4

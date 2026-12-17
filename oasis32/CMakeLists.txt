@@ -21,6 +21,9 @@ project(itty_oasis32 LANGUAGES C ASM)
 # Oasis32 shared ABI target & bare-metal build helpers
 include("${OASIS32_DIR}/cmake/oasis32.cmake")
 
+# Itty PIC `.imod` native module build helper
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/imod.cmake")
+
 # Pull in Oasis32 public user-space libraries on demand (without building BIOS/disks)
 add_subdirectory("${OASIS32_DIR}/lib" oasis32_lib EXCLUDE_FROM_ALL)
 
