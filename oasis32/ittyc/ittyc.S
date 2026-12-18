@@ -20,6 +20,7 @@
 
 #define ITTYC_OUT_CAP           65536       /* 64 KB ITBC output buf */
 #define ITTYC_SCRATCH_CAP       262144      /* 256 KB compiler scratch */
+#define ITTYC_IO_CHUNK          2048        /* Yield DOS UI every 2 KB of SD I/O */
 
 .section .bss.ittyc, "aw", @nobits
 .balign 16
@@ -291,30 +292,26 @@ _start:
     call    _ittyc_open_output
     bltz    a0, .Lc_write_err
 
-    la      a0, ittyc_file
-    la      a1, ittyc_hdr_buf
-    li      a2, DOS_EXE_HEADER_SIZE
-    call    oafs_file_write
+    la      a0, ittyc_hdr_buf
+    li      a1, DOS_EXE_HEADER_SIZE
+    call    _ittyc_write_all
     bltz    a0, .Lc_write_err
 
-    la      a0, ittyc_file
-    la      a1, ittyc_scratch_buf
-    addi    a1, a1, DOS_EXE_HEADER_SIZE
-    mv      a2, s3
-    call    oafs_file_write
+    la      a0, ittyc_scratch_buf
+    addi    a0, a0, DOS_EXE_HEADER_SIZE
+    mv      a1, s3
+    call    _ittyc_write_all
     bltz    a0, .Lc_write_err
 
-    la      a0, ittyc_file
-    la      a1, ittyc_out_buf
-    mv      a2, s0
-    call    oafs_file_write
+    la      a0, ittyc_out_buf
+    mv      a1, s0
+    call    _ittyc_write_all
     bltz    a0, .Lc_write_err
 
     beqz    s1, .Lc_print_ok
-    la      a0, ittyc_file
-    mv      a1, s4
-    mv      a2, s1
-    call    oafs_file_write
+    mv      a0, s4
+    mv      a1, s1
+    call    _ittyc_write_all
     bltz    a0, .Lc_write_err
 
 .Lc_print_ok:
@@ -483,11 +480,25 @@ _ittyc_read_file:
     call    oafs_file_stat
     bltz    a0, .Lirf_err
     bgtu    a1, s3, .Lirf_big
-    mv      a2, a1
+    mv      s3, a1                  /* total_len to return */
+    mv      s1, a1                  /* remaining bytes */
+.Lirf_chunk:
+    beqz    s1, .Lirf_done
+    li      a7, DOS_SYS_YIELD
+    ecall
+    li      a2, ITTYC_IO_CHUNK
+    bleu    a2, s1, 1f
+    mv      a2, s1
+1:
     la      a0, ittyc_dir
     mv      a1, s2
     call    oafs_file_read
-    bltz    a0, .Lirf_err
+    blez    a0, .Lirf_err
+    add     s2, s2, a0
+    sub     s1, s1, a0
+    j       .Lirf_chunk
+.Lirf_done:
+    mv      a0, s3
     j       .Lirf_ret
 
 .Lirf_big:
@@ -504,6 +515,49 @@ _ittyc_read_file:
     addi    sp, sp, 32
     ret
 .size _ittyc_read_file, . - _ittyc_read_file
+
+
+/* ----------------------------------------------------------------------------
+ * _ittyc_write_all(a0 = src_buf, a1 = len) -> a0 = 0 on ok, < 0 on error
+ *   Writes `len` bytes to `ittyc_file` in ITTYC_IO_CHUNK chunks, yielding to
+ *   DOS between chunks so the busy spinner and scrollback stay responsive.
+ * ---------------------------------------------------------------------------- */
+.section .text._ittyc_write_all, "ax", @progbits
+.type   _ittyc_write_all, @function
+_ittyc_write_all:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    sw      s0,  8(sp)
+    sw      s1,  4(sp)
+    mv      s0, a0                  /* src cursor */
+    mv      s1, a1                  /* remaining bytes */
+.Liwa_loop:
+    beqz    s1, .Liwa_ok
+    li      a7, DOS_SYS_YIELD
+    ecall
+    li      a2, ITTYC_IO_CHUNK
+    bleu    a2, s1, 1f
+    mv      a2, s1
+1:
+    la      a0, ittyc_file
+    mv      a1, s0
+    call    oafs_file_write
+    blez    a0, .Liwa_err
+    add     s0, s0, a0
+    sub     s1, s1, a0
+    j       .Liwa_loop
+.Liwa_ok:
+    li      a0, 0
+    j       .Liwa_ret
+.Liwa_err:
+    li      a0, -1
+.Liwa_ret:
+    lw      s1,  4(sp)
+    lw      s0,  8(sp)
+    lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+.size _ittyc_write_all, . - _ittyc_write_all
 
 
 /* ----------------------------------------------------------------------------
