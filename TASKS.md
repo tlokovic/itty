@@ -98,7 +98,7 @@ Portable PRNG module (Python reference interpreter + Oasis32 `/lib/itty/rng.imod
 - [x] **Spec & docs:** Write `helpfiles/itty-rng.txt` and add `help itty-rng` to `helpfiles/itty.txt`.
 - [x] **Compliance tests:** Add `ittytests/rng.ittytest` covering bit-exact reference vectors, serialized 16-byte state round-tripping, `range`/`bool`/`pick`/`shuffle`, and error cases (wrong type, bad state length, all-zero state, `lo >= hi`, empty `pick`).
 - [x] **Python reference implementation:** Implement `rng` in `itty/python` using the exact 16-byte little-endian `xoshiro128++` / `SplitMix32` layout and verify compliance tests pass.
-- [ ] **Oasis32 `.imod` wrapper:** Build `/lib/itty/rng.imod` over `oasis32_rng` + `BIOS_TIME_US`, wire into `itty_installer`, and verify compliance tests pass on hardware.
+- [x] **Oasis32 `.imod` wrapper:** Build `/lib/itty/rng.imod` over `oasis32_rng` + `BIOS_TIME_US`, wire into `itty_installer`, and verify compliance tests pass on hardware.
 
 ---
 
