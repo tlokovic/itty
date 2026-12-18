@@ -74,7 +74,7 @@ Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1
 ### Tasks
 - [x] **Spec & docs:** Finalize `draw` API details and write `oasis32/helpfiles/itty-draw.txt` (and add to `helpfiles/itty.txt`).
 - [x] **`.imod` wrapper & packaging:** Implement thin `/lib/itty/draw.imod` binding over `oasis32_draw` (argument validation + `VIDEO_FRAMEBUF_BASE`/`VIDEO_FONT_RAM_BASE` forwarding), register module dispatch, and include in `itty_installer`.
-- [ ] **Conformance & hardware verification:** Add `oasis32/ittytests/draw.ittytest` (verifying pixels via `get_pixel` / `fb_read_rect` for clipping, patterns, edge cases, and errors) and verify visually on hardware.
+- [x] **Conformance & hardware verification:** Add `oasis32/ittytests/draw.ittytest` (verifying pixels via `get_pixel` / `fb_read_rect` for clipping, patterns, edge cases, and errors) and verify visually on hardware.
 
 ---
 
