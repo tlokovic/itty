@@ -1,0 +1,106 @@
+ITTY RNG MODULE (`imp "rng";`)
+==============================
+
+Portable pseudorandom number generator (PRNG) module implementing Blackman &
+Vigna `xoshiro128++` (period 2^128 - 1) seeded via bijective `SplitMix32`.
+Available on both Oasis32 and the Python reference interpreter with
+bit-for-bit identical sequences and serialized states.
+
+Every call validates all arguments before mutating state (wrong arity ->
+ERR_CALL, wrong type -> ERR_TYPE, invalid state or range -> ERR_DOMAIN).
+
+
+1. STATE REPRESENTATION
+-----------------------
+
+An RNG stream is represented as a mutable 16-byte Itty `str` storing the
+four 32-bit little-endian `xoshiro128++` state words `s[0..3]`.
+
+Because the state is an ordinary 16-byte `str`, multiple independent streams
+can coexist, and streams can be snapshotted (`scat(r)`) or persisted to disk
+(`file.write_all`) and resumed identically later.
+
+Every function taking an RNG state `r` validates:
+  - `isstr(r)` (else ERR_TYPE)
+  - `slen(r) == 16` (else ERR_DOMAIN)
+  - Not all 16 bytes are zero (all-zero is a fixed point of `xoshiro128++`;
+    else ERR_DOMAIN)
+
+
+2. ALGORITHMS (PORTABLE BIT-EXACT SPECIFICATION)
+------------------------------------------------
+
+Seeding (`SplitMix32`):
+  Given a 31-bit signed Itty `int` `seed`, let `x` be its 32-bit unsigned
+  two's-complement value (`seed & 0xFFFFFFFF`). For `i = 0..3`:
+    x    = (x + 0x9E3779B9) & 0xFFFFFFFF
+    z    = ((x ^ (x >> 16)) * 0x85EBCA6B) & 0xFFFFFFFF
+    z    = ((z ^ (z >> 13)) * 0xC2B2AE35) & 0xFFFFFFFF
+    s[i] = z ^ (z >> 16)
+  Each step is a 32-bit bijection, so four consecutive words can never all
+  be zero for any seed (including 0).
+
+Core 32-bit step (`xoshiro128++`):
+  result = (rotl32((s[0] + s[3]) & 0xFFFFFFFF, 7) + s[0]) & 0xFFFFFFFF
+  t      = (s[1] << 9) & 0xFFFFFFFF
+  s[2]  ^= s[0]
+  s[3]  ^= s[1]
+  s[1]  ^= s[2]
+  s[0]  ^= s[3]
+  s[2]  ^= t
+  s[3]   = rotl32(s[3], 11)
+  return result
+
+Unbiased range (`[lo, hi)` for signed 31-bit ints with `lo < hi`):
+  span      = (hi - lo) as uint32
+  threshold = (2^32 - span) % span
+  repeat u = next_u32(r) until u >= threshold
+  return lo + (u % span)
+
+
+3. FUNCTIONS
+------------
+
+  new(seed)
+      Returns a new 16-byte `str` RNG state seeded from `int` `seed` via
+      `SplitMix32`.
+
+  entropy()
+      Returns a non-deterministic 30-bit non-negative `int` (`0..1073741823`)
+      suitable for seeding `new(...)`. On Oasis32 this reads the raw
+      boot-relative microsecond clock (`BIOS_TIME_US`); on Python it reads
+      `os.urandom`.
+
+  next(r)
+      Advances `r` by one `xoshiro128++` step and returns the top 30 bits
+      (`u32 >> 2`) as a non-negative `int` (`0..1073741823`).
+
+  next_signed(r)
+      Advances `r` by one `xoshiro128++` step and returns the top 31 bits
+      as a signed 31-bit `int` (`int32(u32) >> 1`, range
+      `-1073741824..1073741823`).
+
+  range(r, lo, hi)
+      Advances `r` using unbiased rejection sampling and returns a uniformly
+      distributed `int` in the half-open interval `[lo, hi)`. Raises
+      ERR_DOMAIN if `lo >= hi`.
+
+  bool(r)
+      Advances `r` by one `xoshiro128++` step and returns `true` if the top
+      bit (`(u32 >> 31) != 0`) is set, else `false`.
+
+  pick(r, v)
+      Returns a uniformly chosen element of `vec` `v` using
+      `v[range(r, 0, vlen(v))]`. Raises ERR_TYPE if `v` is not a `vec`, or
+      ERR_DOMAIN if `v` is empty.
+
+  shuffle(r, v)
+      Shuffles `vec` `v` in place using downward Fisher-Yates:
+        for i = vlen(v) - 1 down to 1:
+          j = range(r, 0, i + 1)
+          swap v[i] and v[j]
+      When `vlen(v) <= 1`, does nothing and does not advance `r`. Returns
+      `null`.
+
+
+See also: `help itty`, `help itty-stdlib`, `help itty-time`, `help itty-draw`.

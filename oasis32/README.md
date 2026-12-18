@@ -289,10 +289,11 @@ To keep `ittyc` small and avoid linking unused native bindings into compiled exe
 | `/lib/itty/input.imod` | `5` (`ITTY_MOD_INPUT`) | `"input"` |
 | `/lib/itty/misc.imod` | `6` (`ITTY_MOD_MISC`) | `"audio"`, `"led"`, `"sys"`, `"serial"` |
 | `/lib/itty/draw.imod` | `7` (`ITTY_MOD_DRAW`) | `"draw"` |
+| `/lib/itty/rng.imod` | `8` (`ITTY_MOD_RNG`) | `"rng"` |
 | `/lib/itty/ittytest` | — | On-system unit & conformance test runner |
 | `/lib/itty/tests/*.ittytest` | — | Default conformance test suites for `ittytest` |
 
-*(Compile-time constant-only modules such as `"keycodes"` and `"cp437"` emit integer constants directly and bundle no `.imod`. ID `8` (`rng.imod`) is reserved for the upcoming `rng` module.)*
+*(Compile-time constant-only modules such as `"keycodes"` and `"cp437"` emit integer constants directly and bundle no `.imod`.)*
 
 #### Bundled Standalone `OAEX` Layout
 The 64-byte `"ITBC"` header (`core/include/itty_bc.h`) records imported extension modules at `ITBC_HDR_OFF_NUM_EXT_MODS` (`0x38`, `u32`) and `ITBC_HDR_OFF_EXT_MODS_OFF` (`0x3C`, `u32` offset to `u8 ext_mod_ids[num_ext_mods]`). `ittyc` emits:

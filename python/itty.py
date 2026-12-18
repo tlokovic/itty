@@ -6,6 +6,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import struct
 import sys
 import time
 from dataclasses import dataclass
@@ -1597,6 +1598,111 @@ def build_time_module() -> Env:
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 
 
+def build_rng_module() -> Env:
+    mask32 = 0xFFFF_FFFF
+    mask30 = 0x3FFF_FFFF
+
+    def _validate_state(fn_name: str, val: Any) -> bytearray:
+        buf = _expect_str(fn_name, val)
+        if len(buf) != 16:
+            raise IttyError(f"{fn_name}() state must be 16 bytes", ERR_DOMAIN)
+        s0, s1, s2, s3 = struct.unpack("<4I", buf)
+        if (s0 | s1 | s2 | s3) == 0:
+            raise IttyError(f"{fn_name}() state cannot be all zeros", ERR_DOMAIN)
+        return buf
+
+    def _next_u32(buf: bytearray) -> int:
+        s0, s1, s2, s3 = struct.unpack("<4I", buf)
+        x = (s0 + s3) & mask32
+        res = ((((x << 7) | (x >> 25)) & mask32) + s0) & mask32
+        t = (s1 << 9) & mask32
+        s2 ^= s0
+        s3 ^= s1
+        s1 ^= s2
+        s0 ^= s3
+        s2 ^= t
+        s3 = ((s3 << 11) | (s3 >> 21)) & mask32
+        struct.pack_into("<4I", buf, 0, s0, s1, s2, s3)
+        return res
+
+    def _range(buf: bytearray, lo: int, hi: int) -> int:
+        span = hi - lo
+        threshold = ((1 << 32) - span) % span
+        while True:
+            u = _next_u32(buf)
+            if u >= threshold:
+                return lo + (u % span)
+
+    def fn_new(args: list[Any]) -> Any:
+        _check_arity("new", args, 1)
+        x = _expect_int("new", args[0]) & mask32
+        words: list[int] = []
+        for _ in range(4):
+            x = (x + 0x9E37_79B9) & mask32
+            z = ((x ^ (x >> 16)) * 0x85EB_CA6B) & mask32
+            z = ((z ^ (z >> 13)) * 0xC2B2_AE35) & mask32
+            words.append(z ^ (z >> 16))
+        return bytearray(struct.pack("<4I", *words))
+
+    def fn_entropy(args: list[Any]) -> Any:
+        _check_arity("entropy", args, 0)
+        return int.from_bytes(os.urandom(4), "little") & mask30
+
+    def fn_next(args: list[Any]) -> Any:
+        _check_arity("next", args, 1)
+        buf = _validate_state("next", args[0])
+        return _next_u32(buf) >> 2
+
+    def fn_next_signed(args: list[Any]) -> Any:
+        _check_arity("next_signed", args, 1)
+        buf = _validate_state("next_signed", args[0])
+        u = _next_u32(buf)
+        return (u >> 1) - (1 << 31) if (u & 0x8000_0000) else (u >> 1)
+
+    def fn_range(args: list[Any]) -> Any:
+        _check_arity("range", args, 3)
+        buf = _validate_state("range", args[0])
+        lo = _expect_int("range", args[1])
+        hi = _expect_int("range", args[2])
+        if lo >= hi:
+            raise IttyError("range() requires lo < hi", ERR_DOMAIN)
+        return _range(buf, lo, hi)
+
+    def fn_bool(args: list[Any]) -> Any:
+        _check_arity("bool", args, 1)
+        buf = _validate_state("bool", args[0])
+        return (_next_u32(buf) >> 31) != 0
+
+    def fn_pick(args: list[Any]) -> Any:
+        _check_arity("pick", args, 2)
+        buf = _validate_state("pick", args[0])
+        v = _expect_vec("pick", args[1])
+        if len(v) == 0:
+            raise IttyError("pick() vector cannot be empty", ERR_DOMAIN)
+        return v[_range(buf, 0, len(v))]
+
+    def fn_shuffle(args: list[Any]) -> Any:
+        _check_arity("shuffle", args, 2)
+        buf = _validate_state("shuffle", args[0])
+        v = _expect_vec("shuffle", args[1])
+        for i in range(len(v) - 1, 0, -1):
+            j = _range(buf, 0, i + 1)
+            v[i], v[j] = v[j], v[i]
+        return None
+
+    fns = {
+        "new": fn_new,
+        "entropy": fn_entropy,
+        "next": fn_next,
+        "next_signed": fn_next_signed,
+        "range": fn_range,
+        "bool": fn_bool,
+        "pick": fn_pick,
+        "shuffle": fn_shuffle,
+    }
+    return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
+
+
 def build_file_module() -> tuple[Env, Callable[[], None]]:
     SEEK_SET = 0
     SEEK_CUR = 1
@@ -2369,7 +2475,7 @@ def load_module_graph(
 
         resolved_imports: list[tuple[str | None, Any]] = []
         for imp in ast.imports:
-            if imp.path_bytes in (b"std", b"opfuncs", b"time", b"file"):
+            if imp.path_bytes in (b"std", b"opfuncs", b"time", b"file", b"rng"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
                     resolved_imports.append((imp.alias, mod_name))
@@ -2755,6 +2861,7 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
         "std": build_std_module(argv_vec),
         "opfuncs": build_opfuncs_module(),
         "time": build_time_module(),
+        "rng": build_rng_module(),
         "file": file_env,
     }
 

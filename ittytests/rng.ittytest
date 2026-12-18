@@ -1,0 +1,177 @@
+# itty portable `rng` module compliance test suite
+
+@TEST rng_reference_vectors
+imp "std";
+imp rng "rng";
+
+var r = rng.new(42);
+assert(isstr(r) && slen(r) == 16);
+assert(r == "\x2C\xEA\x05\x38\x84\xD9\x5C\xEB\xCB\xAA\x27\x13\x3D\x44\xBA\xC5");
+
+assert(rng.next(r) == 101140426);
+assert(rng.next(r) == 1071710062);
+assert(rng.next(r) == 381021839);
+assert(rng.next(r) == 813280928);
+
+assert(rng.next_signed(r) == -510624043);
+assert(rng.next_signed(r) == 378851762);
+assert(rng.next_signed(r) == 193151210);
+assert(rng.next_signed(r) == 929771983);
+
+assert(rng.range(r, -10, 10) == -2);
+assert(rng.range(r, -10, 10) == 4);
+assert(rng.range(r, -10, 10) == 6);
+assert(rng.range(r, -10, 10) == -6);
+assert(rng.range(r, -10, 10) == -5);
+
+assert(rng.bool(r) == false);
+assert(rng.bool(r) == true);
+assert(rng.bool(r) == true);
+assert(rng.bool(r) == true);
+assert(rng.bool(r) == false);
+assert(rng.bool(r) == true);
+
+var v = vec(0, 1, 2, 3, 4, 5, 6, 7);
+assert(rng.shuffle(r, v) == null);
+assert(v[0] == 2 && v[1] == 4 && v[2] == 6 && v[3] == 7);
+assert(v[4] == 3 && v[5] == 1 && v[6] == 0 && v[7] == 5);
+
+var items = vec("a", "b", "c", "d");
+assert(rng.pick(r, items) == "c");
+assert(rng.pick(r, items) == "a");
+assert(rng.pick(r, items) == "b");
+assert(rng.pick(r, items) == "c");
+
+// Seed 0 and negative seed -1 (31-bit sign-extended to 32-bit)
+var r0 = rng.new(0);
+assert(rng.next(r0) == 1056712063);
+assert(rng.next(r0) == 963366251);
+assert(rng.next(r0) == 414401164);
+
+var rn = rng.new(-1);
+assert(rng.next(rn) == 711619636);
+assert(rng.next(rn) == 532562365);
+assert(rng.next(rn) == 114146479);
+
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST rng_state_snapshot_and_edge_cases
+imp "std";
+imp rng "rng";
+
+var r = rng.new(12345);
+var snap = scat(r);
+var a = rng.next(r);
+var b = rng.next(r);
+assert(r != snap);
+assert(rng.next(snap) == a);
+assert(rng.next(snap) == b);
+assert(r == snap);
+
+// shuffle on empty and 1-element vec does not advance r
+var before = scat(r);
+var empty = vec();
+var one = vec(99);
+assert(rng.shuffle(r, empty) == null);
+assert(rng.shuffle(r, one) == null);
+assert(vlen(empty) == 0 && one[0] == 99);
+assert(r == before);
+
+// pick on 1-element vec returns that element
+assert(rng.pick(r, one) == 99);
+
+// single-value range always returns lo; wide signed range stays in bounds
+assert(rng.range(r, -7, -6) == -7);
+var w = rng.range(r, -1073741824, 1073741823);
+assert(isint(w) && w >= -1073741824 && w < 1073741823);
+
+// entropy returns a 30-bit non-negative int
+var e = rng.entropy();
+assert(isint(e) && e >= 0 && e <= 1073741823);
+
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST rng_err_arity
+imp rng "rng";
+rng.new();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_seed_type
+imp rng "rng";
+rng.new("42");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_state_type
+imp rng "rng";
+rng.next(123);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_state_len
+imp rng "rng";
+rng.next("short");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_state_all_zero
+imp "std";
+imp rng "rng";
+rng.next(str(16, 0));
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_range_equal
+imp rng "rng";
+var r = rng.new(1);
+rng.range(r, 5, 5);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_range_inverted
+imp rng "rng";
+var r = rng.new(1);
+rng.range(r, 6, 5);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_pick_type
+imp rng "rng";
+var r = rng.new(1);
+rng.pick(r, "abc");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_pick_empty
+imp "std";
+imp rng "rng";
+var r = rng.new(1);
+rng.pick(r, vec());
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rng_err_shuffle_type
+imp rng "rng";
+var r = rng.new(1);
+rng.shuffle(r, "abc");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
