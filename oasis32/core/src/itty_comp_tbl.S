@@ -373,8 +373,8 @@ comp_lookup_stdlib:
     beq     a0, t0, .Lls_serial
     li      t0, IMP_KIND_DRAW
     beq     a0, t0, .Lls_draw
-    li      t0, IMP_KIND_RNG
-    beq     a0, t0, .Lls_rng
+    li      t0, IMP_KIND_RAND
+    beq     a0, t0, .Lls_rand
     j       .Lls_not_found
 .Lls_std:
     la      t0, _tbl_std_names
@@ -468,10 +468,10 @@ comp_lookup_stdlib:
     li      t1, ITTY_EXT_ID(ITTY_MOD_MISC, 4)
     li      t2, ITTY_EXT_ID(ITTY_MOD_MISC, 10)
     j       .Lls_loop
-.Lls_rng:
-    la      t0, _tbl_rng_names
-    li      t1, ITTY_EXT_ID(ITTY_MOD_RNG, 0)
-    li      t2, ITTY_EXT_ID(ITTY_MOD_RNG, 8)
+.Lls_rand:
+    la      t0, _tbl_rand_names
+    li      t1, ITTY_EXT_ID(ITTY_MOD_RAND, 0)
+    li      t2, ITTY_EXT_ID(ITTY_MOD_RAND, 8)
     j       .Lls_loop
 .Lls_serial:
     la      t4, _tbl_serial_consts
@@ -573,7 +573,7 @@ _tbl_mod_names:
     .byte 3; .ascii "sys"           /* IMP_KIND_SYS = 12 */
     .byte 6; .ascii "serial"        /* IMP_KIND_SERIAL = 13 */
     .byte 4; .ascii "draw"          /* IMP_KIND_DRAW = 14 */
-    .byte 3; .ascii "rng"           /* IMP_KIND_RNG = 15 */
+    .byte 4; .ascii "rand"          /* IMP_KIND_RAND = 15 */
     .byte 0
 
 _tbl_std_names:
@@ -1037,7 +1037,7 @@ _tbl_draw_consts:
     .byte 12; .ascii "PAT_DITHER75"; .4byte 0xB2
     .byte 0
 
-_tbl_rng_names:
+_tbl_rand_names:
     .byte 3;  .ascii "new"
     .byte 7;  .ascii "entropy"
     .byte 4;  .ascii "next"

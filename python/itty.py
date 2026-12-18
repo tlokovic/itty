@@ -1598,7 +1598,7 @@ def build_time_module() -> Env:
     return Env({name: BuiltinFun(name, fn) for name, fn in fns.items()}, None)
 
 
-def build_rng_module() -> Env:
+def build_rand_module() -> Env:
     mask32 = 0xFFFF_FFFF
     mask30 = 0x3FFF_FFFF
 
@@ -2475,7 +2475,7 @@ def load_module_graph(
 
         resolved_imports: list[tuple[str | None, Any]] = []
         for imp in ast.imports:
-            if imp.path_bytes in (b"std", b"opfuncs", b"time", b"file", b"rng"):
+            if imp.path_bytes in (b"std", b"opfuncs", b"time", b"file", b"rand"):
                 mod_name = imp.path_bytes.decode("ascii")
                 if mod_name in stdlib_names:
                     resolved_imports.append((imp.alias, mod_name))
@@ -2861,7 +2861,7 @@ def run_program(entry_arg: str, extra_args: list[str]) -> int:
         "std": build_std_module(argv_vec),
         "opfuncs": build_opfuncs_module(),
         "time": build_time_module(),
-        "rng": build_rng_module(),
+        "rand": build_rand_module(),
         "file": file_env,
     }
 

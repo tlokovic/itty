@@ -222,7 +222,7 @@ _start:
     add     t0, s6, s7
     lbu     t0, 0(t0)                       /* t0 = mod_id */
     beqz    t0, .Lc_imod_err
-    li      t1, ITTY_MOD_RNG
+    li      t1, ITTY_MOD_RAND
     bgtu    t0, t1, .Lc_imod_err
 
     la      t1, _imod_path_tbl
@@ -800,7 +800,7 @@ str_imod_video:   .asciz "/lib/itty/video.imod"
 str_imod_input:   .asciz "/lib/itty/input.imod"
 str_imod_misc:    .asciz "/lib/itty/misc.imod"
 str_imod_draw:    .asciz "/lib/itty/draw.imod"
-str_imod_rng:     .asciz "/lib/itty/rng.imod"
+str_imod_rand:    .asciz "/lib/itty/rand.imod"
 .balign 4
 _imod_path_tbl:
     .word   0
@@ -811,7 +811,7 @@ _imod_path_tbl:
     .word   str_imod_input          /* ITTY_MOD_INPUT (5) */
     .word   str_imod_misc           /* ITTY_MOD_MISC (6) */
     .word   str_imod_draw           /* ITTY_MOD_DRAW (7) */
-    .word   str_imod_rng            /* ITTY_MOD_RNG (8) */
+    .word   str_imod_rand           /* ITTY_MOD_RAND (8) */
 str_tmp_dir:    .asciz "tmp"
 str_crash_name: .asciz "error"
 str_ok_pfx:     .asciz "Compiled "

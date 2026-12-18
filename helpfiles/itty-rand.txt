@@ -1,5 +1,5 @@
-ITTY RNG MODULE (`imp "rng";`)
-==============================
+ITTY RAND MODULE (`imp "rand";`)
+================================
 
 Portable pseudorandom number generator (PRNG) module implementing Blackman &
 Vigna `xoshiro128++` (period 2^128 - 1) seeded via bijective `SplitMix32`.

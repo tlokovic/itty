@@ -58,7 +58,7 @@
 #define ITTY_MOD_INPUT              5           /* /lib/itty/input.imod */
 #define ITTY_MOD_MISC               6           /* /lib/itty/misc.imod (audio/led/sys/serial) */
 #define ITTY_MOD_DRAW               7           /* /lib/itty/draw.imod */
-#define ITTY_MOD_RNG                8           /* /lib/itty/rng.imod */
+#define ITTY_MOD_RAND               8           /* /lib/itty/rand.imod */
 
 /* ModMeta (16 B each, 4-byte aligned) */
 #define ITBC_MOD_OFF_ENTRY_IP       0x00        /* start byte offset in code */

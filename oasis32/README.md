@@ -289,7 +289,7 @@ To keep `ittyc` small and avoid linking unused native bindings into compiled exe
 | `/lib/itty/input.imod` | `5` (`ITTY_MOD_INPUT`) | `"input"` |
 | `/lib/itty/misc.imod` | `6` (`ITTY_MOD_MISC`) | `"audio"`, `"led"`, `"sys"`, `"serial"` |
 | `/lib/itty/draw.imod` | `7` (`ITTY_MOD_DRAW`) | `"draw"` |
-| `/lib/itty/rng.imod` | `8` (`ITTY_MOD_RNG`) | `"rng"` |
+| `/lib/itty/rand.imod` | `8` (`ITTY_MOD_RAND`) | `"rand"` |
 | `/lib/itty/ittytest` | — | On-system unit & conformance test runner |
 | `/lib/itty/tests/*.ittytest` | — | Default conformance test suites for `ittytest` |
 

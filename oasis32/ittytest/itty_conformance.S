@@ -71,7 +71,7 @@ _conf_imod_video:   .asciz "video.imod"
 _conf_imod_input:   .asciz "input.imod"
 _conf_imod_misc:    .asciz "misc.imod"
 _conf_imod_draw:    .asciz "draw.imod"
-_conf_imod_rng:     .asciz "rng.imod"
+_conf_imod_rand:    .asciz "rand.imod"
 .balign 4
 _conf_imod_names:
     .word   0
@@ -82,7 +82,7 @@ _conf_imod_names:
     .word   _conf_imod_input
     .word   _conf_imod_misc
     .word   _conf_imod_draw
-    .word   _conf_imod_rng
+    .word   _conf_imod_rand
 
 .section .text.itty_conformance, "ax", @progbits
 
@@ -291,7 +291,7 @@ _conf_bundle_imods:
     li      s7, 1
 .Lcbi_not_file:
     beqz    t0, .Lcbi_err
-    li      t1, ITTY_MOD_RNG
+    li      t1, ITTY_MOD_RAND
     bgtu    t0, t1, .Lcbi_err
 
     la      t1, _conf_imod_names

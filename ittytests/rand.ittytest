@@ -1,0 +1,177 @@
+# itty portable `rand` module compliance test suite
+
+@TEST rand_reference_vectors
+imp "std";
+imp rand "rand";
+
+var r = rand.new(42);
+assert(isstr(r) && slen(r) == 16);
+assert(r == "\x2C\xEA\x05\x38\x84\xD9\x5C\xEB\xCB\xAA\x27\x13\x3D\x44\xBA\xC5");
+
+assert(rand.next(r) == 101140426);
+assert(rand.next(r) == 1071710062);
+assert(rand.next(r) == 381021839);
+assert(rand.next(r) == 813280928);
+
+assert(rand.next_signed(r) == -510624043);
+assert(rand.next_signed(r) == 378851762);
+assert(rand.next_signed(r) == 193151210);
+assert(rand.next_signed(r) == 929771983);
+
+assert(rand.range(r, -10, 10) == -2);
+assert(rand.range(r, -10, 10) == 4);
+assert(rand.range(r, -10, 10) == 6);
+assert(rand.range(r, -10, 10) == -6);
+assert(rand.range(r, -10, 10) == -5);
+
+assert(rand.bool(r) == false);
+assert(rand.bool(r) == true);
+assert(rand.bool(r) == true);
+assert(rand.bool(r) == true);
+assert(rand.bool(r) == false);
+assert(rand.bool(r) == true);
+
+var v = vec(0, 1, 2, 3, 4, 5, 6, 7);
+assert(rand.shuffle(r, v) == null);
+assert(v[0] == 2 && v[1] == 4 && v[2] == 6 && v[3] == 7);
+assert(v[4] == 3 && v[5] == 1 && v[6] == 0 && v[7] == 5);
+
+var items = vec("a", "b", "c", "d");
+assert(rand.pick(r, items) == "c");
+assert(rand.pick(r, items) == "a");
+assert(rand.pick(r, items) == "b");
+assert(rand.pick(r, items) == "c");
+
+// Seed 0 and negative seed -1 (31-bit sign-extended to 32-bit)
+var r0 = rand.new(0);
+assert(rand.next(r0) == 1056712063);
+assert(rand.next(r0) == 963366251);
+assert(rand.next(r0) == 414401164);
+
+var rn = rand.new(-1);
+assert(rand.next(rn) == 711619636);
+assert(rand.next(rn) == 532562365);
+assert(rand.next(rn) == 114146479);
+
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST rand_state_snapshot_and_edge_cases
+imp "std";
+imp rand "rand";
+
+var r = rand.new(12345);
+var snap = scat(r);
+var a = rand.next(r);
+var b = rand.next(r);
+assert(r != snap);
+assert(rand.next(snap) == a);
+assert(rand.next(snap) == b);
+assert(r == snap);
+
+// shuffle on empty and 1-element vec does not advance r
+var before = scat(r);
+var empty = vec();
+var one = vec(99);
+assert(rand.shuffle(r, empty) == null);
+assert(rand.shuffle(r, one) == null);
+assert(vlen(empty) == 0 && one[0] == 99);
+assert(r == before);
+
+// pick on 1-element vec returns that element
+assert(rand.pick(r, one) == 99);
+
+// single-value range always returns lo; wide signed range stays in bounds
+assert(rand.range(r, -7, -6) == -7);
+var w = rand.range(r, -1073741824, 1073741823);
+assert(isint(w) && w >= -1073741824 && w < 1073741823);
+
+// entropy returns a 30-bit non-negative int
+var e = rand.entropy();
+assert(isint(e) && e >= 0 && e <= 1073741823);
+
+print("ok\n");
+@EXPECT_RC 0
+@EXPECT_OUTPUT
+ok
+@END_TEST
+
+@TEST rand_err_arity
+imp rand "rand";
+rand.new();
+@EXPECT_RC ERR_CALL
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_seed_type
+imp rand "rand";
+rand.new("42");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_state_type
+imp rand "rand";
+rand.next(123);
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_state_len
+imp rand "rand";
+rand.next("short");
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_state_all_zero
+imp "std";
+imp rand "rand";
+rand.next(str(16, 0));
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_range_equal
+imp rand "rand";
+var r = rand.new(1);
+rand.range(r, 5, 5);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_range_inverted
+imp rand "rand";
+var r = rand.new(1);
+rand.range(r, 6, 5);
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_pick_type
+imp rand "rand";
+var r = rand.new(1);
+rand.pick(r, "abc");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_pick_empty
+imp "std";
+imp rand "rand";
+var r = rand.new(1);
+rand.pick(r, vec());
+@EXPECT_RC ERR_DOMAIN
+@EXPECT_OUTPUT
+@END_TEST
+
+@TEST rand_err_shuffle_type
+imp rand "rand";
+var r = rand.new(1);
+rand.shuffle(r, "abc");
+@EXPECT_RC ERR_TYPE
+@EXPECT_OUTPUT
+@END_TEST

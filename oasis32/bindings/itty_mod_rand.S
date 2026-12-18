@@ -1,8 +1,8 @@
 /*
  * ============================================================================
- * Itty Oasis32 Bindings — Portable `rng` Module (`itty_mod_rng.S`)
+ * Itty Oasis32 Bindings — Portable `rand` Module (`itty_mod_rand.S`)
  * ============================================================================
- * Thin PIC `.imod` wrapper over `Oasis32/lib/rng` (`oasis32_rng`) and
+ * Thin PIC `.imod` wrapper over `Oasis32/lib/rand` (`oasis32_rand`) and
  * `BIOS_TIME_US`. Stores the 16-byte `xoshiro128++` state directly in a
  * 16-byte Itty `Str` (`RawBuf` payload is 4-byte aligned, zero copy).
  *
@@ -16,12 +16,12 @@
  *   6: pick(r, v)         -> elem (v[range(r, 0, vlen(v))])
  *   7: shuffle(r, v)      -> null (in-place downward Fisher-Yates)
  *
- * Reference: helpfiles/itty-rng.txt, Oasis32/lib/rng/include/rng.h
+ * Reference: helpfiles/itty-rand.txt, Oasis32/lib/rand/include/rand.h
  * ============================================================================
  */
 
 #include "abi/bios_abi.h"
-#include "rng.h"
+#include "rand.h"
 #include "itty_vm.h"
 
 .section .imod_hdr, "a", @progbits
@@ -29,19 +29,19 @@
 .global _imod_hdr
 _imod_hdr:
     .word   IMOD_MAGIC
-    .half   ITTY_MOD_RNG
+    .half   ITTY_MOD_RAND
     .half   8
     .word   _imod_total_size
     .word   0                       /* init_off */
     .word   0                       /* state_size */
-    .word   itty_bi_rng_new - _imod_base
-    .word   itty_bi_rng_entropy - _imod_base
-    .word   itty_bi_rng_next - _imod_base
-    .word   itty_bi_rng_next_signed - _imod_base
-    .word   itty_bi_rng_range - _imod_base
-    .word   itty_bi_rng_bool - _imod_base
-    .word   itty_bi_rng_pick - _imod_base
-    .word   itty_bi_rng_shuffle - _imod_base
+    .word   itty_bi_rand_new - _imod_base
+    .word   itty_bi_rand_entropy - _imod_base
+    .word   itty_bi_rand_next - _imod_base
+    .word   itty_bi_rand_next_signed - _imod_base
+    .word   itty_bi_rand_range - _imod_base
+    .word   itty_bi_rand_bool - _imod_base
+    .word   itty_bi_rand_pick - _imod_base
+    .word   itty_bi_rand_shuffle - _imod_base
 
 /* ----------------------------------------------------------------------------
  * Internal leaf helper: _rng_state_ptr(a0 = val)
@@ -61,7 +61,7 @@ _rng_state_ptr:
     bne     t0, t1, .Lrsp_type
 
     lw      t0, ITTY_STR_OFF_LEN(a0)
-    li      t1, (RNG_STATE_SIZE << 1)
+    li      t1, (RAND_STATE_SIZE << 1)
     bne     t0, t1, .Lrsp_dom
 
     lw      t0, ITTY_STR_OFF_BUF(a0)
@@ -123,10 +123,10 @@ _rng_vec_info:
 /* ----------------------------------------------------------------------------
  * 0: new(seed) -> 16-byte str
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_new, "ax", @progbits
-.global itty_bi_rng_new
-.type   itty_bi_rng_new, @function
-itty_bi_rng_new:
+.section .text.itty_bi_rand_new, "ax", @progbits
+.global itty_bi_rand_new
+.type   itty_bi_rand_new, @function
+itty_bi_rand_new:
     li      t0, 1
     bne     a3, t0, .Lrn_call
     lw      t0, 0(a2)
@@ -142,7 +142,7 @@ itty_bi_rng_new:
     /* Allocate 16-byte Str via vm_api->str_new(vm, 16, 0) */
     lw      t2, VM_OFF_API_TABLE(a0)
     lw      t2, VM_API_OFF_STR_NEW(t2)
-    li      a1, RNG_STATE_SIZE
+    li      a1, RAND_STATE_SIZE
     li      a2, 0
     jalr    ra, t2, 0
     bnez    a1, .Lrn_ret
@@ -151,7 +151,7 @@ itty_bi_rng_new:
     lw      a0, ITTY_STR_OFF_BUF(s0)
     addi    a0, a0, ITTY_RAWBUF_OFF_DATA
     mv      a1, s1
-    call    rng_seed
+    call    rand_seed
 
     mv      a0, s0
     li      a1, ITTY_ERR_OK
@@ -169,16 +169,16 @@ itty_bi_rng_new:
     li      a0, 0
     li      a1, ITTY_ERR_TYPE
     ret
-.size itty_bi_rng_new, . - itty_bi_rng_new
+.size itty_bi_rand_new, . - itty_bi_rand_new
 
 
 /* ----------------------------------------------------------------------------
  * 1: entropy() -> 30-bit non-negative int (raw BIOS_TIME_US & 0x3FFFFFFF)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_entropy, "ax", @progbits
-.global itty_bi_rng_entropy
-.type   itty_bi_rng_entropy, @function
-itty_bi_rng_entropy:
+.section .text.itty_bi_rand_entropy, "ax", @progbits
+.global itty_bi_rand_entropy
+.type   itty_bi_rand_entropy, @function
+itty_bi_rand_entropy:
     bnez    a3, .Lre_call
     li      a7, BIOS_TIME_US
     ecall                           /* a0 = us_lo, a1 = us_hi */
@@ -190,16 +190,16 @@ itty_bi_rng_entropy:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_entropy, . - itty_bi_rng_entropy
+.size itty_bi_rand_entropy, . - itty_bi_rand_entropy
 
 
 /* ----------------------------------------------------------------------------
  * 2: next(r) -> 30-bit non-negative int (u32 >> 2)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_next, "ax", @progbits
-.global itty_bi_rng_next
-.type   itty_bi_rng_next, @function
-itty_bi_rng_next:
+.section .text.itty_bi_rand_next, "ax", @progbits
+.global itty_bi_rand_next
+.type   itty_bi_rand_next, @function
+itty_bi_rand_next:
     li      t0, 1
     bne     a3, t0, .Lrx_call
 
@@ -208,7 +208,7 @@ itty_bi_rng_next:
     lw      a0, 0(a2)
     call    _rng_state_ptr
     bnez    a1, .Lrx_ret
-    call    rng_next_u32
+    call    rand_next_u32
     srli    a0, a0, 2
     slli    a0, a0, 1               /* tagged fixnum */
     li      a1, ITTY_ERR_OK
@@ -220,16 +220,16 @@ itty_bi_rng_next:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_next, . - itty_bi_rng_next
+.size itty_bi_rand_next, . - itty_bi_rand_next
 
 
 /* ----------------------------------------------------------------------------
  * 3: next_signed(r) -> 31-bit signed int (int32(u32) >> 1)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_next_signed, "ax", @progbits
-.global itty_bi_rng_next_signed
-.type   itty_bi_rng_next_signed, @function
-itty_bi_rng_next_signed:
+.section .text.itty_bi_rand_next_signed, "ax", @progbits
+.global itty_bi_rand_next_signed
+.type   itty_bi_rand_next_signed, @function
+itty_bi_rand_next_signed:
     li      t0, 1
     bne     a3, t0, .Lrns_call
 
@@ -238,7 +238,7 @@ itty_bi_rng_next_signed:
     lw      a0, 0(a2)
     call    _rng_state_ptr
     bnez    a1, .Lrns_ret
-    call    rng_next_u32
+    call    rand_next_u32
     andi    a0, a0, -2              /* ((int32)u32 >> 1) << 1 */
     li      a1, ITTY_ERR_OK
 .Lrns_ret:
@@ -249,16 +249,16 @@ itty_bi_rng_next_signed:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_next_signed, . - itty_bi_rng_next_signed
+.size itty_bi_rand_next_signed, . - itty_bi_rand_next_signed
 
 
 /* ----------------------------------------------------------------------------
  * 4: range(r, lo, hi) -> int in [lo, hi)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_range, "ax", @progbits
-.global itty_bi_rng_range
-.type   itty_bi_rng_range, @function
-itty_bi_rng_range:
+.section .text.itty_bi_rand_range, "ax", @progbits
+.global itty_bi_rand_range
+.type   itty_bi_rand_range, @function
+itty_bi_rand_range:
     li      t0, 3
     bne     a3, t0, .Lrr_call
 
@@ -282,7 +282,7 @@ itty_bi_rng_range:
     srai    a2, t2, 1               /* hi */
     bge     a1, a2, .Lrr_dom
 
-    call    rng_range               /* a0 = result in [lo, hi) */
+    call    rand_range               /* a0 = result in [lo, hi) */
     slli    a0, a0, 1
     li      a1, ITTY_ERR_OK
     j       .Lrr_ret
@@ -302,16 +302,16 @@ itty_bi_rng_range:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_range, . - itty_bi_rng_range
+.size itty_bi_rand_range, . - itty_bi_rand_range
 
 
 /* ----------------------------------------------------------------------------
  * 5: bool(r) -> bool ((u32 >> 31) != 0)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_bool, "ax", @progbits
-.global itty_bi_rng_bool
-.type   itty_bi_rng_bool, @function
-itty_bi_rng_bool:
+.section .text.itty_bi_rand_bool, "ax", @progbits
+.global itty_bi_rand_bool
+.type   itty_bi_rand_bool, @function
+itty_bi_rand_bool:
     li      t0, 1
     bne     a3, t0, .Lrb_call
 
@@ -320,7 +320,7 @@ itty_bi_rng_bool:
     lw      a0, 0(a2)
     call    _rng_state_ptr
     bnez    a1, .Lrb_ret
-    call    rng_next_u32
+    call    rand_next_u32
     srli    a0, a0, 31
     slli    a0, a0, 3
     addi    a0, a0, ITTY_VAL_FALSE
@@ -333,16 +333,16 @@ itty_bi_rng_bool:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_bool, . - itty_bi_rng_bool
+.size itty_bi_rand_bool, . - itty_bi_rand_bool
 
 
 /* ----------------------------------------------------------------------------
  * 6: pick(r, v) -> random element of non-empty vec v
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_pick, "ax", @progbits
-.global itty_bi_rng_pick
-.type   itty_bi_rng_pick, @function
-itty_bi_rng_pick:
+.section .text.itty_bi_rand_pick, "ax", @progbits
+.global itty_bi_rand_pick
+.type   itty_bi_rand_pick, @function
+itty_bi_rand_pick:
     li      t0, 2
     bne     a3, t0, .Lrp_call
 
@@ -366,7 +366,7 @@ itty_bi_rng_pick:
     mv      a0, s1
     mv      a2, a1                  /* hi = len */
     li      a1, 0                   /* lo = 0 */
-    call    rng_range               /* a0 = j */
+    call    rand_range               /* a0 = j */
 
     slli    t0, a0, 2
     add     t0, s0, t0
@@ -390,16 +390,16 @@ itty_bi_rng_pick:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_pick, . - itty_bi_rng_pick
+.size itty_bi_rand_pick, . - itty_bi_rand_pick
 
 
 /* ----------------------------------------------------------------------------
  * 7: shuffle(r, v) -> null (in-place downward Fisher-Yates)
  * ---------------------------------------------------------------------------- */
-.section .text.itty_bi_rng_shuffle, "ax", @progbits
-.global itty_bi_rng_shuffle
-.type   itty_bi_rng_shuffle, @function
-itty_bi_rng_shuffle:
+.section .text.itty_bi_rand_shuffle, "ax", @progbits
+.global itty_bi_rand_shuffle
+.type   itty_bi_rand_shuffle, @function
+itty_bi_rand_shuffle:
     li      t0, 2
     bne     a3, t0, .Lrsh_call
 
@@ -426,7 +426,7 @@ itty_bi_rng_shuffle:
     mv      a0, s1
     li      a1, 0
     addi    a2, s2, 1               /* hi = i + 1 */
-    call    rng_range               /* a0 = j */
+    call    rand_range               /* a0 = j */
 
     slli    t0, s2, 2
     add     t0, s0, t0              /* &v[i] */
@@ -458,4 +458,4 @@ itty_bi_rng_shuffle:
     li      a0, 0
     li      a1, ITTY_ERR_CALL
     ret
-.size itty_bi_rng_shuffle, . - itty_bi_rng_shuffle
+.size itty_bi_rand_shuffle, . - itty_bi_rand_shuffle

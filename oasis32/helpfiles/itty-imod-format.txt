@@ -13,7 +13,7 @@ Itty runtime binaries live under `/lib/itty/`:
 
   /lib/itty/vm_stub.bin    Base Itty bytecode VM + Cheney GC + std/opfuncs
   /lib/itty/<name>.imod    Optional native extension modules (time, file,
-                           dos, video, input, misc, draw, rng, ...)
+                           dos, video, input, misc, draw, rand, ...)
 
 When compiling an Itty program, `ittyc` reads `/lib/itty/vm_stub.bin` and
 only the `.imod` files actually imported by the program, producing a
@@ -59,7 +59,7 @@ Assigned Module IDs (`mod_id = 0` is reserved for core `std`/`opfuncs`):
   5   input.imod         "input"
   6   misc.imod          "audio", "led", "sys", "serial"
   7   draw.imod          "draw"
-  8   rng.imod           "rng"
+  8   rand.imod          "rand"
 
 
 3. POSITION-INDEPENDENCE RULES

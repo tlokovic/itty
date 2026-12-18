@@ -82,9 +82,9 @@ itty_add_imod(draw
     SOURCES bindings/itty_mod_draw.S
     LIBS    oasis32_draw
 )
-itty_add_imod(rng
-    SOURCES bindings/itty_mod_rng.S
-    LIBS    oasis32_rng
+itty_add_imod(rand
+    SOURCES bindings/itty_mod_rand.S
+    LIBS    oasis32_rand
 )
 
 set(ITTY_IMOD_TARGETS
@@ -95,7 +95,7 @@ set(ITTY_IMOD_TARGETS
     input-imod
     misc-imod
     draw-imod
-    rng-imod
+    rand-imod
 )
 
 # Pre-linked OAEX runtime stub installed at `/lib/itty/vm_stub.bin`
@@ -217,7 +217,7 @@ add_custom_command(
         "${CMAKE_CURRENT_LIST_DIR}/ittytests"
         "${CMAKE_CURRENT_LIST_DIR}/../helpfiles"
         "${CMAKE_CURRENT_LIST_DIR}/helpfiles"
-        time.imod file.imod dos.imod video.imod input.imod misc.imod draw.imod rng.imod
+        time.imod file.imod dos.imod video.imod input.imod misc.imod draw.imod rand.imod
     COMMAND ${Python3_EXECUTABLE} "${OASIS32_DIR}/tools/oasis32_pack.py"
         -r "${_itty_stage_dir}" "${_itty_pack_out}"
     COMMAND ${Python3_EXECUTABLE} -c

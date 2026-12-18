@@ -14,7 +14,7 @@ TOPICS
   `help itty-fixedpoint`    Fixed-point arithmetic guide using 31-bit ints
   `help itty-file`          Portable binary file, directory, and CWD module
   `help itty-time`          Portable monotonic clock and sleep module
-  `help itty-rng`           Portable pseudorandom number generator module
+  `help itty-rand`          Portable pseudorandom number generator module
   `help itty-dos`           Oasis32-specific DOS shell and UI bindings
   `help itty-video`         Oasis32-specific display, text, and sprite module
   `help itty-draw`          Oasis32-specific 2D framebuffer drawing module
@@ -156,7 +156,7 @@ be reported earlier (statically).
 
 See also: `help itty-introduction`, `help itty-lang`, `help itty-grammar`,
 `help itty-stdlib`, `help itty-fixedpoint`, `help itty-file`, `help itty-time`,
-`help itty-rng`, `help itty-dos`, `help itty-video`, `help itty-draw`,
+`help itty-rand`, `help itty-dos`, `help itty-video`, `help itty-draw`,
 `help itty-input`, `help itty-keycodes`, `help itty-cp437`, `help itty-audio`,
 `help itty-led`, `help itty-sys`, `help itty-serial`, `help ittyc`,
 `help itty-imod-format`.

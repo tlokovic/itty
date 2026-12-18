@@ -40,7 +40,7 @@ RUNTIME FILES (`/lib/itty/`)
   /lib/itty/input.imod    `input` module
   /lib/itty/misc.imod     `audio`, `led`, `sys`, and `serial` modules
   /lib/itty/draw.imod     `draw` 2D framebuffer drawing module
-  /lib/itty/rng.imod      `rng` pseudorandom number generator module
+  /lib/itty/rand.imod     `rand` pseudorandom number generator module
 
 Compile-time constant modules (`keycodes`, `cp437`) require no `.imod` file.
 If `/lib/itty/vm_stub.bin` or a required `.imod` is missing or corrupt,

@@ -78,27 +78,27 @@ Oasis32-specific native `.imod` module drawing directly into `FRAMEBUF` (Layer 1
 
 ---
 
-## RNG_MODULE: Portable Pseudorandom Number Generator (`imp "rng";`)
+## RAND_MODULE: Portable Pseudorandom Number Generator (`imp "rand";`)
 
-Portable PRNG module (Python reference interpreter + Oasis32 `/lib/itty/rng.imod` wrapping `Oasis32/lib/rng` (`oasis32_rng`), see `Oasis32/TASKS.md` → `RNG_LIBRARY`). Depends on `MODULAR_VM_BINDINGS` and `Oasis32` `RNG_LIBRARY`.
+Portable PRNG module (Python reference interpreter + Oasis32 `/lib/itty/rand.imod` wrapping `Oasis32/lib/rand` (`oasis32_rand`), see `Oasis32/TASKS.md` → `RAND_LIBRARY`). Depends on `MODULAR_VM_BINDINGS` and `Oasis32` `RAND_LIBRARY`.
 
 ### Agreed Design
-- **Shared state representation (zero conversion, zero per-draw allocation):** `rng.new(seed)` returns a 16-byte Itty `str` storing the 4 little-endian `uint32_t` words of `xoshiro128++` state (seeded via `SplitMix32`). Because an Itty `RawBuf` payload starts at `raw_ptr + 4` (4-byte aligned), `rng.imod` validates `isstr(r)`, `slen(r) == 16`, and non-zero state (else `ERR_TYPE`/`ERR_DOMAIN`), then passes the `RawBuf` pointer straight to `oasis32_rng`. On Python, the same 16-byte `bytearray` produces bit-for-bit identical sequences and serialized states.
+- **Shared state representation (zero conversion, zero per-draw allocation):** `rand.new(seed)` returns a 16-byte Itty `str` storing the 4 little-endian `uint32_t` words of `xoshiro128++` state (seeded via `SplitMix32`). Because an Itty `RawBuf` payload starts at `raw_ptr + 4` (4-byte aligned), `rand.imod` validates `isstr(r)`, `slen(r) == 16`, and non-zero state (else `ERR_TYPE`/`ERR_DOMAIN`), then passes the `RawBuf` pointer straight to `oasis32_rand`. On Python, the same 16-byte `bytearray` produces bit-for-bit identical sequences and serialized states.
 - **API:**
-  - `rng.new(seed)` — returns a new 16-byte `str` RNG state seeded from `int` (`seed & 0xFFFFFFFF` 32-bit two's complement) via `SplitMix32`.
-  - `rng.entropy()` — returns a non-deterministic 30-bit `int` seed (raw boot-relative `BIOS_TIME_US` on Oasis32, not startup-anchored `time.us()`; `os.urandom` on Python).
-  - `rng.next(r)` — advances `r` and returns the top 30 bits (`u32 >> 2`, `0..1,073,741,823`).
-  - `rng.next_signed(r)` — advances `r` and returns the top 31 bits as a signed 31-bit `int` (`int32(u32) >> 1`, `-1,073,741,824..1,073,741,823`).
-  - `rng.range(r, lo, hi)` — unbiased integer in half-open `[lo, hi)` (`lo >= hi` $\rightarrow$ `ERR_DOMAIN`).
-  - `rng.bool(r)` — advances `r` and returns `(u32 >> 31) != 0` (`true` or `false`).
-  - `rng.pick(r, v)` — returns `v[range(r, 0, vlen(v))]` (`ERR_DOMAIN` if `v` is empty).
-  - `rng.shuffle(r, v)` — in-place downward Fisher-Yates shuffle (`i = n - 1` down to `1`, `j = range(r, 0, i + 1)`) on `vec` `v` (no-op without advancing `r` if `n <= 1`); returns `null`.
+  - `rand.new(seed)` — returns a new 16-byte `str` RNG state seeded from `int` (`seed & 0xFFFFFFFF` 32-bit two's complement) via `SplitMix32`.
+  - `rand.entropy()` — returns a non-deterministic 30-bit `int` seed (raw boot-relative `BIOS_TIME_US` on Oasis32, not startup-anchored `time.us()`; `os.urandom` on Python).
+  - `rand.next(r)` — advances `r` and returns the top 30 bits (`u32 >> 2`, `0..1,073,741,823`).
+  - `rand.next_signed(r)` — advances `r` and returns the top 31 bits as a signed 31-bit `int` (`int32(u32) >> 1`, `-1,073,741,824..1,073,741,823`).
+  - `rand.range(r, lo, hi)` — unbiased integer in half-open `[lo, hi)` (`lo >= hi` $\rightarrow$ `ERR_DOMAIN`).
+  - `rand.bool(r)` — advances `r` and returns `(u32 >> 31) != 0` (`true` or `false`).
+  - `rand.pick(r, v)` — returns `v[range(r, 0, vlen(v))]` (`ERR_DOMAIN` if `v` is empty).
+  - `rand.shuffle(r, v)` — in-place downward Fisher-Yates shuffle (`i = n - 1` down to `1`, `j = range(r, 0, i + 1)`) on `vec` `v` (no-op without advancing `r` if `n <= 1`); returns `null`.
 
 ### Tasks
-- [x] **Spec & docs:** Write `helpfiles/itty-rng.txt` and add `help itty-rng` to `helpfiles/itty.txt`.
-- [x] **Compliance tests:** Add `ittytests/rng.ittytest` covering bit-exact reference vectors, serialized 16-byte state round-tripping, `range`/`bool`/`pick`/`shuffle`, and error cases (wrong type, bad state length, all-zero state, `lo >= hi`, empty `pick`).
-- [x] **Python reference implementation:** Implement `rng` in `itty/python` using the exact 16-byte little-endian `xoshiro128++` / `SplitMix32` layout and verify compliance tests pass.
-- [x] **Oasis32 `.imod` wrapper:** Build `/lib/itty/rng.imod` over `oasis32_rng` + `BIOS_TIME_US`, wire into `itty_installer`, and verify compliance tests pass on hardware.
+- [x] **Spec & docs:** Write `helpfiles/itty-rand.txt` and add `help itty-rand` to `helpfiles/itty.txt`.
+- [x] **Compliance tests:** Add `ittytests/rand.ittytest` covering bit-exact reference vectors, serialized 16-byte state round-tripping, `range`/`bool`/`pick`/`shuffle`, and error cases (wrong type, bad state length, all-zero state, `lo >= hi`, empty `pick`).
+- [x] **Python reference implementation:** Implement `rand` in `itty/python` using the exact 16-byte little-endian `xoshiro128++` / `SplitMix32` layout and verify compliance tests pass.
+- [x] **Oasis32 `.imod` wrapper:** Build `/lib/itty/rand.imod` over `oasis32_rand` + `BIOS_TIME_US`, wire into `itty_installer`, and verify compliance tests pass on hardware.
 
 ---
 
